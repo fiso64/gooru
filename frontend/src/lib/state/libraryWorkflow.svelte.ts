@@ -15,6 +15,7 @@ import {
 } from '$lib/utils/appRoute';
 import { isEditableShortcutTarget, matchesShortcut } from '$lib/utils/keyboard';
 import { replaceSidebarKind } from '$lib/utils/sidebarKinds';
+import { appendQueryTerm } from '$lib/search/tokens';
 import { advanceViewerWindow, windowNeighbor, type ViewerWindow } from '$lib/utils/viewerWindow';
 import { onNavigationInvalidated } from '$lib/utils/navigationInvalidation';
 import { clearViewerPreloadCache } from '$lib/utils/viewerPreload';
@@ -388,7 +389,7 @@ export function createLibraryWorkflow(
   }
 
   function applySuggestion(value: string) {
-    const next = [get(searchDraft).trim(), value].filter(Boolean).join(' ');
+    const next = appendQueryTerm(get(searchDraft), value);
     searchDraft.set(next);
     suggestionSearch.set(next);
     setSubmittedSearch(next);

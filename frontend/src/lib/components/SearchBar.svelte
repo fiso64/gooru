@@ -2,7 +2,23 @@
   import { tick } from 'svelte';
   import Icon from './Icon.svelte';
   import { specialSearchSuggestions } from '$lib/search/specialSuggestions';
-  import { parseSearchQuery, parseSearchToken, searchTokensToQuery, searchTokenToString, type SearchToken } from '$lib/search/tokens';
+  import {
+    balancedRange,
+    conjunctionTerms,
+    enclosingCloseIndex,
+    highlightSearchQuery,
+    insideQuote,
+    lexSearchQuery,
+    parseSearchQuery,
+    parseSearchToken,
+    removeSearchItem,
+    removeSearchRange,
+    searchItemsToQuery,
+    searchTokenToString,
+    wrapSearchItems,
+    type SearchItem,
+    type SearchToken
+  } from '$lib/search/tokens';
   import { rankCompletionCandidates } from '$lib/utils/completionRanking';
   import { plainTagSuggestions } from '$lib/utils/tagSuggestions';
   import { hasCommandModifier, matchesShortcutModifiers, searchShortcutAction } from '$lib/utils/keyboard';
@@ -23,8 +39,10 @@
     partial?: boolean;
   };
   type SuggestionGroup = { items: SuggestionItem[] };
+  type CompletionContext = { prefix: string; fragment: string; suffix: string; tokens: SearchToken[] };
 
-  const defaultPlaceholder = 'tag, namespace:value, -exclude, @metatag';
+  const defaultPlaceholder = 'tag, namespace:value, -exclude, a | b, (group), @metatag';
+  const operatorKeys = new Set(['(', ')', '|']);
 
   let {
     value,
@@ -50,8 +68,20 @@
     enableSlashShortcut?: boolean;
   }>();
 
-  let tokens = $state<SearchToken[]>([]);
+  // Token presentation: structured items with the input sitting at `cursor`.
+  let items = $state<SearchItem[]>([]);
+  let cursor = $state(0);
+  // Pill selection between insertion points `anchor` and `head`. It is separate from
+  // `cursor` so selecting never moves the input (and the layout under the pointer).
+  let anchor = $state<number | null>(null);
+  let head = $state<number | null>(null);
+  // Mouse drag in progress, and whether the click that ends it should be ignored.
+  let drag: { origin: number; x: number; y: number; moved: boolean } | null = null;
+  let suppressClick = false;
+  // Text presentation: raw text, caret position and horizontal scroll of the input.
   let draft = $state('');
+  let caret = $state(0);
+  let scrollOffset = $state(0);
   let open = $state(false);
   let active = $state(0);
   let inputRef = $state<HTMLInputElement | undefined>();
@@ -61,17 +91,33 @@
 
   const textMode = $derived(presentation === 'text');
   const tagItems = $derived(normalizeTags(tags, suggestions));
-  const completionContext = $derived(textMode ? plainTextCompletionContext(draft) : { prefix: '', fragment: draft, tokens });
+  const completionContext = $derived<CompletionContext>(
+    textMode
+      ? textCompletionContext(draft, caret)
+      : { prefix: '', fragment: draft, suffix: '', tokens: conjunctionTerms(items, cursor) }
+  );
   const groups = $derived(computeSuggestions(completionContext.fragment, completionContext.tokens, tagItems, metaTags));
   const flat = $derived(groups.flatMap((group) => group.items));
+  const highlight = $derived(textMode ? highlightSearchQuery(draft) : []);
+  const itemsBeforeCursor = $derived(items.slice(0, cursor));
+  const itemsAfterCursor = $derived(items.slice(cursor));
+  const selection = $derived<[number, number] | null>(
+    anchor === null || head === null || anchor === head ? null : [Math.min(anchor, head), Math.max(anchor, head)]
+  );
+  // What wrapping or deleting the selection affects: grown so groups stay whole.
+  const selectedRange = $derived(selection ? balancedRange(items, selection[0], selection[1]) : null);
 
   $effect(() => {
     if (value === lastSyncedValue) return;
     if (textMode) {
-      tokens = [];
+      items = [];
+      cursor = 0;
       draft = value;
+      caret = value.length;
     } else {
-      tokens = parseSearchQuery(value);
+      items = parseSearchQuery(value);
+      cursor = items.length;
+      clearSelection();
       draft = '';
     }
     open = false;
@@ -89,8 +135,10 @@
   });
 
   function beginFilenameSearch() {
-    const retainedTokens = tokens.filter((token) => token.ns.toLowerCase() !== '@filename_contains');
-    if (retainedTokens.length !== tokens.length) syncCommit(retainedTokens);
+    if (!textMode) {
+      const retained = items.filter((item) => item.kind !== 'term' || item.token.ns.toLowerCase() !== '@filename_contains');
+      setItems(retained, retained.length);
+    }
     draft = '@filename_contains:';
     open = true;
     active = 0;
@@ -122,14 +170,25 @@
     return () => document.removeEventListener('mousedown', handleMouseDown);
   });
 
-  function plainTextCompletionContext(input: string) {
-    const match = input.match(/^(.*\s)?([^\s]*)$/);
-    const prefix = match?.[1] ?? '';
-    const fragment = match?.[2] ?? input;
+  function isTermBoundary(char: string) {
+    return /\s/.test(char) || char === '(' || char === ')' || char === '|' || char === '&';
+  }
+
+  /** The term around the caret is what completion replaces; the rest is kept. */
+  function textCompletionContext(input: string, position: number): CompletionContext {
+    const caretAt = Math.min(position, input.length);
+    let start = caretAt;
+    while (start > 0 && !isTermBoundary(input[start - 1])) start--;
+    let end = caretAt;
+    while (end < input.length && !isTermBoundary(input[end])) end++;
+    const prefix = input.slice(0, start);
+    const suffix = input.slice(end);
+    const before = parseSearchQuery(prefix);
     return {
       prefix,
-      fragment,
-      tokens: parseSearchQuery(prefix.trim())
+      fragment: input.slice(start, caretAt),
+      suffix,
+      tokens: conjunctionTerms([...before, ...parseSearchQuery(suffix)], before.length)
     };
   }
 
@@ -242,55 +301,244 @@
     return result;
   }
 
-  function syncCommit(nextTokens: SearchToken[]) {
-    tokens = nextTokens;
-    const query = searchTokensToQuery(tokens);
+  /** Updates the token state and commits only when the effective query changed. */
+  function setItems(nextItems: SearchItem[], nextCursor: number) {
+    items = nextItems;
+    cursor = Math.max(0, Math.min(nextCursor, nextItems.length));
+    clearSelection();
+    const query = searchItemsToQuery(nextItems);
+    if (query === lastSyncedValue) return;
     lastSyncedValue = query;
     onCommit(query);
   }
 
-  function commitPlainText(input: string, keepTrailingSpace = false) {
-    const query = input.trim();
-    draft = keepTrailingSpace && query ? `${query} ` : query;
-    open = false;
-    active = 0;
-    lastSyncedValue = query;
-    onDraftInput('');
-    onCommit(query);
-  }
-
-  function commitString(input: string) {
-    const value = input.trim();
-    if (!value) return;
-    const token = parseSearchToken(value);
-    if (!token.ns && !token.val) return;
-    const key = searchTokenToString(token);
-    if (tokens.some((item) => searchTokenToString(item) === key)) {
-      draft = '';
-      open = false;
-      onDraftInput('');
-      return;
-    }
+  function resetDraft() {
     draft = '';
     open = false;
     active = 0;
     onDraftInput('');
-    syncCommit([...tokens, token]);
+  }
+
+  /** A draft whose characters are literal: inside a quote, or a metatag value (filenames often contain parentheses). */
+  function isLiteralDraft(input: string) {
+    return insideQuote(input, input.length) || /^-?@[^:\s]*:/.test(input.trim());
+  }
+
+  /** Items the draft adds at the cursor; a duplicate of a term in the same conjunction adds nothing. */
+  function draftItems(input: string): SearchItem[] {
+    const text = input.trim();
+    if (!text) return [];
+    if (!isLiteralDraft(text)) {
+      const parsed = parseSearchQuery(text);
+      if (parsed.length !== 1 || parsed[0].kind !== 'term') return parsed;
+    }
+    const token = parseSearchToken(text);
+    if (!token.ns && !token.val) return [];
+    const key = searchTokenToString(token);
+    if (conjunctionTerms(items, cursor).some((existing) => searchTokenToString(existing) === key)) return [];
+    return [{ kind: 'term', token }];
+  }
+
+  function insertAtCursor(source: SearchItem[], at: number, added: SearchItem[]) {
+    return [...source.slice(0, at), ...added, ...source.slice(at)];
+  }
+
+  function commitString(input: string) {
+    if (!input.trim()) return;
+    const added = draftItems(input);
+    resetDraft();
+    if (added.length) setItems(insertAtCursor(items, cursor, added), cursor + added.length);
+  }
+
+  function insertOperator(key: string) {
+    const pending = draft.trim();
+    if (selection && !pending) {
+      if (key === '(') {
+        const wrapped = wrapSearchItems(items, selection[0], selection[1]);
+        setItems(wrapped.items, wrapped.range[1]);
+        return;
+      }
+      clearSelection();
+    }
+    const negatedGroup = key === '(' && pending === '-';
+    const added = negatedGroup ? [] : draftItems(pending);
+    let next = insertAtCursor(items, cursor, added);
+    let at = cursor + added.length;
+    resetDraft();
+    if (key === '(') {
+      next = insertAtCursor(next, at, [{ kind: 'open', neg: negatedGroup }, { kind: 'close' }]);
+      at += 1;
+    } else if (key === ')') {
+      const close = enclosingCloseIndex(next, at);
+      if (close >= 0) at = close + 1;
+    } else if (next[at - 1]?.kind !== 'or' && next[at]?.kind !== 'or') {
+      next = insertAtCursor(next, at, [{ kind: 'or' }]);
+      at += 1;
+    }
+    setItems(next, at);
+  }
+
+  function isSelected(index: number) {
+    return selectedRange !== null && index >= selectedRange[0] && index < selectedRange[1];
+  }
+
+  /** Extends the selection from its anchor (or the cursor) to insertion point `next`. */
+  function selectTo(next: number, from = anchor ?? cursor) {
+    anchor = from;
+    head = Math.max(0, Math.min(next, items.length));
+    if (anchor === head) clearSelection();
+  }
+
+  function clearSelection() {
+    anchor = null;
+    head = null;
+  }
+
+  /** Insertion point (0…items.length) nearest to a viewport position, reading pills like lines of text. */
+  function insertionPointAt(x: number, y: number): number {
+    const pills = rootRef ? [...rootRef.querySelectorAll<HTMLElement>('[data-item-index]')] : [];
+    if (!pills.length) return 0;
+    const boxes = pills.map((element) => ({ index: Number(element.dataset.itemIndex), rect: element.getBoundingClientRect() }));
+    const lineDistance = (rect: DOMRect) => Math.abs(rect.top + rect.height / 2 - y);
+    const nearest = Math.min(...boxes.map(({ rect }) => lineDistance(rect)));
+    // Operators are shorter than tag pills, so a line is everything within a few pixels.
+    const line = boxes.filter(({ rect }) => lineDistance(rect) <= nearest + 8);
+    for (const { index, rect } of line) {
+      if (x < rect.left + rect.width / 2) return index;
+    }
+    return line[line.length - 1].index + 1;
+  }
+
+  /** Mouse down anywhere in the bar starts a pill selection drag; the input keeps focus. */
+  function handleRootMouseDown(event: MouseEvent) {
+    suppressClick = false;
+    if (textMode || draft || event.button !== 0) return;
+    const target = event.target as HTMLElement;
+    if (target.closest('.search-suggestions, .searchbar-clear')) return;
+    event.preventDefault();
+    inputRef?.focus();
+    const point = insertionPointAt(event.clientX, event.clientY);
+    if (event.shiftKey) selectTo(point);
+    else if (!target.closest('button')) {
+      // A plain click places the cursor, as in text; buttons keep their own click.
+      cursor = point;
+      clearSelection();
+    }
+    drag = { origin: event.shiftKey ? (anchor ?? cursor) : point, x: event.clientX, y: event.clientY, moved: false };
+    window.addEventListener('mousemove', handleDragMove);
+    window.addEventListener('mouseup', handleDragEnd, { once: true });
+  }
+
+  function handleDragMove(event: MouseEvent) {
+    if (!drag) return;
+    if (!drag.moved && Math.hypot(event.clientX - drag.x, event.clientY - drag.y) < 4) return;
+    drag.moved = true;
+    selectTo(insertionPointAt(event.clientX, event.clientY), drag.origin);
+  }
+
+  function handleDragEnd() {
+    window.removeEventListener('mousemove', handleDragMove);
+    suppressClick = drag?.moved ?? false;
+    drag = null;
+  }
+
+  function removeItem(index: number) {
+    const result = removeSearchItem(items, index);
+    setItems(result.items, cursor - result.removed.filter((removed) => removed < cursor).length);
+  }
+
+  function syncInputView() {
+    const input = inputRef;
+    if (!input || !textMode) return;
+    caret = input.selectionStart ?? draft.length;
+    scrollOffset = input.scrollLeft;
+    // Caret-driven scrolling settles after layout; pick that up as well.
+    requestAnimationFrame(() => {
+      if (inputRef) scrollOffset = inputRef.scrollLeft;
+    });
+  }
+
+  function placeCaret(start: number, end = start) {
+    caret = start;
+    void tick().then(() => {
+      inputRef?.setSelectionRange(start, end);
+      syncInputView();
+    });
+  }
+
+  function commitPlainText(input: string, caretAt?: number) {
+    const query = input.trim();
+    draft = caretAt === undefined ? query : input;
+    open = false;
+    active = 0;
+    lastSyncedValue = query;
+    onDraftInput('');
+    onCommit(query);
+    placeCaret(caretAt ?? draft.length);
+  }
+
+  /** Applies a programmatic text edit as if the user had typed it. */
+  function editText(next: string, selectionStart: number, selectionEnd = selectionStart) {
+    draft = next;
+    caret = selectionStart;
+    const fragment = completionContext.fragment;
+    open = Boolean(fragment.trim());
+    active = 0;
+    onDraftInput(fragment);
+    placeCaret(selectionStart, selectionEnd);
+  }
+
+  function unclosedGroups(input: string) {
+    let depth = 0;
+    for (const lexeme of lexSearchQuery(input)) {
+      if (lexeme.kind === 'open') depth++;
+      else if (lexeme.kind === 'close' && depth > 0) depth--;
+    }
+    return depth;
+  }
+
+  /** Auto-pairs parentheses in the text input. Returns true when it handled the key. */
+  function handleTextParenKey(event: KeyboardEvent): boolean {
+    const input = inputRef;
+    if (!input) return false;
+    const text = input.value;
+    const start = input.selectionStart ?? text.length;
+    const end = input.selectionEnd ?? start;
+    if (event.key === '(') {
+      if (insideQuote(text, start)) return false;
+      if (start !== end) {
+        editText(`${text.slice(0, start)}(${text.slice(start, end)})${text.slice(end)}`, start + 1, end + 1);
+        return true;
+      }
+      const next = text[start];
+      if (next !== undefined && next !== ')' && next !== '|' && !/\s/.test(next)) return false;
+      editText(`${text.slice(0, start)}()${text.slice(start)}`, start + 1);
+      return true;
+    }
+    if (event.key === ')') {
+      if (start !== end || text[start] !== ')' || insideQuote(text, start) || unclosedGroups(text) > 0) return false;
+      placeCaret(start + 1);
+      return true;
+    }
+    if (event.key === 'Backspace') {
+      if (start !== end || start === 0 || text[start - 1] !== '(' || text[start] !== ')' || insideQuote(text, start - 1)) return false;
+      editText(`${text.slice(0, start - 1)}${text.slice(start + 1)}`, start - 1);
+      return true;
+    }
+    return false;
   }
 
   function selectSuggestion(item: SuggestionItem) {
     if (textMode) {
-      const context = plainTextCompletionContext(draft);
-      const next = `${context.prefix}${item.commit}`;
+      const context = completionContext;
+      const head = `${context.prefix}${item.commit}`;
       if (item.partial) {
-        draft = next;
-        active = 0;
-        open = true;
-        onDraftInput(item.commit);
+        editText(`${head}${context.suffix}`, head.length);
         inputRef?.focus();
         return;
       }
-      commitPlainText(next, true);
+      const separator = /^\s/.test(context.suffix) ? '' : ' ';
+      commitPlainText(`${head}${separator}${context.suffix}`, head.length + 1);
       inputRef?.focus();
       return;
     }
@@ -306,34 +554,139 @@
     commitString(item.commit);
   }
 
-  function removeToken(index: number) {
-    syncCommit(tokens.filter((_, tokenIndex) => tokenIndex !== index));
-  }
-
   function clearAll() {
-    draft = '';
-    open = false;
-    active = 0;
-    onDraftInput('');
+    resetDraft();
     if (textMode) {
+      caret = 0;
       lastSyncedValue = '';
       onCommit('');
       return;
     }
-    syncCommit([]);
+    setItems([], 0);
   }
 
   function handleInput(event: Event) {
     draft = (event.currentTarget as HTMLInputElement).value;
-    const fragment = textMode ? plainTextCompletionContext(draft).fragment : draft;
+    clearSelection();
+    syncInputView();
+    const fragment = completionContext.fragment;
     open = Boolean(fragment.trim());
     active = 0;
     onDraftInput(fragment);
   }
 
+  function handleFocus() {
+    syncInputView();
+    open = Boolean(completionContext.fragment.trim());
+  }
+
+  function handleRootClick() {
+    if (suppressClick) {
+      suppressClick = false;
+      return;
+    }
+    inputRef?.focus();
+  }
+
+  function isCharacterKey(event: KeyboardEvent) {
+    // AltGr reports Ctrl+Alt on some platforms and produces characters such as `|`.
+    return !event.isComposing && !event.metaKey && (!event.ctrlKey || event.altKey);
+  }
+
+  const isMac = typeof navigator !== 'undefined' && /Mac|iPhone|iPad/.test(navigator.platform);
+
+  /**
+   * Caret motion keys with their text-field modifiers: word (Ctrl, or Option on
+   * Mac) and line (Cmd on Mac). Pills are the words and the bar is one line.
+   */
+  function pillMotion(event: KeyboardEvent): string | null {
+    const { key } = event;
+    if (key !== 'ArrowLeft' && key !== 'ArrowRight' && key !== 'Home' && key !== 'End') return null;
+    if (event.metaKey) {
+      if (!isMac || event.ctrlKey || event.altKey) return null;
+      return key === 'ArrowLeft' ? 'Home' : key === 'ArrowRight' ? 'End' : key;
+    }
+    // Plain or word motion only (the word modifier is Ctrl, or Option on Mac). Anything
+    // else, e.g. Alt+Left on Linux/Windows, stays with the browser ("back").
+    const nonWordModifier = isMac ? event.ctrlKey : event.altKey;
+    return nonWordModifier ? null : key;
+  }
+
+  function handleTokenNavigationKey(key: string): boolean {
+    if (draft) return false;
+    if (selection) {
+      const [start, end] = selection;
+      if (key === 'Backspace' || key === 'Delete') {
+        const result = removeSearchRange(items, start, end);
+        setItems(result.items, result.cursor);
+        return true;
+      }
+      // A plain move collapses the selection to the matching edge.
+      const target = { ArrowLeft: start, Home: 0, ArrowRight: end, End: items.length }[key];
+      if (target === undefined) return false;
+      cursor = target;
+      clearSelection();
+      return true;
+    }
+    if (key === 'Backspace' && cursor > 0) removeItem(cursor - 1);
+    else if (key === 'Delete' && cursor < items.length) removeItem(cursor);
+    else if (key === 'ArrowLeft' && cursor > 0) cursor--;
+    else if (key === 'ArrowRight' && cursor < items.length) cursor++;
+    else if (key === 'Home' && cursor > 0) cursor = 0;
+    else if (key === 'End' && cursor < items.length) cursor = items.length;
+    else return false;
+    return true;
+  }
+
+  /** Shift+motion keys select pills; Ctrl/Cmd+A selects them all. Only while the draft is empty. */
+  function handleTokenSelectionKey(event: KeyboardEvent): boolean {
+    if (textMode || draft) return false;
+    if ((event.ctrlKey || event.metaKey) && !event.shiftKey && !event.altKey && event.key.toLowerCase() === 'a') {
+      if (!items.length) return false;
+      anchor = 0;
+      head = items.length;
+      return true;
+    }
+    const motion = event.shiftKey ? pillMotion(event) : null;
+    if (!motion) return false;
+    const from = head ?? cursor;
+    const target = { ArrowLeft: from - 1, ArrowRight: from + 1, Home: 0, End: items.length }[motion];
+    if (target === undefined) return false;
+    selectTo(target);
+    return true;
+  }
+
   function handleKeydown(event: KeyboardEvent) {
+    if (handleTokenSelectionKey(event)) {
+      event.preventDefault();
+      return;
+    }
+    if (operatorKeys.has(event.key) && isCharacterKey(event)) {
+      if (textMode) {
+        if (handleTextParenKey(event)) event.preventDefault();
+      } else if (!isLiteralDraft(draft)) {
+        event.preventDefault();
+        insertOperator(event.key);
+      }
+      return;
+    }
+    // Word-delete (Ctrl/Alt+Backspace/Delete) removes a whole pill, the same as a plain press.
+    const wordDelete = (event.key === 'Backspace' || event.key === 'Delete')
+      && (event.ctrlKey || event.altKey) && !event.metaKey && !event.shiftKey;
+    if (wordDelete && !textMode) {
+      if (handleTokenNavigationKey(event.key)) event.preventDefault();
+      return;
+    }
+    // Word/line caret motion (Ctrl+arrows etc.) moves between pills like plain arrows.
+    if (!textMode && !event.shiftKey && (event.ctrlKey || event.altKey || event.metaKey)) {
+      const motion = pillMotion(event);
+      if (motion) {
+        if (handleTokenNavigationKey(motion)) event.preventDefault();
+        return;
+      }
+    }
     if (!matchesShortcutModifiers(event)) return;
-    const fragment = textMode ? plainTextCompletionContext(draft).fragment : draft;
+    const fragment = completionContext.fragment;
     if (event.key === 'ArrowDown') {
       if (!fragment.trim()) return;
       event.preventDefault();
@@ -364,15 +717,39 @@
       open = false;
       onDraftInput('');
       if (!textMode) draft = '';
+      clearSelection();
       inputRef?.blur();
       return;
     }
-    if (!textMode && event.key === 'Backspace' && !draft && tokens.length > 0) {
+    if (textMode ? event.key === 'Backspace' && handleTextParenKey(event) : handleTokenNavigationKey(event.key)) {
       event.preventDefault();
-      removeToken(tokens.length - 1);
     }
   }
 </script>
+
+{#snippet itemPill(item: SearchItem, index: number)}
+  {#if item.kind === 'term'}
+    <span class:neg={item.token.neg} class:is-selected={isSelected(index)} class="searchbar-pill" data-item-index={index}>
+      {#if item.token.neg}<span class="neg-symbol">−</span>{/if}
+      {#if item.token.ns}<span class="ns">{item.token.ns}:</span>{/if}<span>{item.token.val}</span>
+      <button class="x" type="button" aria-label={`Remove ${searchTokenToString(item.token)}`} onclick={(event) => { event.stopPropagation(); if (!suppressClick) removeItem(index); }}>
+        <Icon name="close" size={10} />
+      </button>
+    </span>
+  {:else}
+    {@const label = item.kind === 'or' ? 'Remove OR' : 'Remove group'}
+    <button
+      class={`searchbar-op searchbar-op-${item.kind}`}
+      class:neg={item.kind === 'open' && item.neg}
+      class:is-selected={isSelected(index)}
+      type="button"
+      aria-label={label}
+      title={label}
+      data-item-index={index}
+      onclick={() => !suppressClick && removeItem(index)}
+    >{#if item.kind === 'open'}{item.neg ? '−(' : '('}{:else if item.kind === 'close'}){:else}|{/if}</button>
+  {/if}
+{/snippet}
 
 <!-- Pointer clicks on the shell only forward focus to the nested keyboard-focusable input. -->
 <!-- svelte-ignore a11y_click_events_have_key_events -->
@@ -386,34 +763,50 @@
   aria-haspopup="listbox"
   tabindex="-1"
   bind:this={rootRef}
-  onclick={() => inputRef?.focus()}
+  onmousedown={handleRootMouseDown}
+  onclick={handleRootClick}
 >
   <span class="searchbar-icon"><Icon name="search" size={15} /></span>
   {#if !textMode}
-    {#each tokens as token, index}
-      <span class:neg={token.neg} class="searchbar-pill">
-        {#if token.neg}<span class="neg-symbol">−</span>{/if}
-        {#if token.ns}<span class="ns">{token.ns}:</span>{/if}<span>{token.val}</span>
-        <button class="x" type="button" aria-label={`Remove ${searchTokenToString(token)}`} onclick={() => removeToken(index)}>
-          <Icon name="close" size={10} />
-        </button>
-      </span>
-    {/each}
+    {#each itemsBeforeCursor as item, index}{@render itemPill(item, index)}{/each}
   {/if}
-  <input
-    bind:this={inputRef}
-    class="searchbar-input"
-    value={draft}
-    placeholder={textMode || tokens.length === 0 ? placeholder : ''}
-    spellcheck="false"
-    autocapitalize="off"
-    autocomplete="off"
-    aria-label="Search library"
-    oninput={handleInput}
-    onfocus={() => (open = Boolean((textMode ? plainTextCompletionContext(draft).fragment : draft).trim()))}
-    onkeydown={handleKeydown}
-  />
-  {#if tokens.length > 0 || draft}
+  <span
+    class="searchbar-field"
+    class:searchbar-field-highlighted={textMode}
+    class:searchbar-field-inline={!textMode && cursor < items.length}
+    class:searchbar-field-selecting={selection !== null}
+    style:--draft-chars={Math.max(draft.length, 1)}
+  >
+    {#if textMode}
+      <span class="searchbar-highlight" aria-hidden="true"
+        ><span style:transform={`translateX(${-scrollOffset}px)`}
+          >{#each highlight as segment}{#if segment.kind === 'text'}{segment.text}{:else}<span class={`qh-${segment.kind}`}>{segment.text}</span>{/if}{/each}</span
+        ></span
+      >
+    {/if}
+    <input
+      bind:this={inputRef}
+      class="searchbar-input"
+      value={draft}
+      placeholder={textMode || items.length === 0 ? placeholder : ''}
+      spellcheck="false"
+      autocapitalize="off"
+      autocomplete="off"
+      aria-label="Search library"
+      oninput={handleInput}
+      onfocus={handleFocus}
+      onblur={clearSelection}
+      onkeydown={handleKeydown}
+      onkeyup={syncInputView}
+      onclick={syncInputView}
+      onselect={syncInputView}
+      onscroll={syncInputView}
+    />
+  </span>
+  {#if !textMode}
+    {#each itemsAfterCursor as item, offset}{@render itemPill(item, cursor + offset)}{/each}
+  {/if}
+  {#if items.length > 0 || draft}
     <button class="searchbar-clear" type="button" aria-label="Clear search" title="Clear search" onclick={clearAll}>
       <Icon name="close" size={13} />
     </button>
