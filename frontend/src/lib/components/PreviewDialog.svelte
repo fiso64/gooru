@@ -13,13 +13,14 @@
   import { hasBlockingModal } from '$lib/utils/modal';
   import { isEmptyViewerTagShortcut } from '$lib/utils/viewerTagKeyRouting';
   import { canUseOriginalInViewer, viewerImageSource } from '$lib/utils/media';
-  import { clearViewerPreloadCache, preloadViewerMediaSource } from '$lib/utils/viewerPreload';
+  import { clearViewerPreloadCache, preloadViewerMediaSource, retainViewerPreloads, type ViewerPreloadTarget } from '$lib/utils/viewerPreload';
   import type { ComicManifest, FileItem } from '$lib/api/types';
 
   let {
     file,
     preloadPrev,
     preloadNext,
+    moveDirection = 1,
     navigationError = '',
     tagDraft,
     tagBusy,
@@ -39,6 +40,7 @@
     file: FileItem;
     preloadPrev?: FileItem;
     preloadNext?: FileItem;
+    moveDirection?: -1 | 1;
     navigationError?: string;
     tagDraft: string;
     tagBusy: boolean;
@@ -131,48 +133,90 @@
     });
   });
 
+  // Speculative media belongs to an open viewer only.
+  $effect(() => () => clearViewerPreloadCache());
+
+  function isPlayable(target: FileItem) {
+    return target.media_kind === 'video' || target.media_kind === 'audio' || target.media_type.startsWith('audio/');
+  }
+
+  // The source ViewerStage will actually render for this file: playable media
+  // load the original, images follow the preview/original preference.
+  function presentationSource(target: FileItem) {
+    return isPlayable(target) ? target.media_urls.content : viewerImageSource(target, effectivePreferOriginal);
+  }
+
+  function currentPreloadTarget(): ViewerPreloadTarget {
+    return { fileID: file.id, source: comicEntered && currentComicPage ? currentComicPage.url : presentationSource(file) };
+  }
+
   $effect(() => {
-    // Any requested source change invalidates speculative work immediately. The next neighbor
-    // is not primed until ViewerStage confirms that this exact target has been presented.
+    // Any requested source change invalidates speculative work immediately (latest wins),
+    // except work for the newly requested target itself: that is usually the neighbor
+    // preload already in flight, and cancelling it would restart the same download.
+    // Further neighbors are not primed until ViewerStage presents this exact target.
     file.id;
     imageSource;
     comicEntered;
     comicPageIndex;
     presentedSource = '';
     primedNeighborID = '';
-    clearViewerPreloadCache();
+    // Also keep the neighbor still ahead in the direction of travel, if one is already
+    // loading for it. Nothing new starts until presentation.
+    untrack(() => retainViewerPreloads([
+      currentPreloadTarget(),
+      ...(comicEntered ? [] : upcomingNeighbors().map((neighbor) => ({ fileID: neighbor.id, source: presentationSource(neighbor) })))
+    ]));
   });
+
+  function upcomingNeighbors(): FileItem[] {
+    // File steps come from the library workflow (keyboard navigation never passes
+    // through stagePrev/stageNext); navigationDirection only tracks comic pages.
+    const neighbor = moveDirection < 0 ? preloadPrev : preloadNext;
+    return neighbor && neighbor.id !== file.id ? [neighbor] : [];
+  }
+
+  function primeNeighbors(neighbors: FileItem[]) {
+    retainViewerPreloads([
+      currentPreloadTarget(),
+      ...neighbors.map((neighbor) => ({ fileID: neighbor.id, source: presentationSource(neighbor) }))
+    ]);
+    for (const neighbor of neighbors) void preloadViewerMediaSource(neighbor, presentationSource(neighbor)).catch(() => undefined);
+  }
 
   // On a cold viewer open the server can resolve the neighbor after the media
   // is already visible. Prime it then as well, without waiting for a second
   // presentation event. Do not repeatedly cancel an unchanged completed preload.
   $effect(() => {
     const source = presentedSource;
-    const neighbor = navigationDirection < 0 ? preloadPrev : preloadNext;
-    const id = neighbor?.id ?? '';
-    if (!source || source !== imageSource || !neighbor || comicEntered || id === primedNeighborID) return;
+    const neighbors = upcomingNeighbors();
+    const id = neighbors.map((neighbor) => neighbor.id).join('|');
+    if (!source || source !== imageSource || !neighbors.length || comicEntered || id === primedNeighborID) return;
     primedNeighborID = id;
-    void preloadViewerMediaSource(neighbor, viewerImageSource(neighbor, effectivePreferOriginal)).catch(() => undefined);
+    untrack(() => primeNeighbors(neighbors));
   });
 
   function primeAfterPresentation(source: string) {
     if (source !== imageSource) return;
     presentedSource = source;
     primedNeighborID = '';
-    clearViewerPreloadCache();
 
     if (comicEntered && comicManifest) {
       const targetIndex = comicPageIndex + navigationDirection;
       const page = comicPageAt(comicManifest, targetIndex);
+      retainViewerPreloads([currentPreloadTarget(), ...(page ? [{ fileID: file.id, source: page.url }] : [])]);
       if (page) void preloadViewerMediaSource(file, page.url).catch(() => undefined);
       return;
     }
 
     // The reactive scheduler also handles neighbors arriving after presentation.
-    const neighbor = navigationDirection < 0 ? preloadPrev : preloadNext;
-    if (!neighbor) return;
-    primedNeighborID = neighbor.id;
-    void preloadViewerMediaSource(neighbor, viewerImageSource(neighbor, effectivePreferOriginal)).catch(() => undefined);
+    const neighbors = upcomingNeighbors();
+    if (!neighbors.length) {
+      retainViewerPreloads([currentPreloadTarget()]);
+      return;
+    }
+    primedNeighborID = neighbors.map((neighbor) => neighbor.id).join('|');
+    primeNeighbors(neighbors);
   }
 
   function focusTagInput(mode: 'add' | 'remove' = 'add') {

@@ -66,6 +66,11 @@ func (m *MediaService) ensureBrowsingThumbnail(file types.FileInfo) error {
 		return fmt.Errorf("media derivative store is not configured")
 	}
 	artifact, err := m.derivatives.GetOrGenerate(relativePath, func(dst io.Writer) error {
+		release, err := m.acquireGenerationSlot(context.Background())
+		if err != nil {
+			return err
+		}
+		defer release()
 		return m.generateDerivative(file, dst, size, format, "thumbnail")
 	})
 	if err != nil {

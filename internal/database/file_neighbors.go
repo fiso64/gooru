@@ -117,5 +117,5 @@ func (s *Store) fileReverseCursorClause(id int64, sort, order string) (string, [
 		return "", nil, err
 	}
 	expr := fileSortExpression(sort)
-	return fmt.Sprintf(`AND (%s %s ? OR (%s = ? AND l.id < ?))`, expr, compare, expr), []interface{}{key, key, id}, nil
+	return fmt.Sprintf(`AND %s %s= ? AND (%s %s ? OR l.id < ?)`, expr, compare, expr, compare), []interface{}{key, key, id}, nil
 }

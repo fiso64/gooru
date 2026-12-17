@@ -1040,6 +1040,7 @@
       file={library.activeFile}
       preloadPrev={library.preloadPrev}
       preloadNext={library.preloadNext}
+      moveDirection={library.moveDirection}
       navigationError={library.navigationError}
       tagDraft={tagWorkflow.drafts[library.activeFile.id] ?? ''}
       tagBusy={Boolean(tagWorkflow.busy[library.activeFile.id])}

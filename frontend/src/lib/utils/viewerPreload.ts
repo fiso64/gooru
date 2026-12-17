@@ -140,9 +140,29 @@ function preloadMedia(source: string, kind: 'video' | 'audio'): PreloadEntry {
   };
 }
 
+function preloadKey(fileID: string, source: string): string {
+  return `${fileID}|${source}`;
+}
+
+export type ViewerPreloadTarget = { fileID: string; source: string };
+
+// Latest-wins cancellation that keeps the work that is still useful. Disposing an
+// in-flight preload for the file that just became the requested target aborts
+// its download only for the viewer's <img> to start it again from scratch (and,
+// under protected-mode no-store responses, a completed one cannot be reused
+// from the HTTP cache once its last reference is gone).
+export function retainViewerPreloads(keep: ViewerPreloadTarget[]): void {
+  const kept = new Set(keep.filter((target) => target.source).map((target) => preloadKey(target.fileID, target.source)));
+  for (const [key, entry] of [...preloadCache]) {
+    if (kept.has(key)) continue;
+    preloadCache.delete(key);
+    entry.dispose();
+  }
+}
+
 export function preloadViewerMediaSource(file: PreloadableViewerMedia, source: string): Promise<ViewerPreloadResult> {
   if (typeof window === 'undefined' || !source) return Promise.resolve({});
-  const key = `${file.id}|${source}`;
+  const key = preloadKey(file.id, source);
   const cached = preloadCache.get(key);
   if (cached) return cached.promise;
 

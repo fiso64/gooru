@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { clearViewerPreloadCache, preloadViewerMediaSource, viewerPreloadSource, type PreloadableViewerMedia } from './viewerPreload';
+import { clearViewerPreloadCache, preloadViewerMediaSource, retainViewerPreloads, viewerPreloadSource, type PreloadableViewerMedia } from './viewerPreload';
 
 function media(overrides: Partial<PreloadableViewerMedia> = {}): PreloadableViewerMedia {
   return {
@@ -79,5 +79,31 @@ describe('viewer preload source policy', () => {
     pending.get('/image/3')?.();
     pending.get('/image/4')?.();
     await Promise.all([third, fourth]);
+  });
+
+  it('keeps retained in-flight preloads alive and aborts only the rest', async () => {
+    const assigned: string[] = [];
+    class NeverLoadingImage {
+      onload: (() => void) | null = null;
+      onerror: (() => void) | null = null;
+      set src(value: string) { assigned.push(value); }
+      get src() { return assigned[assigned.length - 1] ?? ''; }
+    }
+    vi.stubGlobal('window', {});
+    vi.stubGlobal('Image', NeverLoadingImage);
+
+    const next = preloadViewerMediaSource(media({ id: 'next' }), '/image/next');
+    const stale = preloadViewerMediaSource(media({ id: 'stale' }), '/image/stale');
+    stale.catch(() => undefined);
+    await vi.waitFor(() => expect(assigned).toEqual(['/image/next', '/image/stale']));
+
+    // Navigating onto "next": its download must not be restarted.
+    retainViewerPreloads([{ fileID: 'next', source: '/image/next' }]);
+    await expect(stale).rejects.toThrow(/Cancelled/);
+    expect(assigned).toEqual(['/image/next', '/image/stale', '']);
+    // Same promise, no new request for the retained target.
+    expect(preloadViewerMediaSource(media({ id: 'next' }), '/image/next')).toBe(next);
+    expect(assigned).toHaveLength(3);
+    next.catch(() => undefined);
   });
 });
