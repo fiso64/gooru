@@ -244,13 +244,14 @@
   top: 6px;
 }
 
-.gooru-theme-booru-style .searchbar-input {
+.gooru-theme-booru-style .searchbar-field {
   font-family: var(--font-ui);
   font-size: 12px;
 }
 
 .gooru-theme-booru-style .searchbar-pill,
 .gooru-theme-booru-style .searchbar-pill .x,
+.gooru-theme-booru-style .searchbar-op,
 .gooru-theme-booru-style .searchbar-clear,
 .gooru-theme-booru-style .search-suggestions,
 .gooru-theme-booru-style .search-suggestions button[role='option'],

@@ -13,4 +13,11 @@ describe('sidebar kind query helpers', () => {
     expect(sidebarKindActive('technology TYPE:VIDEO', 'type:video')).toBe(true);
     expect(appendSidebarKind('technology type:photo', 'ext:cbz')).toBe('technology ext:cbz');
   });
+
+  it('only treats top-level AND-ed terms as kind filters', () => {
+    expect(sidebarKindActive('type:photo | cat', 'type:photo')).toBe(false);
+    expect(replaceSidebarKind('type:photo | cat', 'type:photo')).toBe('(type:photo | cat) type:photo');
+    expect(replaceSidebarKind('(a | b) type:video', 'type:photo')).toBe('(a | b) type:photo');
+    expect(queryWithoutSidebarKind('(type:video | a) type:gif')).toBe('(type:video | a)');
+  });
 });
