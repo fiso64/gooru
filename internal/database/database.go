@@ -1916,7 +1916,9 @@ func fileSortExpression(sort string) string {
 	case "size":
 		return "l.size_bytes"
 	case "kind":
-		return "lower(" + fileKindExpression() + ")"
+		// Materialized by migration 044 (same derivation as fileKindExpression,
+		// lowercased) so kind-sorted listings and cursors can use an index.
+		return "l.sort_kind"
 	default:
 		return "lower(l.path)"
 	}
@@ -1925,6 +1927,9 @@ func fileSortExpression(sort string) string {
 func fileSortClause(sort string, order string) string {
 	if sort == "added" {
 		return addedOrderSortClause(order)
+	}
+	if sort == "kind" {
+		return kindSortClause(order)
 	}
 	return fmt.Sprintf("%s %s, l.id ASC", fileSortExpression(sort), sortOrder(order))
 }
@@ -1947,6 +1952,9 @@ func (s *Store) fileCursorClause(cursor *types.PageCursor, sort string, order st
 	}
 	if sort == "added" {
 		return s.addedOrderCursorClause(cursor, order)
+	}
+	if sort == "kind" {
+		return s.kindCursorClause(cursor.ID, order, false)
 	}
 	expr := fileSortExpression(sort)
 	key, err := s.cursorKeyForLocation(cursor.ID, sort)
