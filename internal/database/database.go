@@ -1004,6 +1004,31 @@ func (s *Store) GetTagsWithCounts(limit int) ([]types.TagWithCount, error) {
 	return scanTagWithCounts(rows)
 }
 
+// CountTagsWithCounts returns the number of rows GetTagsWithCounts would
+// return without a limit, so bounded tag lists can still report the total.
+func (s *Store) CountTagsWithCounts() (int, error) {
+	var total int
+	err := s.QueryRow(`
+		SELECT
+			(SELECT COUNT(*) FROM tag_key_counts WHERE files_count > 0) +
+			(SELECT COUNT(*) FROM tags WHERE value != '' AND files_count > 0)
+	`).Scan(&total)
+	return total, err
+}
+
+// CountTags returns the number of rows GetTags would return without a limit.
+func (s *Store) CountTags() (int, error) {
+	var total int
+	err := s.QueryRow(`
+		SELECT COUNT(*) FROM (
+			SELECT key, value FROM tags
+			UNION
+			SELECT DISTINCT key, '' AS value FROM tags
+		)
+	`).Scan(&total)
+	return total, err
+}
+
 func (s *Store) ListTagSuggestions(prefix string, limit int) ([]types.TagWithCount, error) {
 	if limit <= 0 || limit > 100 {
 		limit = 20

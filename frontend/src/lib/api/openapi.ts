@@ -1467,7 +1467,7 @@ export interface paths {
             parameters: {
                 query?: {
                     counts?: boolean;
-                    /** @description Maximum tags to return. Defaults to 200 and is capped at 500. */
+                    /** @description Maximum tags to return. Defaults to 200 and is capped at 500; `0` returns every tag. */
                     limit?: number;
                 };
                 header?: never;
@@ -2475,6 +2475,8 @@ export interface components {
         };
         TagListResponse: {
             tags: components["schemas"]["Tag"][];
+            /** @description Total tags available, ignoring `limit`. */
+            total: number;
             /** @description Total tracked files in the library. */
             library_count: number;
             facets?: components["schemas"]["Facets"];

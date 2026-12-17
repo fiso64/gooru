@@ -1011,10 +1011,11 @@ paths:
         - name: limit
           in: query
           required: false
-          description: Maximum tags to return. Defaults to 200 and is capped at 500.
+          description: Maximum tags to return. Defaults to 200 and is capped at 500; `0` returns every tag.
           schema:
             type: integer
             default: 200
+            minimum: 0
             maximum: 500
       responses:
         "200":
@@ -2159,12 +2160,15 @@ components:
           type: string
     TagListResponse:
       type: object
-      required: [tags, library_count]
+      required: [tags, total, library_count]
       properties:
         tags:
           type: array
           items:
             $ref: "#/components/schemas/Tag"
+        total:
+          type: integer
+          description: Total tags available, ignoring `limit`.
         library_count:
           type: integer
           description: Total tracked files in the library.
