@@ -886,7 +886,7 @@
     username={$authState.user.username}
     route={library.route}
     libraryCount={liveLibraryCount}
-    tagCount={tagsQuery.data?.tags.length ?? 0}
+    tagCount={tagsQuery.data?.total ?? tagsQuery.data?.tags.length ?? 0}
     jobsActiveCount={jobsQuery.data?.active_count ?? activeJobs.length}
     jobs={(jobsQuery.data?.items ?? []).slice(0, 20)}
     jobsTotalCount={jobsQuery.data?.total_count ?? (jobsQuery.data?.items.length ?? 0)}

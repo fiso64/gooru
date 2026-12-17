@@ -592,6 +592,15 @@ func (c *Client) GetTagsWithCounts(limit int) ([]types.TagWithCount, error) {
 	return c.store.GetTagsWithCounts(limit)
 }
 
+// CountTags returns the total number of tags GetTags (or GetTagsWithCounts,
+// when counts is true) would return without a limit.
+func (c *Client) CountTags(counts bool) (int, error) {
+	if counts {
+		return c.store.CountTagsWithCounts()
+	}
+	return c.store.CountTags()
+}
+
 // GetFilesInfoByQueryAround resolves both sides of a file within the complete
 // query, sharing the same location-query compiler and ordering as grid paging.
 func (c *Client) GetFilesInfoByQueryAround(expression string, id int64, sort, order string, count int, verbose bool) ([]types.FileInfo, []types.FileInfo, error) {

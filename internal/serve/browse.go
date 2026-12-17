@@ -64,6 +64,12 @@ type FileCountLibrary interface {
 	CountFiles(ctx context.Context, query string) (int, error)
 }
 
+// TagCountLibrary reports the total number of tags ListTags would return
+// without a limit, so clients can show a complete count from a bounded list.
+type TagCountLibrary interface {
+	CountTags(ctx context.Context, counts bool) (int, error)
+}
+
 type GooruLibrary struct {
 	client          *core.Client
 	verbose         bool
@@ -195,6 +201,13 @@ func (l *GooruLibrary) ListTags(ctx context.Context, counts bool, limit int) ([]
 		out = append(out, tagDTO(tag, nil))
 	}
 	return out, nil
+}
+
+func (l *GooruLibrary) CountTags(ctx context.Context, counts bool) (int, error) {
+	if err := ctx.Err(); err != nil {
+		return 0, err
+	}
+	return l.client.CountTags(counts)
 }
 
 func (l *GooruLibrary) LibraryCount(ctx context.Context) (int, error) {
@@ -369,6 +382,7 @@ type FileListResponse struct {
 
 type TagListResponse struct {
 	Tags         []TagDTO  `json:"tags"`
+	Total        int       `json:"total"`
 	LibraryCount int       `json:"library_count"`
 	Facets       FacetsDTO `json:"facets,omitempty"`
 }
@@ -643,16 +657,32 @@ func (s *Server) handleListTags(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusServiceUnavailable, "service_unavailable", "file library is not configured", nil)
 		return
 	}
-	limit, _ := strconvAtoiDefault(r.URL.Query().Get("limit"), 200)
+	// limit=0 explicitly requests the complete tag index (the Tags view);
+	// a missing or invalid limit keeps the bounded default.
+	limit := 200
+	if raw := strings.TrimSpace(r.URL.Query().Get("limit")); raw != "" {
+		if parsed, err := strconv.Atoi(raw); err == nil && parsed >= 0 {
+			limit = parsed
+		}
+	}
 	if limit > 500 {
 		limit = 500
 	}
-	tags, err := s.library.ListTags(r.Context(), r.URL.Query().Get("counts") == "true", limit)
+	counts := r.URL.Query().Get("counts") == "true"
+	tags, err := s.library.ListTags(r.Context(), counts, limit)
 	if err != nil {
 		writeError(w, http.StatusInternalServerError, "internal_error", "failed to load tags", nil)
 		return
 	}
-	response := TagListResponse{Tags: tags}
+	response := TagListResponse{Tags: tags, Total: len(tags)}
+	if counter, ok := s.library.(TagCountLibrary); ok {
+		total, err := counter.CountTags(r.Context(), counts)
+		if err != nil {
+			writeError(w, http.StatusInternalServerError, "internal_error", "failed to count tags", nil)
+			return
+		}
+		response.Total = total
+	}
 	if search, ok := s.library.(SearchLibrary); ok {
 		if kind, err := search.KindFacets(r.Context(), ""); err == nil {
 			response.Facets.Kind = kind
