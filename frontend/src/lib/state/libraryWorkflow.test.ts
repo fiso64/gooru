@@ -61,11 +61,17 @@ describe('preview navigation', () => {
       library.openPreview(all[0], [all[0]]);
       await library.movePreview(-1);
       expect(library.activeFile?.id).toBe('d');
+      // The viewer primes the neighbor in this direction, including for arrow keys
+      // handled here rather than by the viewer's own controls.
+      expect(library.moveDirection).toBe(-1);
       const moves = [library.movePreview(1), library.movePreview(1), library.movePreview(1)];
       await Promise.all(moves);
       expect(library.activeFile?.id).toBe('c');
+      expect(library.moveDirection).toBe(1);
       expect(around).toHaveBeenCalledWith('a', '', 'added', 'desc', 5);
-      expect(clearViewerPreloadCache).toHaveBeenCalledTimes(5);
+      // Opening a preview resets speculative work; steps within the viewer do not,
+      // because the next file's in-flight preload is exactly what the step needs.
+      expect(clearViewerPreloadCache).toHaveBeenCalledTimes(1);
     } finally {
       around.mockRestore();
     }

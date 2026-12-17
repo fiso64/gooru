@@ -1,6 +1,7 @@
 package serve
 
 import (
+	"context"
 	"crypto/sha256"
 	"encoding/hex"
 	"errors"
@@ -13,6 +14,7 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strconv"
 	"strings"
 	"sync"
@@ -101,9 +103,12 @@ type MediaService struct {
 	sourceResolverErr          error
 	derivatives                derivativeStore
 	derivativeStoreErr         error
-	comicMu                    sync.Mutex
-	comicCache                 map[string]*cachedComicArchive
-	comicTick                  uint64
+	// generationSlots bounds concurrent on-demand derivative generation. Nil
+	// means unbounded (hand-built services in tests).
+	generationSlots *generationSlots
+	comicMu         sync.Mutex
+	comicCache      map[string]*cachedComicArchive
+	comicTick       uint64
 }
 
 func NewMediaService(cfg Config) *MediaService {
@@ -211,6 +216,14 @@ func (m *MediaService) ServeDerivative(w http.ResponseWriter, r *http.Request, f
 	}
 	relativePath := m.derivativeRelativePath(file, kind, size, format)
 	artifact, err := m.derivatives.GetOrGenerate(relativePath, func(dst io.Writer) error {
+		// Rapid viewer navigation aborts most preview requests. Only a request
+		// whose client is still waiting may start a full-resolution decode;
+		// generation that has started still completes and warms the cache.
+		release, err := m.acquireGenerationSlot(r.Context())
+		if err != nil {
+			return err
+		}
+		defer release()
 		return m.generateDerivative(file, dst, size, format, kind)
 	})
 	if err != nil {
@@ -228,7 +241,27 @@ func (m *MediaService) ServeDerivative(w http.ResponseWriter, r *http.Request, f
 	http.ServeContent(w, r, artifact.Name, artifact.ModTime, artifact.Reader)
 }
 
+// derivativeGenerationLimit caps simultaneous image decodes at the CPU count:
+// generation is CPU-bound, so more parallelism adds no throughput, only
+// full-resolution bitmaps in memory (one per file skipped in the viewer). A
+// floor of two keeps one interactive request moving beside background work.
+func derivativeGenerationLimit() int {
+	return max(2, runtime.GOMAXPROCS(0))
+}
+
+func (m *MediaService) acquireGenerationSlot(ctx context.Context) (func(), error) {
+	if m.generationSlots == nil {
+		return func() {}, nil
+	}
+	return m.generationSlots.acquire(ctx)
+}
+
 func (m *MediaService) writeThumbnailGenerationError(w http.ResponseWriter, err error) {
+	if errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded) {
+		// The client gave up before generation started; nobody reads this.
+		writeError(w, http.StatusServiceUnavailable, "request_cancelled", "request cancelled before thumbnail generation started", nil)
+		return
+	}
 	var unsupported *UnsupportedMediaError
 	if errors.As(err, &unsupported) {
 		writeError(w, http.StatusUnsupportedMediaType, "unsupported_media", "thumbnail generation is unavailable for this file", unsupported.Details())

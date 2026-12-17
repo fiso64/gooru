@@ -70,6 +70,9 @@ export function createLibraryWorkflow(
   let activeFile = $state<FileItem | null>(null);
   let pendingPreviewID = $state(initialLibraryState.fileID);
   let navigationWindow = $state<ViewerWindow<FileItem> | null>(null);
+  // Direction of the latest file-to-file step, whatever input caused it (the
+  // global arrow-key handler bypasses the viewer's own controls).
+  let moveDirection = $state<-1 | 1>(1);
   let navigationError = $state('');
   let recoveryCandidate: FileItem | null = null;
   let navigationGeneration = 0;
@@ -478,6 +481,7 @@ export function createLibraryWorkflow(
     if (localIndex >= 0) page = Math.floor((Math.max(0, retainedStartIndex) + localIndex) / Math.max(1, pageSize)) + 1;
     clearViewerPreloadCache();
     invalidateNavigation();
+    moveDirection = 1;
     activeFile = file;
     pendingPreviewID = file.id;
     route = 'library';
@@ -549,8 +553,10 @@ export function createLibraryWorkflow(
         if (generation !== navigationGeneration || activeFile?.id !== file.id || navigationContext() !== context) return;
         const next = windowNeighbor(window, delta);
         if (!next) return; // singleton listing
-        clearViewerPreloadCache();
+        // PreviewDialog owns speculative preload lifetime: the next file's preload
+        // is usually already in flight and must survive this step.
         navigationWindow = advanceViewerWindow(window, file, delta);
+        moveDirection = delta < 0 ? -1 : 1;
         activeFile = next;
         pendingPreviewID = next.id;
         navigationError = '';
@@ -633,6 +639,7 @@ export function createLibraryWorkflow(
     get activeFile() { return activeFile; },
     get pendingPreviewID() { return pendingPreviewID; },
     get preloadPrev() { return navigationWindow && navigationWindow.anchor === activeFile?.id ? navigationWindow.before[0] : undefined; },
+    get moveDirection() { return moveDirection; },
     get preloadNext() { return navigationWindow && navigationWindow.anchor === activeFile?.id ? navigationWindow.after[0] : undefined; },
     get navigationError() { return navigationError; },
     invalidateNavigation,
