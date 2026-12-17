@@ -17,14 +17,6 @@ needs updating. The destructive, credentialed upload benchmark is only run
 via `playwright.smoke.config.ts` and the dedicated manual
 [E2E Smoke](workflows/e2e-smoke.yml) workflow.
 
-The 53 older specs that were *never* in the previous CI allowlist live in
-`frontend/tests/extended/`. Several have stale assertions or missing mock API
-routes, so they remain **explicitly non-gating** rather than breaking every
-unrelated PR. They are not deleted or represented as passing. Run or repair
-them using `playwright.extended.config.ts`; move a repaired spec back into
-`frontend/tests/` to make it part of every PR gate automatically. This is a
-finite migration queue, not a second allowlist of files to maintain.
-
 CI builds the frontend once, checks its CSP, and passes
 `GOORU_E2E_PREBUILT=1` to Playwright to use that built output. A standalone
 local `npm run test:e2e` still builds before starting the preview server. To
@@ -37,8 +29,6 @@ cd frontend
 npm ci
 npx playwright install chromium
 npm run test:e2e
-# The historical, non-gating suite; known to contain failing tests:
-npx playwright test --config=playwright.extended.config.ts
 # The isolated destructive upload benchmark uses playwright.smoke.config.ts
 ```
 
