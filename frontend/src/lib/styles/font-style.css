@@ -20,7 +20,8 @@
   .grid-view-row > :first-child,
   .setting-reset,
   .job-row .name b,
-  .job-cancel
+  .job-cancel,
+  .comic-read-button
 ) {
   font-weight: 700;
 }

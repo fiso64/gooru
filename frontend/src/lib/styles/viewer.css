@@ -36,8 +36,11 @@
   pointer-events: none;
 }
 
-.lightbox-video-controls {
+.viewer-controls-frame > * {
   pointer-events: auto;
+}
+
+.lightbox-video-controls {
   transition: opacity 160ms ease;
 }
 
