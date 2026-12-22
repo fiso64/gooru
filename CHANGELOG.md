@@ -13,6 +13,7 @@
 
 ### Changed
 
+- The comic font style shows buttons, navigation, headings and setting names in bold.
 - Editing a saved search shows its name and its search. Renaming one no longer replaces its search with the current one, and searches that use it through `@saved:` follow the new name.
 - Opening a saved search applies the sort order it was saved with. Searches saved earlier while sorting by **Added** were stored as sorted by name; edit them to correct that.
 - Editing the tags of a single file from the library saves each change immediately, like the viewer does.
