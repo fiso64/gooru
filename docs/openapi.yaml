@@ -1194,6 +1194,47 @@ paths:
                 $ref: "#/components/schemas/TagListResponse"
         "401":
           $ref: "#/components/responses/Unauthorized"
+  /external-links:
+    get:
+      summary: List the enabled reverse image searches and the custom links.
+      security:
+        - sessionAuth: []
+      responses:
+        "200":
+          description: What the viewer offers.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ExternalLinksResponse"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+  /files/{id}/search/{engine}:
+    get:
+      summary: Open a reverse image search for a file.
+      description: A page for the browser, which sends a small copy of the file's picture to an engine enabled in `ui.search_engines`. Other sites cannot link to it.
+      security:
+        - sessionAuth: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema: { type: string }
+        - name: engine
+          in: path
+          required: true
+          schema: { type: string }
+      responses:
+        "200":
+          description: The page.
+          content:
+            text/html:
+              schema: { type: string }
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
   /tags/rename:
     post:
       summary: Rename a tag on every file.
@@ -1759,7 +1800,7 @@ components:
         group: { type: string }
         type:
           type: string
-          enum: [bool, int, bytes, string, choice, color, strings, ints, tags, upload_targets]
+          enum: [bool, int, bytes, string, choice, color, strings, ints, tags, upload_targets, choices, links]
         choices:
           type: array
           items: { type: string }
@@ -1801,6 +1842,28 @@ components:
               unset:
                 type: boolean
                 description: Remove the stored value instead.
+    ExternalLinksResponse:
+      type: object
+      required: [search_engines, custom_links]
+      properties:
+        search_engines:
+          type: array
+          items:
+            type: object
+            required: [id, name]
+            properties:
+              id: { type: string }
+              name: { type: string }
+        custom_links:
+          type: array
+          items:
+            type: object
+            required: [name, url]
+            properties:
+              name: { type: string }
+              url:
+                type: string
+                description: May contain `{name}`, `{tags}` and `{tag:namespace}`, to be replaced with URL-encoded details of a file.
     LoginRequest:
       type: object
       required: [username, password]

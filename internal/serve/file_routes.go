@@ -10,6 +10,10 @@ func (s *Server) fileRouteHandler() http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		rest := strings.TrimPrefix(r.URL.Path, "/api/v1/files/")
 		parts := strings.Split(rest, "/")
+		if len(parts) == 3 && parts[0] != "" && parts[1] == "search" {
+			s.handleSearchHandoff(w, r, parts[0], parts[2])
+			return
+		}
 		if len(parts) != 2 || parts[0] == "" {
 			s.handleFile(w, r)
 			return

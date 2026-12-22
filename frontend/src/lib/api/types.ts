@@ -20,6 +20,7 @@ export type TagMutationResponse = components['schemas']['TagMutationResponse'];
 export type SettingsResponse = components['schemas']['SettingsResponse'];
 export type Setting = components['schemas']['Setting'];
 export type SettingChange = components['schemas']['SettingsUpdateRequest']['changes'][number];
+export type CustomLink = components['schemas']['ExternalLinksResponse']['custom_links'][number];
 /** One entry of the uploads.targets setting. */
 export interface UploadFolder {
   id: string;

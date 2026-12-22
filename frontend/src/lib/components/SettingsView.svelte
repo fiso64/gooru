@@ -3,6 +3,7 @@
   import { useQueryClient } from '@tanstack/svelte-query';
   import { ApiClient } from '$lib/api/client';
   import type { Setting, SettingChange } from '$lib/api/types';
+  import { externalLinksKey } from '$lib/queries/externalLinks';
   import { settingsPage } from '$lib/state/settingsPage.svelte';
   import { authState } from '$lib/stores/auth';
   import { refreshRuntimeConfigKey, type RefreshRuntimeConfig } from '$lib/stores/runtimeConfig';
@@ -70,6 +71,7 @@
     if (setting.name === 'ui.theme') settingsPage.focus = '.theme-picker [aria-pressed="true"]';
     if (setting.name === 'ui.hidden_tags') void queryClient.invalidateQueries({ queryKey: ['files'] });
     if (setting.name === 'ui.hidden_tags' || setting.name.startsWith('uploads.')) void queryClient.invalidateQueries({ queryKey: ['library'] });
+    if (setting.name === 'ui.search_engines' || setting.name === 'ui.custom_links') void queryClient.invalidateQueries({ queryKey: externalLinksKey });
     // The change is stored even if showing it now fails; a reload catches up.
     if (setting.name.startsWith('ui.') || setting.name.startsWith('media.')) await refreshRuntimeConfig?.().catch(() => undefined);
     return true;
