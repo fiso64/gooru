@@ -56,7 +56,7 @@
   function toggleMenu(event: MouseEvent, tag: string) {
     hideError = '';
     menuTag = tag;
-    menu.show(event.currentTarget as HTMLElement);
+    menu.toggle(event.currentTarget as HTMLElement);
   }
 
   async function refreshLibrary() {
@@ -199,7 +199,7 @@
                 </span>
                 <span class="count">{(tag.count ?? 0).toLocaleString()}</span>
               </button>
-              <button class="tag-more" type="button" title="Rename or hide" aria-label={`Options for ${tag.name}`} aria-haspopup="menu" onclick={(event) => toggleMenu(event, tag.name)}><Icon name="more" size={14} /></button>
+              <button class="tag-more" type="button" title="Rename or hide" aria-label={`Options for ${tag.name}`} aria-haspopup="menu" aria-expanded={menuOpen && menuTag === tag.name} onclick={(event) => toggleMenu(event, tag.name)}><Icon name="more" size={14} /></button>
               </div>
             {/each}
           </div>

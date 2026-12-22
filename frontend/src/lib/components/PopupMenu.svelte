@@ -1,39 +1,31 @@
 <script lang="ts">
   import type { Snippet } from 'svelte';
+  import Popover from './Popover.svelte';
 
-  let { label, open = $bindable(false), side = 'below', children } = $props<{
+  let { label, open = $bindable(false), side = 'below', width = 190, children } = $props<{
     label: string;
     open?: boolean;
-    /** Where the menu goes, seen from the element that opened it. */
     side?: 'below' | 'left';
+    width?: number;
+    /** Elements with the role `menuitem`; a paragraph is a heading or a note. */
     children: Snippet;
   }>();
-  let menu: HTMLDivElement;
+  let popover: Popover;
+  let list: HTMLDivElement;
 
-  export function show(anchor: HTMLElement) {
-    menu.showPopover();
-    const box = anchor.getBoundingClientRect();
-    const left = (side === 'left' ? box.left - 6 : box.right) - menu.offsetWidth;
-    let top = side === 'left' ? box.top : box.bottom + 4;
-    if (top + menu.offsetHeight + 8 > window.innerHeight) {
-      top = side === 'left' ? window.innerHeight - menu.offsetHeight - 8 : box.top - menu.offsetHeight - 4;
-    }
-    menu.style.left = `${Math.max(8, left)}px`;
-    menu.style.top = `${Math.max(8, top)}px`;
-    items()[0]?.focus();
+  export function toggle(button: HTMLElement) {
+    popover.toggle(button);
   }
 
   export function hide() {
-    menu.hidePopover();
+    popover.hide();
   }
 
   function items() {
-    return Array.from(menu.querySelectorAll<HTMLElement>('[role="menuitem"]:not(:disabled)'));
+    return Array.from(list.querySelectorAll<HTMLElement>('[role="menuitem"]:not(:disabled)'));
   }
 
   function handleKeydown(event: KeyboardEvent) {
-    // Keys pressed here must not reach the shortcuts of the page behind.
-    event.stopPropagation();
     if (event.key !== 'ArrowDown' && event.key !== 'ArrowUp') return;
     event.preventDefault();
     const all = items();
@@ -42,26 +34,13 @@
   }
 </script>
 
-<div bind:this={menu} class="popup-menu" popover="auto" role="menu" aria-label={label} tabindex="-1" onkeydown={handleKeydown} ontoggle={(event) => (open = event.newState === 'open')}>
-  {@render children()}
-</div>
+<Popover bind:this={popover} bind:open role="menu" {label} {side} {width} onOpen={() => items()[0]?.focus()} onkeydown={handleKeydown}>
+  <div bind:this={list} class="popup-menu" role="presentation">
+    {@render children()}
+  </div>
+</Popover>
 
 <style>
-  .popup-menu {
-    position: fixed;
-    inset: auto;
-    width: 190px;
-    max-height: calc(100vh - 16px);
-    margin: 0;
-    padding: 5px;
-    overflow-y: auto;
-    border: 1px solid var(--border-strong);
-    border-radius: var(--r-3);
-    background: var(--surface);
-    color: var(--text);
-    box-shadow: 0 10px 30px color-mix(in srgb, black 30%, transparent);
-  }
-
   .popup-menu :global([role='menuitem']) {
     display: block;
     width: 100%;

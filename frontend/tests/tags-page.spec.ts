@@ -1,4 +1,5 @@
 import { expect, test, type Page } from '@playwright/test';
+import { expectToggles } from './helpers/popover';
 
 const session = {
   user: { id: 'usr_test', username: 'mac', role: 'admin' },
@@ -40,7 +41,12 @@ const options = (page: Page, name: string) => page.getByRole('button', { name: `
 
 test('renames a tag and explains a taken name', async ({ page }) => {
   const requests = await openTags(page);
+  await expectToggles(options(page, 'cat'), page.getByRole('menu'));
+  // Another tag's button moves the menu there.
+  await options(page, 'secret').click();
+  await expect(page.getByRole('menu')).toHaveAccessibleName('Options for secret');
   await options(page, 'cat').click();
+  await expect(page.getByRole('menu')).toHaveAccessibleName('Options for cat');
   await page.getByRole('menuitem', { name: 'Rename…' }).click();
   const dialog = page.getByRole('dialog', { name: 'Rename tag' });
   await dialog.getByLabel('New name').fill('secret');

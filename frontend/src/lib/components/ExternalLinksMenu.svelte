@@ -19,7 +19,7 @@
 </script>
 
 {#if engines.length || links.length}
-  <button class="g-btn g-btn-ghost" type="button" title="Search elsewhere" aria-label="Search elsewhere" aria-haspopup="menu" aria-expanded={open} onclick={(event) => menu.show(event.currentTarget)}>
+  <button class="g-btn g-btn-ghost" type="button" title="Search elsewhere" aria-label="Search elsewhere" aria-haspopup="menu" aria-expanded={open} onclick={(event) => menu.toggle(event.currentTarget)}>
     <Icon name="search" size={16} />
   </button>
 {/if}

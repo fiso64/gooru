@@ -1,4 +1,5 @@
 import { expect, test, type Page } from '@playwright/test';
+import { expectToggles } from './helpers/popover';
 
 const session = {
   user: { id: 'usr_test', username: 'mac', role: 'admin' },
@@ -49,8 +50,9 @@ test('the viewer offers searches and the links this file has the details for', a
   });
   await page.getByRole('button', { name: 'Preview great wave.png' }).click();
   const button = page.getByRole('button', { name: 'Search elsewhere' });
-  await button.click();
   const menu = page.getByRole('menu', { name: 'Search elsewhere' });
+  await expectToggles(button, menu);
+  await button.click();
   await expect(menu.getByRole('menuitem')).toHaveText(['SauceNAO', 'Artist']);
   await expect(menu.getByRole('menuitem', { name: 'Artist' })).toHaveAttribute('href', 'https://a.test/hokusai?q=great%20wave');
 
