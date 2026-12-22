@@ -91,6 +91,7 @@ The obsolete `auth.token`, `auth.token_env`, and `auth.token_file` options are r
 | `uploads.targets` | one automatically provisioned private target when enabled and omitted | Allowed upload destinations. Each target has `id`, `name`, `path`, and optional `added_at_strategy`. Explicitly setting `targets: []` prevents automatic target creation; if uploads are explicitly enabled at the same time, startup rejects the missing target. |
 | `uploads.max_file_size_bytes` | `0` | Optional upload per-file size setting. A zero value leaves the upload-specific size limit unset; set this explicitly when deployments need a hard upload cap. The generic `server.max_request_body_bytes` limit does not cap `/uploads`. |
 | `uploads.preserve_modtime` | `true` | Preserve each browser-uploaded file's source modification timestamp on the stored destination. Source timestamps are still carried through upload processing when disabled. |
+| `uploads.booru_tags` | `artist`, `character`, `copyright`, `general`, `source` | Which tags of a Danbooru or Gelbooru post are filled in when a link to it is pasted. Also available: `meta` (such as `highres`) and `rating`. General tags are added as they are, the others with their kind as the namespace, such as `artist:name`. `source` adds the link to the post. |
 
 When uploads are enabled and `uploads.targets` is omitted, Gooru prepares one private persistent `default` target under the current user's application data: `$XDG_DATA_HOME/gooru/uploads` (or `~/.local/share/gooru/uploads`) on Linux, `~/Library/Application Support/Gooru/uploads` on macOS, and `%LOCALAPPDATA%\\Gooru\\uploads` on Windows. A managed Linux/systemd instance uses its private state directory's `uploads` subdirectory (for example, `/var/lib/gooru-main/uploads`). A configured target list always takes precedence. Gooru fails startup if it cannot safely create and write the default target; it does not select a temporary fallback. Keep any explicitly configured targets outside application-owned paths.
 
@@ -123,6 +124,7 @@ uploads:
         - source:upload
   max_file_size_bytes: 104857600
   preserve_modtime: true
+  booru_tags: [artist, character, copyright, general, source]
 ```
 
 ## `media`
@@ -215,6 +217,7 @@ uploads:
       added_at_strategy: queue
   max_file_size_bytes: 104857600
   preserve_modtime: true
+  booru_tags: [artist, character, copyright, general, source]
 media:
   cache_dir: /srv/gooru/cache/media
   thumbnail_sizes: [256, 512]

@@ -94,16 +94,20 @@ func validateCustomLinks(links []CustomLink) error {
 	return nil
 }
 
-func normalizeSearchEngines(ids []string) ([]string, error) {
-	known := searchEngineIDs()
-	chosen := make([]string, 0, len(ids))
-	for _, id := range ids {
-		id = strings.ToLower(strings.TrimSpace(id))
-		if !slices.Contains(known, id) {
-			return nil, fmt.Errorf("ui.search_engines: unknown engine %q; choose from: %s", id, strings.Join(known, ", "))
+// normalizeChoices returns the chosen values in the order of the choices.
+func normalizeChoices(values, choices []string) ([]string, error) {
+	wanted := make(map[string]bool, len(values))
+	for _, value := range values {
+		value = strings.ToLower(strings.TrimSpace(value))
+		if !slices.Contains(choices, value) {
+			return nil, fmt.Errorf("unknown value %q; choose from: %s", value, strings.Join(choices, ", "))
 		}
-		if !slices.Contains(chosen, id) {
-			chosen = append(chosen, id)
+		wanted[value] = true
+	}
+	chosen := make([]string, 0, len(wanted))
+	for _, choice := range choices {
+		if wanted[choice] {
+			chosen = append(chosen, choice)
 		}
 	}
 	return chosen, nil

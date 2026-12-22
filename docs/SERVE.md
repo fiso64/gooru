@@ -66,7 +66,7 @@ Same-name uploads are renamed if their content does not exist in the library, ot
 
 ### Paste links
 
-Paste links with Ctrl+V anywhere outside a text field, or use **Paste URL** on the Upload page. The server downloads each file, so it can be viewed and tagged before it is uploaded. Only links that lead directly to an image, video, audio file or comic work, not links to web pages. `uploads.max_file_size_bytes` applies.
+Paste links with Ctrl+V anywhere outside a text field, or use **Paste URL** on the Upload page. The server downloads each file, so it can be viewed and tagged before it is uploaded. Links must lead directly to an image, video, audio file or comic. Links to posts on Danbooru and Gelbooru also work: Gooru then downloads the original file and fills in the post's tags, which can be changed before the upload. `uploads.booru_tags` decides which kinds of tags. Tags that Gooru cannot hold, such as `:d`, are left out, and `-`, `!` or `:` at the end of a tag is dropped. `uploads.max_file_size_bytes` applies.
 
 Downloaded files wait in `.gooru-url-imports` inside the first upload folder, encrypted in protected mode. They are deleted when they are in the library, when you remove them from the list, and when you close or reload the page. If the page could not do that, for example because the browser crashed, they are deleted 24 hours after they were last used, or when Gooru restarts.
 

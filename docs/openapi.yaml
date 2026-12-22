@@ -981,6 +981,10 @@ paths:
                       size: { type: integer, format: int64 }
                       type: { type: string }
                       modified_ms: { type: integer, format: int64 }
+                      tags:
+                        description: For a link to a Danbooru or Gelbooru post, its tags of the kinds chosen in `uploads.booru_tags`. The upload does not add them by itself.
+                        type: array
+                        items: { type: string }
                   error:
                     type: object
                     required: [code, message]

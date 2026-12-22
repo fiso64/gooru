@@ -78,6 +78,7 @@ type UploadsConfig struct {
 	Targets          []UploadTarget `yaml:"targets"`
 	MaxFileSizeBytes int64          `yaml:"max_file_size_bytes"`
 	PreserveModTime  bool           `yaml:"preserve_modtime"`
+	BooruTags        []string       `yaml:"booru_tags"`
 }
 
 type UploadTarget struct {
@@ -168,7 +169,7 @@ func DefaultConfig(dbPath string) Config {
 			CookieSecure:   "auto",
 			CookieSameSite: "lax",
 		},
-		Uploads: UploadsConfig{Enabled: false, PreserveModTime: true},
+		Uploads: UploadsConfig{Enabled: false, PreserveModTime: true, BooruTags: []string{booruArtist, booruCharacter, booruCopyright, booruGeneral, booruSource}},
 		Media: MediaConfig{
 			ThumbnailSizes:     []int{256, 512},
 			ThumbnailFormat:    "jpeg",
@@ -457,10 +458,20 @@ func (cfg *Config) Validate() error {
 		normalizedHiddenTags = append(normalizedHiddenTags, tag)
 	}
 	cfg.UI.HiddenTags = normalizedHiddenTags
-	if engines, err := normalizeSearchEngines(cfg.UI.SearchEngines); err != nil {
-		errs = append(errs, err)
-	} else {
-		cfg.UI.SearchEngines = engines
+	for _, option := range []struct {
+		name    string
+		value   *[]string
+		choices []string
+	}{
+		{"ui.search_engines", &cfg.UI.SearchEngines, searchEngineIDs()},
+		{"uploads.booru_tags", &cfg.Uploads.BooruTags, booruTagKinds},
+	} {
+		chosen, err := normalizeChoices(*option.value, option.choices)
+		if err != nil {
+			errs = append(errs, fmt.Errorf("%s: %w", option.name, err))
+			continue
+		}
+		*option.value = chosen
 	}
 	if err := validateCustomLinks(cfg.UI.CustomLinks); err != nil {
 		errs = append(errs, err)
