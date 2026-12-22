@@ -5,6 +5,7 @@
   import PageNav from './PageNav.svelte';
   import TagAutocompleteInput from './TagAutocompleteInput.svelte';
   import UploadTargetPicker from './UploadTargetPicker.svelte';
+  import UploadItemTags from './UploadItemTags.svelte';
   import UploadMediaPreview from './UploadMediaPreview.svelte';
   import UploadViewerDialog from './UploadViewerDialog.svelte';
   import type { FileItem } from '$lib/api/types';
@@ -509,32 +510,16 @@
                     <UploadMediaPreview file={item.previewFile} {item} />
                     <div class="upload-item-main">
                       <div class="name">{item.name}</div>
-                      <div class="upload-item-tags upload-tags-control" aria-label={`Tags for ${item.name}`}>
-                        {#each item.tags ?? [] as tag}
-                          {@const separator = tag.indexOf(':')}
-                          <span class="g-tag">
-                            {#if separator > 0}
-                              <span class="g-tag-ns">{tag.slice(0, separator)}:</span><span>{tag.slice(separator + 1)}</span>
-                            {:else}
-                              <span>{tag}</span>
-                            {/if}
-                            <button class="g-tag-x" type="button" aria-label={`Remove ${tag} from ${item.name}`} onclick={() => removeItemTag(row.index, item, tag)}>
-                              <Icon name="close" size={11} />
-                            </button>
-                          </span>
-                        {/each}
-                        <TagAutocompleteInput
-                          value={itemTagDrafts[row.index] ?? ''}
-                          tags={completionTags}
-                          stagedCandidates={stagedTagCandidates}
-                          existing={item.tags ?? []}
-                          placeholder="add tag"
-                          ariaLabel={`Add tag to ${item.name}`}
-                          onInput={(value) => setItemTagDraft(row.index, value)}
-                          onCommit={(value) => commitItemTag(row.index, item, value)}
-                          onRemoveLast={(tag) => removeItemTag(row.index, item, tag)}
-                        />
-                      </div>
+                      <UploadItemTags
+                        name={item.name}
+                        tags={item.tags ?? []}
+                        draft={itemTagDrafts[row.index] ?? ''}
+                        {completionTags}
+                        stagedCandidates={stagedTagCandidates}
+                        onDraft={(value) => setItemTagDraft(row.index, value)}
+                        onCommit={(value) => commitItemTag(row.index, item, value)}
+                        onRemove={(tag) => removeItemTag(row.index, item, tag)}
+                      />
                     </div>
                     <div class="size">{formatBytes(item.size)}</div>
                     <div class="progress is-staged" aria-hidden="true"></div>
@@ -616,32 +601,16 @@
                         <div class="name">{item.name}</div>
                         {#if item.error}<div class="upload-error">{item.error}</div>{/if}
                         {#if item.tagSyncError}<div class="upload-error">{item.tagSyncError}</div>{/if}
-                        <div class="upload-item-tags upload-tags-control" aria-label={`Tags for ${item.name}`}>
-                          {#each item.tags ?? [] as tag}
-                            {@const separator = tag.indexOf(':')}
-                            <span class="g-tag">
-                              {#if separator > 0}
-                                <span class="g-tag-ns">{tag.slice(0, separator)}:</span><span>{tag.slice(separator + 1)}</span>
-                              {:else}
-                                <span>{tag}</span>
-                              {/if}
-                              <button class="g-tag-x" type="button" aria-label={`Remove ${tag} from ${item.name}`} onclick={() => removeItemTag(row.index, item, tag)}>
-                                <Icon name="close" size={11} />
-                              </button>
-                            </span>
-                          {/each}
-                          <TagAutocompleteInput
-                            value={itemTagDrafts[row.index] ?? ''}
-                            tags={completionTags}
-                            stagedCandidates={stagedTagCandidates}
-                            existing={item.tags ?? []}
-                            placeholder="add tag"
-                            ariaLabel={`Add tag to ${item.name}`}
-                            onInput={(value) => setItemTagDraft(row.index, value)}
-                            onCommit={(value) => commitItemTag(row.index, item, value)}
-                            onRemoveLast={(tag) => removeItemTag(row.index, item, tag)}
-                          />
-                        </div>
+                        <UploadItemTags
+                          name={item.name}
+                          tags={item.tags ?? []}
+                          draft={itemTagDrafts[row.index] ?? ''}
+                          {completionTags}
+                          stagedCandidates={stagedTagCandidates}
+                          onDraft={(value) => setItemTagDraft(row.index, value)}
+                          onCommit={(value) => commitItemTag(row.index, item, value)}
+                          onRemove={(tag) => removeItemTag(row.index, item, tag)}
+                        />
                       </div>
                       <div class="size">{formatBytes(item.size)}</div>
                       <div class="progress" aria-label={`${statusLabel(item.status)} ${item.progress}%`}>
@@ -722,6 +691,7 @@
 
 <style>
   .upload-row.url-download-row {
+    --upload-thumb: 40px;
     grid-template-columns: 40px minmax(0, 1fr) 90px 140px 110px;
   }
 
@@ -827,17 +797,6 @@
 
   .upload-item-main {
     min-width: 0;
-  }
-
-  .upload-item-tags {
-    margin-top: 6px;
-    min-height: 30px;
-  }
-
-  .upload-item-tags .g-tag,
-  .upload-item-tags :global(.tag-autocomplete) {
-    position: relative;
-    z-index: 2;
   }
 
   :global(.gooru-theme-booru-style) .upload-row-staged:not(:hover) {

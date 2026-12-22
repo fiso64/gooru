@@ -1245,8 +1245,9 @@
 }
 
 .upload-row {
+  --upload-thumb: 104px;
   display: grid;
-  grid-template-columns: 40px minmax(0, 1fr) 90px 140px 80px;
+  grid-template-columns: var(--upload-thumb) minmax(0, 1fr) 90px 140px 80px;
   align-items: center;
   gap: 14px;
   padding: 10px 14px;
@@ -1268,10 +1269,9 @@
   border-top: 0;
 }
 
-.thumb-tile,
-.upload-row .thumb-tile {
-  width: 40px;
-  height: 40px;
+.thumb-tile {
+  width: var(--upload-thumb, 40px);
+  height: var(--upload-thumb, 40px);
   border-radius: var(--r-2);
   background: var(--surface-2);
   display: grid;
@@ -2086,6 +2086,11 @@ button.tagscloud-item {
   .upload-row,
   .job-row {
     grid-template-columns: 42px minmax(0, 1fr);
+  }
+
+  .upload-row {
+    --upload-thumb: 72px;
+    grid-template-columns: var(--upload-thumb) minmax(0, 1fr);
   }
 
   .upload-row .progress,

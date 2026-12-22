@@ -28,7 +28,7 @@ async function openApp(page: Page, path = '/') {
     if (name === 'page' && downloads.filter((item) => item === name).length === 1) {
       return route.fulfill(json({ error: { code: 'not_media', message: 'the link does not lead to an image' } }, 422));
     }
-    return route.fulfill({ contentType: 'application/x-ndjson', body: `${JSON.stringify({ name, total: 2048 })}\n${JSON.stringify({ file: { id: `id-${name}`, name, size: 2048, type: 'image/png', tags: name === '12' ? ['artist:some_one', 'car'] : undefined } })}\n` });
+    return route.fulfill({ contentType: 'application/x-ndjson', body: `${JSON.stringify({ name, total: 2048 })}\n${JSON.stringify({ file: { id: `id-${name}`, name, size: 2048, type: 'image/png', tags: name === '12' ? ['artist:some_one', 'car'] : name === '40' ? Array.from({ length: 40 }, (_, index) => `some_tag_${index}`) : undefined } })}\n` });
   });
   await page.route('**/api/v1/uploads', (route) => {
     if (route.request().headers()['x-gooru-upload-reserve']) return route.fulfill(json({ id: 'operation-1', status: 'pending' }, 202));
@@ -115,4 +115,46 @@ test('a link to a post brings its tags, which can be changed before the upload',
   await page.getByRole('button', { name: 'Upload 1 file' }).click();
   await expect.poll(() => uploads.length).toBe(1);
   expect(uploads[0]).toContain('artist:some_one');
+});
+
+test('many tags take three lines until they are expanded', async ({ page }) => {
+  await openApp(page, '/upload');
+  await paste(page, 'https://danbooru.test/40');
+  const tags = page.getByLabel('Tags for 40', { exact: true });
+  const height = () => tags.evaluate((element) => element.getBoundingClientRect().height);
+  const shown = () => tags.locator('.g-tag:visible').count();
+  const more = tags.getByRole('button', { name: /more tags of/ });
+  await expect(more).toBeVisible();
+  const collapsed = await height();
+  expect(collapsed).toBeLessThan(90);
+  const count = await shown();
+  expect(count).toBeGreaterThan(5);
+  await expect(more).toHaveText(`+${40 - count} more`);
+
+  // What was imported last is not special: the button comes right before the input.
+  await expect(tags.locator('.g-tag:visible').last()).toContainText(`some_tag_${count - 1}`);
+  const input = tags.getByLabel('Add tag to 40');
+  await input.press('Backspace');
+  await expect.poll(shown).toBe(40);
+  await tags.getByRole('button', { name: /fewer tags of/ }).click();
+
+  // Tags added by hand stay in view, next to where they were typed.
+  for (const tag of ['fresh', 'newer']) {
+    await input.fill(tag);
+    await input.press('Enter');
+    await expect(tags.locator('.g-tag:visible').last()).toContainText(tag);
+  }
+  await expect(tags.locator('.g-tag:visible').filter({ hasText: 'fresh' })).toHaveCount(1);
+  expect(await height()).toBe(collapsed);
+  await input.press('Backspace');
+  await expect(tags.locator('.g-tag:visible').last()).toContainText('fresh');
+
+  await more.click();
+  await expect.poll(shown).toBe(41);
+  await tags.getByRole('button', { name: /fewer tags of/ }).click();
+  await expect.poll(height).toBe(collapsed);
+
+  await page.setViewportSize({ width: 390, height: 844 });
+  await expect.poll(shown).toBeLessThan(count);
+  expect(await height()).toBeLessThan(90);
 });
