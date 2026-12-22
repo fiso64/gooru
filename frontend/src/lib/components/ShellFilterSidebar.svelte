@@ -53,7 +53,7 @@
   <div class="sidebar-section-head">
     <span>Saved searches</span>
     <button class="sidebar-head-action" type="button" title="Save current search (B)" aria-label="Save current search" onclick={actions.onCreateSavedSearch}>
-      <Icon name="plus" size={11} />
+      <Icon name="plus" size={13} />
     </button>
   </div>
   {#each model.savedSearches as saved (saved.id)}
@@ -73,17 +73,18 @@
         disabled={model.savedSearchReorderBusy}
         ondragstart={(event) => actions.onSavedSearchDragStart(event, saved.id)}
         ondragend={actions.onSavedSearchDragEnd}
-        onclick={() => actions.onSavedSearch(saved.query, saved.name)}
+        title={saved.query}
+        onclick={() => actions.onSavedSearch(saved.query)}
       >
         <Icon name="bookmark" size={14} />
         <span class="truncate">{saved.name}</span>
       </button>
       <div class="sidebar-saved-actions">
-        <button class="sidebar-mini" type="button" title={`Update ${saved.name}`} aria-label={`Update ${saved.name}`} onclick={() => actions.onUpdateSavedSearch(saved.id, saved.name, saved.query)}>
-          <Icon name="check" size={11} />
+        <button class="sidebar-mini" type="button" title="Edit" aria-label={`Edit ${saved.name}`} onclick={() => actions.onEditSavedSearch(saved.id)}>
+          <Icon name="pencil" size={13} />
         </button>
-        <button class="sidebar-mini" type="button" title={`Delete ${saved.name}`} aria-label={`Delete ${saved.name}`} onclick={() => actions.onDeleteSavedSearch(saved.id, saved.name)}>
-          <Icon name="trash" size={11} />
+        <button class="sidebar-mini" type="button" title="Delete" aria-label={`Delete ${saved.name}`} onclick={() => actions.onDeleteSavedSearch(saved.id, saved.name)}>
+          <Icon name="trash" size={13} />
         </button>
       </div>
     </div>

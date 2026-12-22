@@ -1,6 +1,6 @@
 <script lang="ts">
   import { matchesShortcut, matchesShortcutModifiers } from '$lib/utils/keyboard';
-  import { flushSync, onMount } from 'svelte';
+  import { flushSync, onMount, type Snippet } from 'svelte';
   import Icon from './Icon.svelte';
   import TagAutocompleteInput from './TagAutocompleteInput.svelte';
   import { parseTags } from '$lib/utils/format';
@@ -9,7 +9,7 @@
 
   let {
     title,
-    description,
+    description = '',
     label,
     value,
     confirmText = 'Apply',
@@ -21,12 +21,13 @@
     multiline = false,
     placeholder,
     tagCandidates = [],
+    fields,
     onInput,
     onCancel,
     onConfirm
   } = $props<{
     title: string;
-    description: string;
+    description?: string;
     label?: string;
     value?: string;
     confirmText?: string;
@@ -38,6 +39,8 @@
     multiline?: boolean;
     placeholder?: string;
     tagCandidates?: TagCandidate[];
+    /** Takes the place of the single input. */
+    fields?: Snippet;
     onInput?: (value: string) => void;
     onCancel: () => void;
     onConfirm: () => void;
@@ -142,8 +145,10 @@
 <div use:placeModalInFullscreenViewer class="modal-backdrop" role="presentation">
   <div bind:this={dialogRef} class="action-dialog" role="dialog" aria-modal="true" aria-labelledby="action-dialog-title" tabindex="-1">
     <h2 id="action-dialog-title">{title}</h2>
-    <p>{description}</p>
-    {#if input}
+    {#if description}<p>{description}</p>{/if}
+    {#if fields}
+      {@render fields()}
+    {:else if input}
       <label>
         <span>{label}</span>
         {#if tagInput}

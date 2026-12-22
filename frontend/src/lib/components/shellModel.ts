@@ -55,9 +55,9 @@ export type ShellLayoutModel = {
 
 export type ShellLayoutActions = {
   onNavigate: (route: ShellNavigationRoute) => void;
-  onSavedSearch: (query: string, name: string) => void;
+  onSavedSearch: (query: string) => void;
   onCreateSavedSearch: () => void;
-  onUpdateSavedSearch: (id: string, name: string, query: string) => void;
+  onEditSavedSearch: (id: string) => void;
   onDeleteSavedSearch: (id: string, name: string) => void;
   onSearchDraft: (value: string) => void;
   onSearchCommit: (value: string) => void;
@@ -89,7 +89,7 @@ export type ShellFilterModel = Pick<ShellLayoutModel,
 export type ShellFilterActions = Pick<ShellLayoutActions,
   | 'onToggleKind'
   | 'onCreateSavedSearch'
-  | 'onUpdateSavedSearch'
+  | 'onEditSavedSearch'
   | 'onDeleteSavedSearch'
   | 'onSavedSearch'
   | 'onSavedSearchDragStart'
