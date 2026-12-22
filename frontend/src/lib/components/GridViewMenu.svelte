@@ -7,10 +7,10 @@
   import { errorMessage } from '$lib/utils/format';
   import { parseInteger } from '$lib/utils/settings';
   import Icon from './Icon.svelte';
+  import Popover from './Popover.svelte';
 
   const refreshRuntimeConfig = getContext<RefreshRuntimeConfig | undefined>(refreshRuntimeConfigKey);
-  let button: HTMLButtonElement;
-  let popover: HTMLDivElement;
+  let popover: Popover;
   let open = $state(false);
   let saving = $state(false);
   let error = $state('');
@@ -24,18 +24,8 @@
   const modes = [['infinite', 'Infinite'], ['paged', 'Paged']] as const;
   const switches = [['hoverPlayGifs', 'Play GIFs on hover'], ['hoverPlayVideos', 'Play videos on hover']] as const;
 
-  function place() {
-    const anchor = button.getBoundingClientRect();
-    const left = Math.max(8, Math.min(anchor.right, window.innerWidth - 8) - popover.offsetWidth);
-    popover.style.left = `${left}px`;
-    popover.style.top = `${Math.max(8, Math.min(anchor.bottom + 6, window.innerHeight - popover.offsetHeight - 8))}px`;
-  }
-
-  async function toggled(event: ToggleEvent) {
-    open = event.newState === 'open';
-    if (!open) return;
+  async function opened() {
     error = '';
-    place();
     try {
       const { settings } = await new ApiClient($authState.csrfToken).getSettings();
       editable = settings.filter((setting) => !setting.locked).map((setting) => setting.name);
@@ -65,16 +55,13 @@
   }
 </script>
 
-<svelte:window onresize={() => { if (open) place(); }} />
-
 {#snippet number(option: 'gridSize' | 'itemsPerPage', label: string, unit: string)}
   <span class="setting-field" class:has-unit={unit}><input class="g-input" aria-label={label} inputmode="numeric" autocomplete="off" value={$runtimeConfig[option]}
     onkeydown={(event) => { if (event.key === 'Enter') changeNumber(event.currentTarget, option); }} onchange={(event) => changeNumber(event.currentTarget, option)} />{#if unit}<span>{unit}</span>{/if}</span>
 {/snippet}
 
-<button bind:this={button} class="g-btn g-btn-sm" type="button" popovertarget="grid-view" aria-haspopup="dialog" aria-expanded={open}><Icon name="eye" size={14} /> View</button>
-<!-- Keys pressed here must not reach the grid's shortcuts, which also stay off while any dialog is present. -->
-<div bind:this={popover} id="grid-view" class="grid-view" popover="auto" role={open ? 'dialog' : undefined} aria-label="View" tabindex="-1" ontoggle={toggled} onkeydown={(event) => event.stopPropagation()}>
+<button class="g-btn g-btn-sm" type="button" aria-haspopup="dialog" aria-expanded={open} onclick={(event) => popover.toggle(event.currentTarget)}><Icon name="eye" size={14} /> View</button>
+<Popover bind:this={popover} bind:open role="dialog" label="View" width={330} padding="6px 14px 12px" onOpen={opened}>
   <div class="grid-view-row">
     <span>Layout</span>
     <div class="seg" role="group" aria-label="Layout">
@@ -109,24 +96,9 @@
     <button class="g-btn g-btn-sm" type="button" disabled={!$changedGridView.length || saving} onclick={resetGridView}>Reset to default</button>
     {#if canSetDefault}<button class="g-btn g-btn-sm" type="button" disabled={!savable.length || saving} onclick={setDefault}>Set as default</button>{/if}
   </div>
-</div>
+</Popover>
 
 <style>
-  .grid-view {
-    position: fixed;
-    inset: auto;
-    width: min(330px, calc(100vw - 16px));
-    max-height: calc(100vh - 16px);
-    margin: 0;
-    padding: 6px 14px 12px;
-    overflow-y: auto;
-    border: 1px solid var(--border-strong);
-    border-radius: var(--r-3);
-    background: var(--surface);
-    color: var(--text);
-    box-shadow: 0 10px 30px color-mix(in srgb, black 30%, transparent);
-  }
-
   .grid-view-row {
     display: flex;
     flex-wrap: wrap;

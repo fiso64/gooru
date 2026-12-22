@@ -1,4 +1,5 @@
 import { expect, test, type Page } from '@playwright/test';
+import { expectToggles } from './helpers/popover';
 
 const session = {
   user: { id: 'usr_test', username: 'mac', role: 'admin' },
@@ -64,6 +65,12 @@ test('changes the grid for the session and resets it', async ({ page }) => {
 
   await page.keyboard.press('Escape');
   await expect(view(page)).toBeHidden();
+});
+
+test('the View button opens and closes the popover', async ({ page }) => {
+  await openLibrary(page);
+  await view(page).page().keyboard.press('Escape');
+  await expectToggles(page.getByRole('button', { name: 'View', exact: true }), view(page));
 });
 
 test('sets only the changed options as default', async ({ page }) => {

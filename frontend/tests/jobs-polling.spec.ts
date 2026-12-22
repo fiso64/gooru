@@ -1,4 +1,5 @@
 import { expect, test, type Page } from '@playwright/test';
+import { expectToggles } from './helpers/popover';
 import { jobsRefreshFallbackIntervalMs, jobsRefreshMinIntervalMs } from '../src/lib/jobsEvents';
 
 const session = {
@@ -187,9 +188,10 @@ test('runs a maintenance job from one dropdown and shows the durable job row', a
   await page.getByRole('complementary').getByRole('button', { name: 'Jobs' }).click();
   const runJobButton = page.getByRole('button', { name: 'Run job' });
   await expect(runJobButton).toBeVisible();
+  await expectToggles(runJobButton, page.getByRole('menu'));
   await runJobButton.click();
 
-  const metadataEntry = page.getByRole('button', { name: maintenanceJob.name });
+  const metadataEntry = page.getByRole('menuitem', { name: maintenanceJob.name });
   await expect(metadataEntry).toBeEnabled();
   await metadataEntry.click();
 
@@ -199,6 +201,6 @@ test('runs a maintenance job from one dropdown and shows the durable job row', a
   await expect(page.getByText('Extract media metadata queued.')).toHaveCount(0);
 
   await runJobButton.click();
-  const runningEntry = page.getByRole('button', { name: /Extract media metadata.*Running/i });
+  const runningEntry = page.getByRole('menuitem', { name: /Extract media metadata.*Running/i });
   await expect(runningEntry).toBeDisabled();
 });
