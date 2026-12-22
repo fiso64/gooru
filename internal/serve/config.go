@@ -1,7 +1,6 @@
 package serve
 
 import (
-	"bytes"
 	"errors"
 	"fmt"
 	"log/slog"
@@ -46,6 +45,7 @@ type ServerConfig struct {
 	CORSOrigins         []string      `yaml:"cors_origins"`
 	ExposePaths         bool          `yaml:"expose_paths"`
 	FrontendDir         string        `yaml:"frontend_dir"`
+	SettingsPolicy      string        `yaml:"settings_policy"`
 	MaxRequestBodyBytes int64         `yaml:"max_request_body_bytes"`
 	ReadTimeout         time.Duration `yaml:"-"`
 	WriteTimeout        time.Duration `yaml:"-"`
@@ -81,11 +81,11 @@ type UploadsConfig struct {
 }
 
 type UploadTarget struct {
-	ID              string   `yaml:"id"`
-	Name            string   `yaml:"name"`
-	Path            string   `yaml:"path"`
-	AddedAtStrategy string   `yaml:"added_at_strategy"`
-	DefaultTags     []string `yaml:"default_tags"`
+	ID              string   `yaml:"id" json:"id"`
+	Name            string   `yaml:"name" json:"name"`
+	Path            string   `yaml:"path" json:"path"`
+	AddedAtStrategy string   `yaml:"added_at_strategy" json:"added_at_strategy"`
+	DefaultTags     []string `yaml:"default_tags" json:"default_tags"`
 }
 
 type MediaConfig struct {
@@ -150,6 +150,7 @@ func DefaultConfig(dbPath string) Config {
 		Server: ServerConfig{
 			Listen:              DefaultListenAddress,
 			FrontendDir:         "frontend/build",
+			SettingsPolicy:      SettingsPreferUI,
 			MaxRequestBodyBytes: 0,
 			ReadTimeout:         15 * time.Second,
 			WriteTimeout:        30 * time.Second,
@@ -216,62 +217,11 @@ func DefaultYAML(dbPath string) ([]byte, error) {
 	return yaml.Marshal(&node)
 }
 
+// LoadConfig resolves the config file alone, without settings changed in the web
+// interface.
 func LoadConfig(path string, dbPath string, overrides Overrides) (Config, error) {
-	cfg := DefaultConfig(dbPath)
-	var uploadSource []byte
-	if path != "" {
-		data, err := os.ReadFile(path)
-		if err != nil {
-			return Config{}, fmt.Errorf("read config %q: %w", path, err)
-		}
-		uploadSource = data
-		if err := rejectDeprecatedAuthTokenConfig(data); err != nil {
-			return Config{}, fmt.Errorf("parse config %q: %w", path, err)
-		}
-		decoder := yaml.NewDecoder(bytes.NewReader(data))
-		decoder.KnownFields(true)
-		if err := decoder.Decode(&cfg); err != nil {
-			return Config{}, fmt.Errorf("parse config %q: %w", path, err)
-		}
-	}
-
-	if overrides.Listen != "" {
-		cfg.Server.Listen = overrides.Listen
-	}
-	if overrides.PublicURL != "" {
-		cfg.Server.PublicURL = overrides.PublicURL
-	}
-	if overrides.DatabasePath != "" {
-		cfg.Database.Path = overrides.DatabasePath
-	}
-
-	if overrides.AuthToken != "" {
-		return Config{}, errors.New("--auth-token is no longer supported; create a DB-backed admin with 'gooru user create-admin'")
-	}
-	automatic, err := resolveImplicitUploadDefaults(&cfg, uploadSource, path)
-	if err != nil {
-		return Config{}, fmt.Errorf("parse upload defaults: %w", err)
-	}
-	if automatic {
-		if err := verifyManagedUploadStateOwner(path); err != nil {
-			return Config{}, err
-		}
-	}
-	if err := cfg.ResolveSecrets(); err != nil {
-		return Config{}, err
-	}
-	if err := cfg.Validate(); err != nil {
-		return Config{}, err
-	}
-	if automatic {
-		if err := prepareDefaultUploadDir(cfg.Uploads.Targets[0].Path); err != nil {
-			return Config{}, err
-		}
-		if err := cfg.Validate(); err != nil {
-			return Config{}, fmt.Errorf("validate default upload target: %w", err)
-		}
-	}
-	return cfg, nil
+	_, cfg, err := LoadConfiguration(path, dbPath, overrides, nil)
+	return cfg, err
 }
 
 func (cfg *Config) ResolveSecrets() error {
@@ -342,6 +292,14 @@ func (cfg *Config) Validate() error {
 	}
 	if cfg.Encryption.Enabled && len(cfg.Encryption.Key) != securekey.Size {
 		errs = append(errs, errors.New("encryption.enabled requires a resolved 256-bit encryption key"))
+	}
+	cfg.Server.SettingsPolicy = strings.ToLower(strings.TrimSpace(cfg.Server.SettingsPolicy))
+	switch cfg.Server.SettingsPolicy {
+	case "":
+		cfg.Server.SettingsPolicy = SettingsPreferUI
+	case SettingsPreferUI, SettingsPreferConfig, SettingsConfigOnly:
+	default:
+		errs = append(errs, errors.New("server.settings_policy must be one of: prefer_ui, prefer_config, config_only"))
 	}
 	if cfg.Server.MaxRequestBodyBytes < 0 {
 		errs = append(errs, errors.New("server.max_request_body_bytes must be zero or greater"))

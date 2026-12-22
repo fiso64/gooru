@@ -42,6 +42,49 @@ paths:
                   status:
                     type: string
                     enum: [ok]
+  /settings:
+    get:
+      summary: List server settings.
+      description: Every config file option with its value in effect, where it comes from, and whether it can be changed here. Encryption keys are never included.
+      security:
+        - sessionAuth: []
+      responses:
+        "200":
+          description: All settings.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/SettingsResponse"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+    patch:
+      summary: Change server settings.
+      description: Applies all changes or none. Changes are stored in the library's database; the config file is never written. Refused when `server.settings_policy` is `config_only`.
+      security:
+        - sessionAuth: []
+      parameters:
+        - $ref: "#/components/parameters/CSRF"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/SettingsUpdateRequest"
+      responses:
+        "200":
+          description: All settings after the change.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/SettingsResponse"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
   /auth/login:
     post:
       summary: Create a DB-backed browser session.
@@ -1530,6 +1573,74 @@ components:
           schema:
             $ref: "#/components/schemas/ErrorResponse"
   schemas:
+    SettingsResponse:
+      type: object
+      required: [policy, restart_required, settings]
+      properties:
+        policy:
+          type: string
+          enum: [prefer_ui, prefer_config, config_only]
+        restart_required:
+          type: boolean
+          description: Whether any changed setting waits for a restart.
+        settings:
+          type: array
+          items:
+            $ref: "#/components/schemas/Setting"
+    Setting:
+      type: object
+      required: [name, label, description, group, type, value, fallback, source, in_file, stored, restart_required]
+      properties:
+        name:
+          type: string
+          description: The option's path in the config file, such as `ui.theme`.
+        label: { type: string }
+        description: { type: string }
+        group: { type: string }
+        type:
+          type: string
+          enum: [bool, int, bytes, string, choice, color, strings, ints, tags, upload_targets]
+        choices:
+          type: array
+          items: { type: string }
+        min: { type: integer, format: int64 }
+        max: { type: integer, format: int64 }
+        unit: { type: string }
+        value:
+          description: The value in the option's own type. It is in effect unless restart_required is set.
+        fallback:
+          description: What the value would be without the one stored here.
+        source:
+          type: string
+          enum: [default, file, stored, command_line]
+        in_file:
+          type: boolean
+          description: Whether the config file sets this option.
+        stored:
+          type: boolean
+          description: Whether a value is stored here, even one that is not in effect.
+        locked:
+          type: string
+          enum: [file_only, policy, configured, encryption]
+          description: Why the setting cannot be changed here. Absent when it can.
+        restart_required: { type: boolean }
+    SettingsUpdateRequest:
+      type: object
+      required: [changes]
+      properties:
+        changes:
+          type: array
+          minItems: 1
+          items:
+            type: object
+            required: [name]
+            properties:
+              name: { type: string }
+              value:
+                description: The new value, in the option's own type.
+              unset:
+                type: boolean
+                description: Remove the stored value instead.
     LoginRequest:
       type: object
       required: [username, password]

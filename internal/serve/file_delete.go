@@ -71,7 +71,7 @@ func (s *Server) managedDeleteCandidatePath(path string) (string, bool) {
 }
 
 func (s *Server) matchManagedUploadPath(filePath string) (string, bool) {
-	for _, target := range s.cfg.Uploads.Targets {
+	for _, target := range s.config().Uploads.Targets {
 		root := strings.TrimSpace(target.Path)
 		if root == "" {
 			continue

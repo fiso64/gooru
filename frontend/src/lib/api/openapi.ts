@@ -84,6 +84,80 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/settings": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List server settings.
+         * @description Every config file option with its value in effect, where it comes from, and whether it can be changed here. Encryption keys are never included.
+         */
+        get: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description All settings. */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["SettingsResponse"];
+                    };
+                };
+                401: components["responses"]["Unauthorized"];
+                403: components["responses"]["Forbidden"];
+            };
+        };
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        /**
+         * Change server settings.
+         * @description Applies all changes or none. Changes are stored in the library's database; the config file is never written. Refused when `server.settings_policy` is `config_only`.
+         */
+        patch: {
+            parameters: {
+                query?: never;
+                header: {
+                    /** @description CSRF token returned by /auth/login or /auth/me. Required for cookie-authenticated mutating requests. */
+                    "X-Gooru-CSRF": components["parameters"]["CSRF"];
+                };
+                path?: never;
+                cookie?: never;
+            };
+            requestBody: {
+                content: {
+                    "application/json": components["schemas"]["SettingsUpdateRequest"];
+                };
+            };
+            responses: {
+                /** @description All settings after the change. */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["SettingsResponse"];
+                    };
+                };
+                400: components["responses"]["BadRequest"];
+                401: components["responses"]["Unauthorized"];
+                403: components["responses"]["Forbidden"];
+            };
+        };
+        trace?: never;
+    };
     "/auth/login": {
         parameters: {
             query?: never;
@@ -2155,6 +2229,53 @@ export interface paths {
 export type webhooks = Record<string, never>;
 export interface components {
     schemas: {
+        SettingsResponse: {
+            /** @enum {string} */
+            policy: "prefer_ui" | "prefer_config" | "config_only";
+            /** @description Whether any changed setting waits for a restart. */
+            restart_required: boolean;
+            settings: components["schemas"]["Setting"][];
+        };
+        Setting: {
+            /** @description The option's path in the config file, such as `ui.theme`. */
+            name: string;
+            label: string;
+            description: string;
+            group: string;
+            /** @enum {string} */
+            type: "bool" | "int" | "bytes" | "string" | "choice" | "color" | "strings" | "ints" | "tags" | "upload_targets";
+            choices?: string[];
+            /** Format: int64 */
+            min?: number;
+            /** Format: int64 */
+            max?: number;
+            unit?: string;
+            /** @description The value in the option's own type. It is in effect unless restart_required is set. */
+            value: unknown;
+            /** @description What the value would be without the one stored here. */
+            fallback: unknown;
+            /** @enum {string} */
+            source: "default" | "file" | "stored" | "command_line";
+            /** @description Whether the config file sets this option. */
+            in_file: boolean;
+            /** @description Whether a value is stored here, even one that is not in effect. */
+            stored: boolean;
+            /**
+             * @description Why the setting cannot be changed here. Absent when it can.
+             * @enum {string}
+             */
+            locked?: "file_only" | "policy" | "configured" | "encryption";
+            restart_required: boolean;
+        };
+        SettingsUpdateRequest: {
+            changes: {
+                name: string;
+                /** @description The new value, in the option's own type. */
+                value?: unknown;
+                /** @description Remove the stored value instead. */
+                unset?: boolean;
+            }[];
+        };
         LoginRequest: {
             username: string;
             /** Format: password */

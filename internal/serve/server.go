@@ -16,6 +16,8 @@ import (
 const metadataRequestBodyLimit int64 = 1 << 20
 
 type Server struct {
+	// cfg is the configuration the server started with. Settings that can change
+	// while it runs are read through config().
 	cfg                  Config
 	library              Library
 	media                *MediaService
@@ -28,6 +30,8 @@ type Server struct {
 	backgroundContent    contentHashLibrary
 	backgroundOperations backgroundOperationReader
 	maintenanceJobs      maintenanceJobRunner
+	configuration        *Configuration
+	live                 liveConfig
 }
 
 func NewServer(cfg Config) *Server {
@@ -98,6 +102,7 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("/api/v1/build", methodHandler(http.MethodGet, s.handleBuildInfo))
 	mux.HandleFunc("/api/v1/health", methodHandler(http.MethodGet, s.handleHealth))
 	mux.HandleFunc("/api/v1/ui-config", methodHandler(http.MethodGet, s.handleUIConfig))
+	mux.Handle("/api/v1/settings", s.adminProtected(requestBodyLimitMiddleware(metadataRequestBodyLimit, http.HandlerFunc(s.handleSettings))))
 	mux.Handle("/api/v1/auth/login", requestBodyLimitMiddleware(metadataRequestBodyLimit, http.HandlerFunc(s.handleAuthLogin)))
 	mux.Handle("/api/v1/auth/logout", s.protected(http.HandlerFunc(s.handleAuthLogout)))
 	mux.Handle("/api/v1/auth/me", authMiddleware(s.cfg, s.auth, http.HandlerFunc(s.handleAuthMe)))

@@ -12,6 +12,28 @@ Unknown YAML fields are rejected, so misspelled options fail fast. Paths documen
 
 The safest starting point is the default configuration: loopback-only listening, authentication enabled, uploads enabled with a private default destination, and encryption disabled until a key is explicitly configured.
 
+## Settings page and config file
+
+Administrators can also change settings in the web interface, under **Settings**. Those changes are stored in the library's database, so protected mode encrypts them with it. Gooru never changes the config file.
+
+`server.settings_policy` decides what happens when both set the same option:
+
+| Policy | Meaning |
+| --- | --- |
+| `prefer_ui` | The Settings page wins. This is the default. |
+| `prefer_config` | The config file wins. The Settings page can only change options the file does not set. |
+| `config_only` | Settings can only be changed in the config file. Stored changes are ignored, but kept in case the policy changes back. |
+
+Options with a lock on the Settings page can only be set in the config file or on the command line. They decide who can reach the server, which programs and folders of its own it uses, and how it finds its database: everything under `server`, `database`, `encryption`, `auth` and `tools`, and `media.cache_dir`.
+
+Most changes apply at once. Adding, removing or moving an upload folder applies after a restart, and the Settings page says so. The config file is read when Gooru starts.
+
+The config file must be valid by itself. A stored setting that is no longer valid, for example after an upgrade, is skipped with a warning in the log and does not keep Gooru from starting. If a stored setting causes trouble, start with `settings_policy: config_only` to ignore all of them.
+
+While encryption is on, `uploads.targets` can only be changed in the config file, because these folders decide which files are encrypted. If the file sets it, the file wins under every policy. Turning encryption on is refused while the file and the Settings page name different upload folders.
+
+Administrators can choose any folder the Gooru process can write to as an upload folder. Use `prefer_config` with `uploads.targets` set, or `config_only`, if they should not be able to.
+
 ## `server`
 
 | Option | Default | Description |
@@ -20,6 +42,7 @@ The safest starting point is the default configuration: loopback-only listening,
 | `server.public_url` | empty | Optional externally visible base URL. Can also be overridden with `--public-url`. |
 | `server.cors_origins` | empty list | Origins allowed by the server's CORS policy. Leave empty for same-origin browser use. |
 | `server.expose_paths` | `false` | Include absolute filesystem paths in API file responses. Keep disabled unless clients genuinely need them. |
+| `server.settings_policy` | `prefer_ui` | Whether settings changed in the web interface or the config file wins: `prefer_ui`, `prefer_config`, or `config_only`. See [Settings page and config file](#settings-page-and-config-file). |
 | `server.frontend_dir` | `frontend/build` | Directory containing the built static frontend. |
 | `server.max_request_body_bytes` | `0` | Optional deployment-wide request body guard. `0` disables the global guard; negative values are invalid. Metadata JSON endpoints enforce their own bounded request sizes, while uploads are governed separately by `uploads.max_file_size_bytes`. |
 
@@ -160,6 +183,7 @@ server:
   cors_origins: []
   expose_paths: false
   frontend_dir: frontend/build
+  settings_policy: prefer_ui
   max_request_body_bytes: 0
 
 database:

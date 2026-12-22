@@ -4,6 +4,7 @@ import (
 	"context"
 	"strconv"
 	"strings"
+	"sync/atomic"
 
 	"gooru.local/internal/query"
 	"gooru.local/types"
@@ -112,48 +113,57 @@ func collectPositiveQueryTags(expr *query.Expression, negated bool, out map[stri
 // already implemented by GooruLibrary. Tag listing/suggestions deliberately pass through.
 type hiddenTagLibrary struct {
 	*GooruLibrary
-	policy hiddenTagQueryPolicy
+	tags atomic.Pointer[hiddenTagQueryPolicy]
+}
+
+func (l *hiddenTagLibrary) policy() hiddenTagQueryPolicy { return *l.tags.Load() }
+
+func (l *hiddenTagLibrary) setTags(tags []string) {
+	policy := newHiddenTagQueryPolicy(tags)
+	l.tags.Store(&policy)
 }
 
 func newHiddenTagLibrary(inner *GooruLibrary, tags []string) *hiddenTagLibrary {
-	return &hiddenTagLibrary{GooruLibrary: inner, policy: newHiddenTagQueryPolicy(tags)}
+	library := &hiddenTagLibrary{GooruLibrary: inner}
+	library.setTags(tags)
+	return library
 }
 
 func (l *hiddenTagLibrary) ListFiles(ctx context.Context, queryText string) ([]types.FileInfo, error) {
-	return l.GooruLibrary.ListFiles(ctx, l.policy.apply(queryText))
+	return l.GooruLibrary.ListFiles(ctx, l.policy().apply(queryText))
 }
 
 func (l *hiddenTagLibrary) ListFilesPage(ctx context.Context, queryText string, page Page) (PageResult[types.FileInfo], error) {
-	return l.GooruLibrary.ListFilesPage(ctx, l.policy.apply(queryText), page)
+	return l.GooruLibrary.ListFilesPage(ctx, l.policy().apply(queryText), page)
 }
 
 func (l *hiddenTagLibrary) ListFilesSearch(ctx context.Context, queryText string, page Page, sort string, order string) (PageResult[types.FileInfo], error) {
-	return l.GooruLibrary.ListFilesSearch(ctx, l.policy.apply(queryText), page, sort, order)
+	return l.GooruLibrary.ListFilesSearch(ctx, l.policy().apply(queryText), page, sort, order)
 }
 
 func (l *hiddenTagLibrary) CountFiles(ctx context.Context, queryText string) (int, error) {
-	return l.GooruLibrary.CountFiles(ctx, l.policy.apply(queryText))
+	return l.GooruLibrary.CountFiles(ctx, l.policy().apply(queryText))
 }
 
 func (l *hiddenTagLibrary) LibraryCount(ctx context.Context) (int, error) {
 	if err := ctx.Err(); err != nil {
 		return 0, err
 	}
-	return l.client.CountFilesByQuery(l.policy.baselineFor(""), l.verbose)
+	return l.client.CountFilesByQuery(l.policy().baselineFor(""), l.verbose)
 }
 
 func (l *hiddenTagLibrary) LibraryCountForQuery(ctx context.Context, queryText string) (int, error) {
 	if err := ctx.Err(); err != nil {
 		return 0, err
 	}
-	return l.client.CountFilesByQuery(l.policy.baselineFor(queryText), l.verbose)
+	return l.client.CountFilesByQuery(l.policy().baselineFor(queryText), l.verbose)
 }
 
 func (l *hiddenTagLibrary) KindFacets(ctx context.Context, queryText string) ([]FacetValueDTO, error) {
 	if err := ctx.Err(); err != nil {
 		return nil, err
 	}
-	active := l.policy.activeTags(queryText)
+	active := l.policy().activeTags(queryText)
 	if len(active) > 0 {
 		facets, ok, err := l.client.KindFacetsForSimpleUserTagExcluding(queryText, active)
 		if err != nil {
@@ -167,9 +177,9 @@ func (l *hiddenTagLibrary) KindFacets(ctx context.Context, queryText string) ([]
 			return out, nil
 		}
 	}
-	return l.GooruLibrary.KindFacets(ctx, l.policy.apply(queryText))
+	return l.GooruLibrary.KindFacets(ctx, l.policy().apply(queryText))
 }
 
 func (l *hiddenTagLibrary) ListFilesAround(ctx context.Context, queryText string, id string, sort, order string, count int) ([]types.FileInfo, []types.FileInfo, error) {
-	return l.GooruLibrary.ListFilesAround(ctx, l.policy.apply(queryText), id, sort, order, count)
+	return l.GooruLibrary.ListFilesAround(ctx, l.policy().apply(queryText), id, sort, order, count)
 }

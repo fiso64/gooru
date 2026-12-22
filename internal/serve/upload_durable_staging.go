@@ -252,7 +252,7 @@ func (s *Server) stageDurableMultipartUpload(r *http.Request, operationID string
 		if moveErr != nil {
 			return nil, saved, uploadFileError{name: file.name, err: moveErr}
 		}
-		if err := applyUploadedSourceModTime(stagedPath, file.sourceModTime, s.cfg.Uploads.PreserveModTime); err != nil {
+		if err := applyUploadedSourceModTime(stagedPath, file.sourceModTime, s.config().Uploads.PreserveModTime); err != nil {
 			_ = os.Remove(stagedPath)
 			return nil, saved, uploadFileError{name: file.name, err: err}
 		}

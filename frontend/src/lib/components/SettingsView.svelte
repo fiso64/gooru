@@ -1,6 +1,16 @@
 <script lang="ts">
+  import { getContext, onMount, tick } from 'svelte';
+  import { useQueryClient } from '@tanstack/svelte-query';
+  import { ApiClient } from '$lib/api/client';
+  import type { Setting, SettingChange } from '$lib/api/types';
+  import { settingsPage } from '$lib/state/settingsPage.svelte';
+  import { authState } from '$lib/stores/auth';
+  import { refreshRuntimeConfigKey, type RefreshRuntimeConfig } from '$lib/stores/runtimeConfig';
+  import { errorMessage } from '$lib/utils/format';
+  import { configValue } from '$lib/utils/settings';
   import Icon from './Icon.svelte';
   import PasswordDialog from './PasswordDialog.svelte';
+  import SettingRow from './SettingRow.svelte';
 
   let {
     username,
@@ -12,9 +22,58 @@
     onChangePassword: (currentPassword: string, newPassword: string) => Promise<void>;
   }>();
 
+  const queryClient = useQueryClient();
+  const refreshRuntimeConfig = getContext<RefreshRuntimeConfig | undefined>(refreshRuntimeConfigKey);
   const initial = $derived((username || 'g').slice(0, 1).toUpperCase());
+  let main = $state<HTMLElement>();
   let passwordDialogOpen = $state(false);
   let passwordNotice = $state('');
+  let loadError = $state('');
+  let busyName = $state('');
+  let errors = $state<Record<string, string>>({});
+
+  const settings = $derived(settingsPage.data?.settings ?? []);
+  // Options no settings policy opens up are listed by their config file name.
+  const fileOnly = $derived(settings.filter((setting) => setting.locked === 'file_only'));
+  const sections = $derived([...Map.groupBy(settings.filter((setting) => setting.locked !== 'file_only'), (setting) => setting.group)]);
+
+  onMount(() => {
+    void load();
+    void tick().then(() => {
+      if (main) main.scrollTop = settingsPage.scrollTop;
+      if (settingsPage.focus) document.querySelector<HTMLElement>(settingsPage.focus)?.focus({ preventScroll: true });
+      settingsPage.focus = '';
+    });
+  });
+
+  async function load() {
+    try {
+      settingsPage.data = await new ApiClient($authState.csrfToken).getSettings();
+      loadError = '';
+    } catch (error) {
+      loadError = errorMessage(error);
+    }
+  }
+
+  async function store(setting: Setting, change: Omit<SettingChange, 'name'>): Promise<boolean> {
+    if (busyName) return false;
+    busyName = setting.name;
+    try {
+      settingsPage.data = await new ApiClient($authState.csrfToken).updateSettings([{ name: setting.name, ...change }]);
+      delete errors[setting.name];
+    } catch (error) {
+      errors[setting.name] = errorMessage(error);
+      return false;
+    } finally {
+      busyName = '';
+    }
+    if (setting.name === 'ui.theme') settingsPage.focus = '.theme-picker [aria-pressed="true"]';
+    if (setting.name === 'ui.hidden_tags') void queryClient.invalidateQueries({ queryKey: ['files'] });
+    if (setting.name === 'ui.hidden_tags' || setting.name.startsWith('uploads.')) void queryClient.invalidateQueries({ queryKey: ['library'] });
+    // The change is stored even if showing it now fails; a reload catches up.
+    if (setting.name.startsWith('ui.') || setting.name.startsWith('media.')) await refreshRuntimeConfig?.().catch(() => undefined);
+    return true;
+  }
 
   async function changePassword(currentPassword: string, newPassword: string) {
     await onChangePassword(currentPassword, newPassword);
@@ -22,136 +81,57 @@
   }
 </script>
 
-<main class="main">
-  <div class="page">
+<main class="main" bind:this={main} onscroll={() => (settingsPage.scrollTop = main?.scrollTop ?? 0)}>
+  <div class="page settings-page">
     <div class="page-header">
-      <div class="g-eyebrow g-eyebrow-accent">Settings</div>
-      <h1>Server &amp; library settings</h1>
-      <p>Server-managed values can be changed in <code>gooru.yaml</code>.</p>
+      <h1>Settings</h1>
+      {#if settingsPage.data?.policy === 'config_only'}<p>These can only be changed in the config file.</p>
+      {:else if settingsPage.data?.policy === 'prefer_config'}<p>Anything set in the config file can only be changed there.</p>{/if}
     </div>
 
-    <section class="settings-section">
-      <div class="settings-section-head">
-        <h2>Account</h2>
-      </div>
-      <div class="settings-section-body">
-        <div class="field-row">
-          <span>Signed in as</span>
-          <div class="field-control account-control">
-            <span class="settings-avatar">{initial}</span>
-            <span class="settings-user">{username || 'guest'}</span>
+    <section class="settings-section" aria-labelledby="settings-account">
+      <h2 id="settings-account">Account</h2>
+      <div class="g-card">
+        <div class="setting-row">
+          <div class="settings-account"><span class="settings-avatar">{initial}</span> {username || 'guest'}</div>
+          <div class="setting-control">
+            <button class="g-btn g-btn-sm" type="button" onclick={() => { passwordNotice = ''; passwordDialogOpen = true; }}>Change password…</button>
             <button class="g-btn g-btn-sm" type="button" onclick={onLogout}><Icon name="logout" size={13} /> Sign out</button>
           </div>
-        </div>
-        <div class="field-row">
-          <span>Password</span>
-          <div class="field-control inline-control">
-            <input class="g-input" aria-label="Password" type="password" value="••••••••••" readonly tabindex="-1" />
-            <button class="g-btn" type="button" onclick={() => { passwordNotice = ''; passwordDialogOpen = true; }}>Change…</button>
-          </div>
-        </div>
-        {#if passwordNotice}<p class="field-help settings-success" role="status">{passwordNotice}</p>{/if}
-      </div>
-    </section>
-
-    <section class="settings-section is-disabled" aria-label="Appearance settings unavailable">
-      <div class="settings-section-head">
-        <h2>Appearance</h2>
-      </div>
-      <div class="settings-section-body">
-        <div class="field-row">
-          <span>Accent color</span>
-          <div class="field-control settings-accent-control">
-            <button class="settings-color-swatch" type="button" disabled aria-label="Accent color unavailable"></button>
-            <input class="g-input settings-color-value" value="#F4D976" readonly disabled aria-label="Accent color value" />
-            <div class="settings-color-presets" aria-hidden="true">
-              {#each ['sodium', 'phosphor', 'coral', 'cyan', 'mono'] as preset}
-                <button class={`settings-color-dot ${preset}`} type="button" disabled tabindex="-1" aria-label={`${preset} accent`}></button>
-              {/each}
-            </div>
-          </div>
-        </div>
-        <div class="field-row">
-          <span>Grid density</span>
-          <div class="field-control settings-range-control">
-            <input type="range" min="50" max="500" value="180" disabled aria-label="Grid density" />
-            <span class="g-mono">180 px</span>
-          </div>
+          {#if passwordNotice}<p class="settings-success" role="status">{passwordNotice}</p>{/if}
         </div>
       </div>
     </section>
 
-    <section class="settings-section is-disabled" aria-label="Server settings">
-      <div class="settings-section-head">
-        <h2>Server</h2>
-      </div>
-      <div class="settings-section-body">
-        <div class="field-row">
-          <span>Listen address</span>
-          <input class="g-input settings-mono-input" value="Configured in gooru.yaml" readonly disabled aria-label="Listen address" />
-        </div>
-        <div class="field-row">
-          <span>Public URL</span>
-          <input class="g-input settings-mono-input" value="Configured in gooru.yaml" readonly disabled aria-label="Public URL" />
-        </div>
-        <div class="field-row">
-          <span>CORS origins</span>
-          <input class="g-input settings-mono-input" value="Configured in gooru.yaml" readonly disabled aria-label="CORS origins" />
-        </div>
-      </div>
-    </section>
+    {#if loadError}<p class="setting-error" role="alert">{loadError}</p>{/if}
 
-    <section class="settings-section is-disabled" aria-label="Library settings">
-      <div class="settings-section-head">
-        <h2>Library</h2>
-      </div>
-      <div class="settings-section-body">
-        <div class="field-row">
-          <span>Upload roots</span>
-          <div class="field-control settings-server-row">
-            <Icon name="folder" size={14} />
-            <span>Configured in gooru.yaml</span>
-          </div>
+    {#each sections as [group, rows] (group)}
+      <section class="settings-section" aria-labelledby={`settings-${group}`}>
+        <h2 id={`settings-${group}`}>{group}</h2>
+        <div class="g-card">
+          {#each rows as setting (setting.name)}
+            <SettingRow {setting} busy={busyName === setting.name} error={errors[setting.name] ?? ''}
+              onStore={(value) => store(setting, { value })}
+              onReset={() => void store(setting, { unset: true })}
+              onError={(message) => { if (message) errors[setting.name] = message; else delete errors[setting.name]; }} />
+          {/each}
         </div>
-        <div class="field-row">
-          <span>Max upload</span>
-          <div class="field-control settings-range-control">
-            <input type="range" min="1" max="20" value="5" disabled aria-label="Maximum upload" />
-            <span class="g-mono">Configured</span>
-          </div>
-        </div>
-      </div>
-    </section>
+      </section>
+    {/each}
 
-    <section class="settings-section is-disabled" aria-label="Media processing settings">
-      <div class="settings-section-head">
-        <h2>Media processing</h2>
-      </div>
-      <div class="settings-section-body">
-        <div class="field-row">
-          <span>libvips</span>
-          <div class="field-control settings-runtime-status"><span class="settings-status-dot"></span><span>Unknown</span></div>
+    {#if fileOnly.length}
+      <section class="settings-section" aria-labelledby="settings-file">
+        <div>
+          <h2 id="settings-file">Config file</h2>
+          <p>Change these in the config file, then restart Gooru.</p>
         </div>
-        <div class="field-row">
-          <span>ffmpeg</span>
-          <div class="field-control settings-runtime-status"><span class="settings-status-dot"></span><span>Unknown</span></div>
-        </div>
-        <div class="field-row">
-          <span>Thumbnail sizes</span>
-          <input class="g-input settings-mono-input" value="Configured in gooru.yaml" readonly disabled aria-label="Thumbnail sizes" />
-        </div>
-        <div class="field-row">
-          <span>Format</span>
-          <div class="field-control">
-            <div class="seg" aria-disabled="true">
-              <button type="button" class="is-active" disabled>JPEG</button>
-              <button type="button" disabled>WebP</button>
-              <button type="button" disabled>AVIF</button>
-            </div>
-          </div>
-        </div>
-      </div>
-    </section>
+        <dl class="settings-file">
+          {#each fileOnly as setting (setting.name)}
+            <div data-setting={setting.name}><dt title={setting.description}>{setting.name}</dt><dd>{configValue(setting, setting.value)}</dd></div>
+          {/each}
+        </dl>
+      </section>
+    {/if}
   </div>
 </main>
 

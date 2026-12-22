@@ -17,6 +17,17 @@ export type SavedSearch = components['schemas']['SavedSearch'];
 export type SavedSearchesResponse = components['schemas']['SavedSearchesResponse'];
 export type TagMutationOperation = components['schemas']['TagMutationResponse']['operation'];
 export type TagMutationResponse = components['schemas']['TagMutationResponse'];
+export type SettingsResponse = components['schemas']['SettingsResponse'];
+export type Setting = components['schemas']['Setting'];
+export type SettingChange = components['schemas']['SettingsUpdateRequest']['changes'][number];
+/** One entry of the uploads.targets setting. */
+export interface UploadFolder {
+  id: string;
+  name: string;
+  path: string;
+  added_at_strategy: string;
+  default_tags: string[] | null;
+}
 export type JobStatus = 'pending' | 'running' | 'completed' | 'failed' | 'canceled';
 export type JobOutcome = 'success' | 'partial_success' | 'error';
 export interface Job {

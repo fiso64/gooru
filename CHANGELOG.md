@@ -2,6 +2,10 @@
 
 ## [Unreleased]
 
+### Added
+
+- Settings can be changed in the web interface. `server.settings_policy` decides whether they or the config file win (`prefer_ui`, `prefer_config`, `config_only`).
+
 ## [0.1.2]
 
 ### Fixed

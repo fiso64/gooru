@@ -462,7 +462,6 @@
 .gooru-theme-booru-style .seg,
 .gooru-theme-booru-style .seg button,
 .gooru-theme-booru-style .g-tag,
-.gooru-theme-booru-style .settings-color-swatch,
 .gooru-theme-booru-style .settings-color-dot,
 .gooru-theme-booru-style .topbar-badge,
 .gooru-theme-booru-style dialog,
@@ -509,17 +508,37 @@
   background: var(--bg);
 }
 
-.gooru-theme-booru-style .settings-section {
-  grid-template-columns: 190px minmax(0, 720px);
-  gap: 22px;
-  padding: 16px 0;
+.gooru-theme-booru-style .settings-page {
+  max-width: 1000px;
 }
 
-.gooru-theme-booru-style .settings-section-head h2 {
+.gooru-theme-booru-style .settings-section h2 {
+  padding-top: 10px;
   color: var(--booru-heading);
   font-family: var(--font-display);
   font-size: 14px;
   font-weight: var(--font-display-weight);
+}
+
+.gooru-theme-booru-style .setting-row {
+  min-height: 40px;
+  padding: 7px 12px;
+}
+
+.gooru-theme-booru-style .settings-file {
+  padding-top: 7px;
+}
+
+.gooru-theme-booru-style .settings-file > div {
+  padding-inline: 12px;
+}
+
+.gooru-theme-booru-style .setting-switch,
+.gooru-theme-booru-style .setting-switch span,
+.gooru-theme-booru-style .setting-color input[type='color'],
+.gooru-theme-booru-style .theme-preview,
+.gooru-theme-booru-style .upload-folders {
+  border-radius: 0;
 }
 
 .gooru-theme-booru-style .empty-icon,
@@ -594,9 +613,5 @@
 
   .gooru-theme-booru-style .page {
     padding: 12px 8px 48px;
-  }
-
-  .gooru-theme-booru-style .settings-section {
-    grid-template-columns: 1fr;
   }
 }

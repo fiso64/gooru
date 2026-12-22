@@ -9,7 +9,7 @@ import (
 )
 
 func (s *Server) persistUploadedFile(dst *os.File, src io.Reader) (int64, error) {
-	size, err := s.managedFiles.Write(dst, src, s.cfg.Uploads.MaxFileSizeBytes)
+	size, err := s.managedFiles.Write(dst, src, s.config().Uploads.MaxFileSizeBytes)
 	if errors.Is(err, managedfile.ErrTooLarge) {
 		return size, errUploadTooLarge
 	}

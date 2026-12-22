@@ -29,7 +29,7 @@ var (
 				return nil
 			}
 
-			cfg, err := loadCommandConfig(serve.Overrides{DatabasePath: databasePath})
+			_, cfg, err := loadLayeredConfig(serve.Overrides{DatabasePath: databasePath})
 			if err != nil {
 				return err
 			}
