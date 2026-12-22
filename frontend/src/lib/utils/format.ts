@@ -47,6 +47,11 @@ export function mediaDuration(file: { metadata?: { video_duration?: number; audi
   return `${mins}:${secs}`;
 }
 
+/** A tag as shown below a header that already names its namespace. */
+export function tagWithoutNamespace(tag: string, namespace: string): string {
+  return (namespace && tag.startsWith(`${namespace}:`) && tag.slice(namespace.length + 1)) || tag;
+}
+
 export function groupTags(tags: string[]) {
   const groups = new Map<string, string[]>();
   const other: string[] = [];

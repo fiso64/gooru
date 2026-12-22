@@ -1487,9 +1487,9 @@ button.tagscloud-item {
   border-color: var(--border-strong);
 }
 
-.tagscloud-item .ns {
+/* The header of tags that share a namespace. */
+.gooru-root .tag-group-ns {
   color: var(--accent);
-  font-weight: 500;
 }
 
 .tagscloud-item .count {
