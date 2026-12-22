@@ -13,7 +13,7 @@
   import { matchesShortcut, matchesShortcutModifiers, isEditableShortcutTarget } from '$lib/utils/keyboard';
   import { hasBlockingModal } from '$lib/utils/modal';
   import { isEmptyViewerTagShortcut } from '$lib/utils/viewerTagKeyRouting';
-  import { canUseOriginalInViewer, viewerImageSource } from '$lib/utils/media';
+  import { isTextMedia, canUseOriginalInViewer, viewerImageSource } from '$lib/utils/media';
   import { clearViewerPreloadCache, preloadViewerMediaSource, retainViewerPreloads, type ViewerPreloadTarget } from '$lib/utils/viewerPreload';
   import type { ComicManifest, FileItem } from '$lib/api/types';
 
@@ -146,6 +146,7 @@
   // The source ViewerStage will actually render for this file: playable media
   // load the original, images follow the preview/original preference.
   function presentationSource(target: FileItem) {
+    if (isTextMedia(target)) return '';
     return isPlayable(target) ? target.media_urls.content : viewerImageSource(target, effectivePreferOriginal);
   }
 

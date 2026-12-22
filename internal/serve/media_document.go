@@ -71,21 +71,25 @@ func isInspectableOriginalText(file types.FileInfo, declaredType, detectedType s
 		candidates = append(candidates, extensionType)
 	}
 	for _, candidate := range candidates {
-		contentType := normalizeOriginalMediaType(candidate)
-		if strings.HasPrefix(contentType, "text/") {
-			return true
-		}
-		switch contentType {
-		case "application/json", "application/xml", "application/yaml", "application/x-yaml",
-			"application/toml", "application/javascript", "application/x-javascript",
-			"application/ecmascript":
-			return true
-		}
-		if strings.HasSuffix(contentType, "+json") || strings.HasSuffix(contentType, "+xml") {
+		if isTextMediaType(candidate) {
 			return true
 		}
 	}
 	return false
+}
+
+func isTextMediaType(mediaType string) bool {
+	contentType := normalizeOriginalMediaType(mediaType)
+	if strings.HasPrefix(contentType, "text/") {
+		return true
+	}
+	switch contentType {
+	case "application/json", "application/xml", "application/yaml", "application/x-yaml",
+		"application/toml", "application/javascript", "application/x-javascript",
+		"application/ecmascript":
+		return true
+	}
+	return strings.HasSuffix(contentType, "+json") || strings.HasSuffix(contentType, "+xml")
 }
 
 func detectOriginalContentType(source io.ReaderAt) string {

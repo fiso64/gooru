@@ -48,6 +48,7 @@
     if (item.type?.startsWith('video/')) return 'video';
     if (item.type?.startsWith('audio/')) return 'audio';
     if (item.type === 'image/gif') return 'gif';
+    if (item.type?.startsWith('text/')) return 'text';
     if (item.name.match(/\.(zip|tar|gz)$/i)) return 'folder';
     return 'photo';
   }

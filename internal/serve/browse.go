@@ -936,6 +936,8 @@ func mediaKindForType(mediaType string) string {
 		return "video"
 	case strings.HasPrefix(mediaType, "audio/"):
 		return "audio"
+	case isTextMediaType(mediaType):
+		return "text"
 	default:
 		return "other"
 	}
@@ -943,7 +945,7 @@ func mediaKindForType(mediaType string) string {
 
 func viewerSupportForMediaKind(mediaKind string) string {
 	switch strings.ToLower(strings.TrimSpace(mediaKind)) {
-	case "photo", "gif", "video", "audio", "comic":
+	case "photo", "gif", "video", "audio", "comic", "text":
 		return "supported"
 	default:
 		return "unsupported_media_type"

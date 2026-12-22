@@ -28,8 +28,8 @@
     jobsTotalCount,
     jobsDrawerOpen,
     kindCounts,
-    comicCount,
-    comicAvailable,
+    resultKindCounts,
+    libraryKindCounts,
     savedSearches,
     suggestions,
     metaTags,
@@ -56,8 +56,8 @@
     jobsTotalCount: number;
     jobsDrawerOpen: boolean;
     kindCounts: Array<{ value: string; count: number }>;
-    comicCount: number;
-    comicAvailable: boolean;
+    resultKindCounts: Array<{ value: string; count: number }>;
+    libraryKindCounts: Array<{ value: string; count: number }>;
     savedSearches: ShellSavedSearch[];
     suggestions: Array<{ name: string; count?: number }>;
     metaTags: MetaTagDefinition[];
@@ -272,8 +272,8 @@
     jobsActiveCount,
     jobsDrawerOpen,
     kindCounts,
-    comicCount,
-    comicAvailable,
+    resultKindCounts,
+    libraryKindCounts,
     savedSearches: orderedSavedSearches,
     commonTags,
     commonTagsCollapsed,

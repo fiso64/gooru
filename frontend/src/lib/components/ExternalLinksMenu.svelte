@@ -3,13 +3,14 @@
   import { createExternalLinksQuery } from '$lib/queries/externalLinks';
   import { authState } from '$lib/stores/auth';
   import { fillCustomLink } from '$lib/utils/externalLinks';
+  import { isTextMedia } from '$lib/utils/media';
   import Icon from './Icon.svelte';
   import PopupMenu from './PopupMenu.svelte';
 
   let { file } = $props<{ file: FileItem }>();
 
   const query = createExternalLinksQuery(() => $authState.user?.username ?? '');
-  const engines = $derived(file.media_kind === 'audio' ? [] : query.data?.search_engines ?? []);
+  const engines = $derived(file.media_kind === 'audio' || isTextMedia(file) ? [] : query.data?.search_engines ?? []);
   const links = $derived((query.data?.custom_links ?? []).flatMap((link) => {
     const url = fillCustomLink(link.url, file);
     return url ? [{ name: link.name, url }] : [];

@@ -41,9 +41,20 @@ func TestFileDTOReportsViewerSupportFromBackendMediaKind(t *testing.T) {
 	if image.MediaKind != "photo" || image.ViewerSupport != "supported" {
 		t.Fatalf("expected supported photo viewer state, got kind=%q support=%q", image.MediaKind, image.ViewerSupport)
 	}
-	text := server.fileDTO(context.Background(), types.FileInfo{Path: filepath.Join(t.TempDir(), "notes.txt")}, false)
-	if text.MediaKind != "other" || text.ViewerSupport != "unsupported_media_type" {
-		t.Fatalf("expected unsupported text viewer state, got kind=%q support=%q", text.MediaKind, text.ViewerSupport)
+	names := []string{"README.MD", "archive.zip", "unknown"}
+	// The database derives the kind of files without metadata from these extensions.
+	for _, extension := range strings.Fields("txt text log nfo md markdown csv tsv json xml yaml yml toml ini srt vtt html htm css js") {
+		names = append(names, "file."+extension)
+	}
+	for index, name := range names {
+		wantKind, want := "text", "supported"
+		if index == 1 || index == 2 {
+			wantKind, want = "other", "unsupported_media_type"
+		}
+		file := server.fileDTO(context.Background(), types.FileInfo{Path: filepath.Join(t.TempDir(), name)}, false)
+		if file.MediaKind != wantKind || file.ViewerSupport != want {
+			t.Errorf("%s: got kind=%q support=%q, want %q and %q", name, file.MediaKind, file.ViewerSupport, wantKind, want)
+		}
 	}
 }
 
@@ -201,7 +212,7 @@ func TestTagsIncludeLibrarySummaryWithoutListingFiles(t *testing.T) {
 		t.Fatalf("expected library count 3, got %d", response.LibraryCount)
 	}
 	counts := facetCounts(response.Facets.Kind)
-	if counts["photo"] == 0 || counts["other"] == 0 {
+	if counts["photo"] == 0 || counts["text"] == 0 {
 		t.Fatalf("expected global kind facets in tags response, got %+v", response.Facets.Kind)
 	}
 }
@@ -343,7 +354,7 @@ func TestBrowseIncludesCountsFacetsAndCachedMetadata(t *testing.T) {
 		t.Fatalf("decode text response: %v", err)
 	}
 	textFacets := facetCounts(textPage.Facets.Kind)
-	if textFacets["other"] != 1 || textFacets["photo"] != 0 {
+	if textFacets["text"] != 1 || textFacets["photo"] != 0 {
 		t.Fatalf("expected query-scoped kind facets, got %+v", textFacets)
 	}
 	file, err := server.getFileByPublicID(context.Background(), page.Files[0].ID)

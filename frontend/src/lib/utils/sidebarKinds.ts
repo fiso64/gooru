@@ -6,7 +6,14 @@ export const sidebarKindFilters = [
   { key: 'gif', label: 'GIFs', icon: 'gif', query: 'type:gif' }
 ] as const;
 
-const kindTerms = new Set([...sidebarKindFilters.map((kind) => kind.query), 'ext:cbz']);
+/** Listed only when the library has files of the kind. */
+export const optionalSidebarKindFilters = [
+  { key: 'comic', label: 'Comics', icon: 'bookmark', query: 'ext:cbz' },
+  { key: 'text', label: 'Text', icon: 'text', query: 'type:text' },
+  { key: 'other', label: 'Other', icon: 'file', query: 'type:other' }
+] as const;
+
+const kindTerms = new Set<string>([...sidebarKindFilters, ...optionalSidebarKindFilters].map((kind) => kind.query));
 
 // Only top-level AND-ed terms filter every result; a kind term inside an OR
 // branch or a group belongs to the user's expression and is left alone.
@@ -15,7 +22,7 @@ function terms(query: string) {
 }
 
 export function isSidebarKindFilter(term: string) {
-  return kindTerms.has(term.toLowerCase() as (typeof sidebarKindFilters)[number]['query'] | 'ext:cbz');
+  return kindTerms.has(term.toLowerCase());
 }
 
 export function queryWithoutSidebarKind(query: string) {

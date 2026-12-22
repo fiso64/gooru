@@ -23,8 +23,9 @@ func TestBuildLocationsMediaType(t *testing.T) {
 			(2, 'video', '.bin'),
 			(3, 'gif', '.gif'),
 			(4, 'metadata-wins', '.mp4'),
-			(5, 'other', '.txt'),
-			(6, 'comic', '.cbz')`,
+			(5, 'text', '.txt'),
+			(6, 'comic', '.cbz'),
+			(7, 'unknown', '.bin')`,
 		`INSERT INTO media_metadata (content_hash, media_kind) VALUES
 			('video', 'video'),
 			('metadata-wins', 'audio'),
@@ -44,7 +45,8 @@ func TestBuildLocationsMediaType(t *testing.T) {
 		{query: "type:gif", want: []int64{3}},
 		{query: "type:comic", want: []int64{6}},
 		{query: "type:audio", want: []int64{4}},
-		{query: "type:other", want: []int64{5}},
+		{query: "type:text", want: []int64{5}},
+		{query: "type:other", want: []int64{7}},
 	} {
 		t.Run(test.query, func(t *testing.T) {
 			expr, err := Parse(test.query)

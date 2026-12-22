@@ -9,7 +9,7 @@ export function uploadViewerScope(item: UploadItem): UploadViewerScope {
 export function uploadItemHasLocalViewer(item: UploadItem): boolean {
   if (!item.previewFile && !heldURLImportID(item)) return false;
   const mediaType = (item.previewFile?.type || item.type).trim().toLowerCase();
-  return mediaType.startsWith('image/') || mediaType.startsWith('video/') || mediaType.startsWith('audio/');
+  return mediaType.startsWith('image/') || mediaType.startsWith('video/') || mediaType.startsWith('audio/') || mediaType.startsWith('text/');
 }
 
 export function uploadItemCanOpenViewer(item: UploadItem): boolean {

@@ -68,7 +68,9 @@
         ? 'audio'
         : mediaType === 'image/gif'
           ? 'gif'
-          : 'photo';
+          : mediaType.startsWith('text/')
+            ? 'text'
+            : 'photo';
     return {
       id: `upload-local-${activeIndex}`,
       name: item.name,

@@ -70,6 +70,8 @@ type:img
 type:vid
 ```
 
+The other types are `gif`, `audio`, `comic`, `text` and `other`.
+
 `ext` and `type` are reserved query keys and cannot be created as normal tag keys.
 
 ## Meta-queries

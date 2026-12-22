@@ -171,6 +171,7 @@ func assertTagKeyKindCountsMatchRecomputed(t *testing.T, db *sql.DB, key string)
 				WHEN lower(l.extension) = '.gif' THEN 'gif'
 				WHEN lower(l.extension) IN ('.jpg', '.jpeg', '.png', '.webp', '.bmp', '.tif', '.tiff', '.heic', '.heif') THEN 'photo'
 				WHEN lower(l.extension) IN ('.mp4', '.mov', '.avi', '.mkv', '.webm', '.flv', '.wmv', '.mpeg', '.mpg') THEN 'video'
+				WHEN lower(l.extension) IN ('.txt', '.text', '.log', '.nfo', '.md', '.markdown', '.csv', '.tsv', '.json', '.xml', '.yaml', '.yml', '.toml', '.ini', '.srt', '.vtt', '.html', '.htm', '.css', '.js') THEN 'text'
 				ELSE 'other'
 			END)
 		END AS kind, COUNT(*)
