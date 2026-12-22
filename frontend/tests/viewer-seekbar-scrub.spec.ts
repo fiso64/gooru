@@ -118,3 +118,47 @@ test('video scrubbing stays paused and muted until release', async ({ page }) =>
   await expect.poll(() => video.evaluate((node) => (node as HTMLVideoElement).paused)).toBe(false);
   await expect.poll(() => video.evaluate((node) => (node as HTMLVideoElement).muted)).toBe(false);
 });
+
+test('the seekbar turns with the video in fullscreen only', async ({ page }) => {
+  const video = await openVideoViewer(page);
+  const progress = page.getByRole('button', { name: 'Seek video' });
+  const upright = (await progress.boundingBox())!;
+  await page.keyboard.press('r');
+  await expect(video).toHaveCSS('transform', /matrix\(0, 1, -1, 0/);
+  expect(await progress.boundingBox()).toEqual(upright);
+  await page.keyboard.press('l');
+
+  await page.keyboard.press('f');
+  await expect.poll(() => page.evaluate(() => document.fullscreenElement !== null)).toBe(true);
+  const stage = (await page.locator('.viewer-stage').boundingBox())!;
+  const time = () => video.evaluate((node) => (node as HTMLVideoElement).currentTime);
+
+  // After each turn to the right: the side the bar is on, and where a quarter of the video is.
+  for (const side of ['left', 'top', 'right', 'bottom'] as const) {
+    await page.keyboard.press('r');
+    const vertical = side === 'left' || side === 'right';
+    await expect.poll(async () => {
+      const box = (await progress.boundingBox())!;
+      return box.height > box.width;
+    }).toBe(vertical);
+    const box = (await progress.boundingBox())!;
+    const center = { x: box.x + box.width / 2, y: box.y + box.height / 2 };
+    const distance = {
+      left: center.x - stage.x,
+      right: stage.x + stage.width - center.x,
+      top: center.y - stage.y,
+      bottom: stage.y + stage.height - center.y
+    };
+    expect(distance[side]).toBeLessThan(110);
+
+    const quarter = {
+      left: { x: center.x, y: box.y + box.height * 0.25 },
+      top: { x: box.x + box.width * 0.75, y: center.y },
+      right: { x: center.x, y: box.y + box.height * 0.75 },
+      bottom: { x: box.x + box.width * 0.25, y: center.y }
+    }[side];
+    await video.evaluate((node) => { (node as HTMLVideoElement).currentTime = 100; });
+    await page.mouse.click(quarter.x, quarter.y);
+    expect(Math.abs((await time()) - 30)).toBeLessThan(1);
+  }
+});

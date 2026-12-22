@@ -8,7 +8,7 @@
   import { isEmptyViewerTagShortcut } from '$lib/utils/viewerTagKeyRouting';
   import { preserveNativeViewerSize, type ViewerStageMedia } from '$lib/utils/media';
   import { recordViewerPresentation, recordViewerRequest } from '$lib/utils/viewerPerformance';
-  import { normalizeViewerRotation, rotateViewer, viewerGeometry, viewerMediaStyle, type ViewerConfiguredFitMode, type ViewerFitMode } from '$lib/utils/viewer';
+  import { normalizeViewerRotation, pointOnRotated, rotateViewer, viewerGeometry, viewerMediaStyle, type ViewerConfiguredFitMode, type ViewerFitMode } from '$lib/utils/viewer';
 
   let {
     file,
@@ -117,6 +117,12 @@
   const videoProgress = $derived(videoLength > 0 ? Math.min(100, Math.max(0, (videoTime / videoLength) * 100)) : 0);
   const comicProgress = $derived(comicPages > 0 ? Math.min(100, Math.max(0, ((comicPage + 1) / comicPages) * 100)) : 0);
   const playbackControlsActive = $derived(renderedFile.media_kind === 'video' || comicEntered);
+  const quarterTurn = $derived(normalizeViewerRotation(rotation) % 180 !== 0);
+  // In fullscreen the controls turn with the media and stay at its bottom edge.
+  // Next to the rest of the interface they stay upright like it.
+  const controlsRotation = $derived(isFullscreen ? rotation : 0);
+  const controlsSideways = $derived(isFullscreen && quarterTurn);
+  const controlsFrameStyle = $derived(`width:${controlsSideways ? stageHeight : stageWidth}px;height:${controlsSideways ? stageWidth : stageHeight}px;transform:translate(-50%, -50%) rotate(${controlsRotation}deg)`);
   const geometry = $derived(viewerGeometry({
     intrinsicWidth,
     intrinsicHeight,
@@ -444,11 +450,11 @@
     return () => clearTimeout(timer);
   });
 
-  function seekComicAt(clientX: number, control: HTMLElement) {
+  function seekComicAt(event: MouseEvent, control: HTMLElement) {
     if (!comicEntered || comicPages <= 0 || !onComicPageSelect) return;
     const rect = control.getBoundingClientRect();
     if (!rect.width) return;
-    const ratio = Math.max(0, Math.min(0.999999, (clientX - rect.left) / rect.width));
+    const ratio = Math.max(0, Math.min(0.999999, pointOnRotated(rect, event.clientX, event.clientY, controlsRotation).x));
     onComicPageSelect(Math.min(comicPages - 1, Math.floor(ratio * comicPages)));
     showPlaybackControls();
   }
@@ -456,7 +462,7 @@
   function seekComic(event: MouseEvent) {
     restoreStageFocusAfterPointer(event);
     const control = event.currentTarget;
-    if (control instanceof HTMLElement) seekComicAt(event.clientX, control);
+    if (control instanceof HTMLElement) seekComicAt(event, control);
   }
 
   async function togglePlayback() {
@@ -484,8 +490,9 @@
     if (!playbackControlsActive) return;
     const rect = stageElement?.getBoundingClientRect();
     if (!rect) return;
-    const revealDistance = Math.min(160, Math.max(80, rect.height * 0.22));
-    if (event.clientY >= rect.bottom - revealDistance) showPlaybackControls();
+    const height = controlsSideways ? rect.width : rect.height;
+    const revealDistance = Math.min(160, Math.max(80, height * 0.22));
+    if (pointOnRotated(rect, event.clientX, event.clientY, controlsRotation).y >= 1 - revealDistance / height) showPlaybackControls();
   }
 
   function handleControlsPointerEnter(event: PointerEvent) {
@@ -502,8 +509,6 @@
   }
 
   function viewerPanLimits(nextZoom: number) {
-    const normalizedRotation = ((rotation % 360) + 360) % 360;
-    const quarterTurn = normalizedRotation === 90 || normalizedRotation === 270;
     const renderedWidth = (quarterTurn ? geometry.height : geometry.width) * nextZoom;
     const renderedHeight = (quarterTurn ? geometry.width : geometry.height) * nextZoom;
     const inset = isFullscreen ? 0 : 36;
@@ -791,19 +796,19 @@
     }
   }
 
-  function seekVideoAt(clientX: number, control: HTMLElement) {
+  function seekVideoAt(event: MouseEvent, control: HTMLElement) {
     const video = videoElement;
     if (!video || !videoLength) return;
     const rect = control.getBoundingClientRect();
     if (!rect.width) return;
-    video.currentTime = Math.max(0, Math.min(videoLength, ((clientX - rect.left) / rect.width) * videoLength));
+    video.currentTime = Math.max(0, Math.min(videoLength, pointOnRotated(rect, event.clientX, event.clientY, controlsRotation).x * videoLength));
     syncVideo();
   }
 
   function seekVideo(event: MouseEvent) {
     restoreStageFocusAfterPointer(event);
     const control = event.currentTarget;
-    if (control instanceof HTMLElement) seekVideoAt(event.clientX, control);
+    if (control instanceof HTMLElement) seekVideoAt(event, control);
   }
 
   function beginVideoSeek(event: PointerEvent) {
@@ -819,13 +824,13 @@
     video.pause();
     syncVideo();
     control.setPointerCapture(event.pointerId);
-    seekVideoAt(event.clientX, control);
+    seekVideoAt(event, control);
   }
 
   function dragVideoSeek(event: PointerEvent) {
     if (videoSeekPointerId !== event.pointerId) return;
     const control = event.currentTarget;
-    if (control instanceof HTMLElement) seekVideoAt(event.clientX, control);
+    if (control instanceof HTMLElement) seekVideoAt(event, control);
   }
 
   function restoreVideoSeekPlayback() {
@@ -842,7 +847,7 @@
     const control = event.currentTarget;
     videoSeekPointerId = undefined;
     if (control instanceof HTMLElement) {
-      seekVideoAt(event.clientX, control);
+      seekVideoAt(event, control);
       if (control.hasPointerCapture(event.pointerId)) control.releasePointerCapture(event.pointerId);
     }
     restoreVideoSeekPlayback();
@@ -946,28 +951,30 @@
   {/if}
 
   {#if renderedFile.media_kind === 'video' || comicEntered}
-    <!-- Pointer entry keeps transient controls visible; onfocusin is the keyboard/focus equivalent. -->
-    <!-- svelte-ignore a11y_no_static_element_interactions -->
-    <div class="lightbox-video-controls" class:comic-controls={comicEntered} class:is-idle={playbackControlsIdle} onpointerenter={handleControlsPointerEnter} onfocusin={showPlaybackControls}>
-      {#if comicEntered}
-        <button class="video-play comic-exit" type="button" aria-label="Exit comic (Space)" onclick={(event) => { onToggleComic?.(); restoreStageFocusAfterPointer(event); }}>
-          <Icon name="close" size={13} /><span>Space</span>
-        </button>
-        <span class="video-time">{comicPage + 1}</span>
-        <button class="video-progress" type="button" aria-label="Seek comic page" onclick={seekComic}>
-          <span style={`width: ${comicProgress}%`}></span>
-        </button>
-        <span class="video-time">{comicPages}</span>
-      {:else}
-        <button class="video-play" type="button" aria-label={videoPaused ? 'Play video' : 'Pause video'} onclick={(event) => { void togglePlayback(); restoreStageFocusAfterPointer(event); }}>
-          <Icon name={videoPaused ? 'play' : 'pause'} size={14} />
-        </button>
-        <span class="video-time">{clock(videoTime)}</span>
-        <button class="video-progress" type="button" aria-label="Seek video" onclick={seekVideo} onpointerdown={beginVideoSeek} onpointermove={dragVideoSeek} onpointerup={endVideoSeek} onpointercancel={endVideoSeek} onlostpointercapture={loseVideoSeekCapture}>
-          <span style={`width: ${videoProgress}%`}></span>
-        </button>
-        <span class="video-time">{videoLength ? clock(videoLength) : (mediaDuration(renderedFile) || '0:00')}</span>
-      {/if}
+    <div class="viewer-controls-frame" style={controlsFrameStyle}>
+      <!-- Pointer entry keeps transient controls visible; onfocusin is the keyboard/focus equivalent. -->
+      <!-- svelte-ignore a11y_no_static_element_interactions -->
+      <div class="lightbox-video-controls" class:comic-controls={comicEntered} class:is-idle={playbackControlsIdle} onpointerenter={handleControlsPointerEnter} onfocusin={showPlaybackControls}>
+        {#if comicEntered}
+          <button class="video-play comic-exit" type="button" aria-label="Exit comic (Space)" onclick={(event) => { onToggleComic?.(); restoreStageFocusAfterPointer(event); }}>
+            <Icon name="close" size={13} /><span>Space</span>
+          </button>
+          <span class="video-time">{comicPage + 1}</span>
+          <button class="video-progress" type="button" aria-label="Seek comic page" onclick={seekComic}>
+            <span style={`width: ${comicProgress}%`}></span>
+          </button>
+          <span class="video-time">{comicPages}</span>
+        {:else}
+          <button class="video-play" type="button" aria-label={videoPaused ? 'Play video' : 'Pause video'} onclick={(event) => { void togglePlayback(); restoreStageFocusAfterPointer(event); }}>
+            <Icon name={videoPaused ? 'play' : 'pause'} size={14} />
+          </button>
+          <span class="video-time">{clock(videoTime)}</span>
+          <button class="video-progress" type="button" aria-label="Seek video" onclick={seekVideo} onpointerdown={beginVideoSeek} onpointermove={dragVideoSeek} onpointerup={endVideoSeek} onpointercancel={endVideoSeek} onlostpointercapture={loseVideoSeekCapture}>
+            <span style={`width: ${videoProgress}%`}></span>
+          </button>
+          <span class="video-time">{videoLength ? clock(videoLength) : (mediaDuration(renderedFile) || '0:00')}</span>
+        {/if}
+      </div>
     </div>
   {/if}
 

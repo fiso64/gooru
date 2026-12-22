@@ -31,6 +31,21 @@ export function rotateViewer(rotation: number, direction: 'left' | 'right'): num
   return rotation + (direction === 'left' ? -90 : 90);
 }
 
+/**
+ * Where a point on the screen is on an element turned by `rotation`, as seen by
+ * the element: 0 to 1 along its own width and height.
+ */
+export function pointOnRotated(rect: Pick<DOMRect, 'left' | 'top' | 'width' | 'height'>, x: number, y: number, rotation: number): { x: number; y: number } {
+  const across = (x - rect.left) / rect.width;
+  const down = (y - rect.top) / rect.height;
+  switch (normalizeViewerRotation(rotation)) {
+    case 90: return { x: down, y: 1 - across };
+    case 180: return { x: 1 - across, y: 1 - down };
+    case 270: return { x: 1 - down, y: across };
+    default: return { x: across, y: down };
+  }
+}
+
 export function viewerGeometry(input: ViewerGeometryInput): ViewerGeometry {
   const intrinsicWidth = Math.max(0, input.intrinsicWidth);
   const intrinsicHeight = Math.max(0, input.intrinsicHeight);
