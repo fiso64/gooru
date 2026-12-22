@@ -1,12 +1,13 @@
 <script lang="ts">
   import { onMount, setContext } from 'svelte';
+  import { configureRuntime } from '$lib/stores/gridView';
   import AuthenticatedApp from './AuthenticatedApp.svelte';
   import AuthPanel from './AuthPanel.svelte';
   import SessionLoading from './SessionLoading.svelte';
   import { ApiClient } from '$lib/api/client';
   import { setOpaqueURLState, setProtectedReadTransport } from '$lib/api/privacy';
   import { authState } from '$lib/stores/auth';
-  import { defaultGridSize, effectiveGridSize, normalizeConfiguredUITheme, normalizeGridType, normalizeItemsPerPage, normalizePaginationMode, normalizeThumbnailSizes, normalizeUITheme, runtimeCapability, refreshRuntimeConfigKey, runtimeConfig, type ConfiguredUITheme, type GridType, type RefreshRuntimeConfig, type UITheme } from '$lib/stores/runtimeConfig';
+  import { defaultGridSize, effectiveGridSize, normalizeConfiguredUITheme, normalizeGridType, normalizeItemsPerPage, normalizePaginationMode, normalizeThumbnailSizes, normalizeUITheme, runtimeCapability, refreshRuntimeConfigKey, runtimeConfig, type ConfiguredUITheme, type RefreshRuntimeConfig, type UITheme } from '$lib/stores/runtimeConfig';
   import { errorMessage } from '$lib/utils/format';
   import { accentTheme, type AccentTheme } from '$lib/utils/theme';
   import type { ViewerConfiguredFitMode } from '$lib/utils/viewer';
@@ -43,8 +44,6 @@
   let runtimeTheme = $state<UITheme>('default');
   let runtimeAccent = $state<AccentTheme | null>(null);
   let runtimeFontStyle = $state<FontStyle | null>('comic');
-  let runtimeGridSize = $state(defaultGridSize);
-  let runtimeGridType = $state<GridType>('square');
   let faviconHref = $state('/favicon.svg');
   const brandAccentStyle = $derived(runtimeTheme === 'booru-style'
     ? `--brand-accent:${runtimeAccent?.accent ?? '#ffd060'};`
@@ -58,11 +57,9 @@
     const booruStyle = runtimeTheme === 'booru-style';
     runtimeAccent = accentTheme(config.accent_color ?? '');
     runtimeFontStyle = booruStyle && !config.font_style_configured ? null : (config.font_style ?? 'comic');
-    runtimeGridSize = config.grid_size ?? defaultGridSize;
-    runtimeGridType = normalizeGridType(config.grid_type);
     setProtectedReadTransport(config.protected_mode ?? false);
     setOpaqueURLState(config.opaque_url_state ?? false);
-    runtimeConfig.set({
+    configureRuntime({
       uiTheme: runtimeTheme,
       capabilities: Array.isArray(config.capabilities) ? config.capabilities : [runtimeCapability.previewImages],
       loadFullMediaByDefault: config.load_full_media_by_default ?? false,
@@ -72,8 +69,8 @@
       viewerFitMode: config.viewer_fit_mode ?? 'fit_window',
       viewerActualSizeFitCap: config.viewer_actual_size_fit_cap ?? true,
       viewerScaling: config.viewer_scaling ?? 'smooth',
-      gridSize: runtimeGridSize,
-      gridType: runtimeGridType,
+      gridSize: config.grid_size ?? defaultGridSize,
+      gridType: normalizeGridType(config.grid_type),
       thumbnailSizes: normalizeThumbnailSizes(config.thumbnail_sizes ?? []),
       paginationMode: normalizePaginationMode(config.pagination_mode),
       itemsPerPage: normalizeItemsPerPage(config.items_per_page)
@@ -146,7 +143,7 @@
 
 <div
   class={`gooru-root gooru-theme-${runtimeTheme}${runtimeConfiguredTheme === 'default' ? '' : ` gooru-theme-${runtimeConfiguredTheme}`} gooru-accent-sodium${runtimeFontStyle ? ` gooru-type-${runtimeFontStyle}` : ''}`}
-  style={`--grid-cell:${effectiveGridSize(runtimeGridSize, runtimeGridType)}px;${brandAccentStyle}${runtimeTheme !== 'booru-style' && runtimeAccent ? `--accent:${runtimeAccent.accent};--accent-ink:${runtimeAccent.accentInk}` : ''}`}
+  style={`--grid-cell:${effectiveGridSize($runtimeConfig.gridSize, $runtimeConfig.gridType)}px;${brandAccentStyle}${runtimeTheme !== 'booru-style' && runtimeAccent ? `--accent:${runtimeAccent.accent};--accent-ink:${runtimeAccent.accentInk}` : ''}`}
 >
   {#if !$authState.checked}
     <SessionLoading />
