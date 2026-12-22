@@ -157,6 +157,8 @@
   .common-tags-chevron.expanded { transform: rotate(90deg); }
   .common-tags-list { display: flex; flex-direction: column; gap: 2px; }
   .common-tags-list.collapsed { display: none; }
+  /* The sidebar is one scrolling row here; a column would take the whole screen. */
+  @media (max-width: 820px) { .common-tags-list { flex-direction: row; } }
   .common-tag-item { color: color-mix(in srgb, var(--text-2) var(--common-tag-rank), var(--text-4)); }
   .common-tag-item:hover { color: var(--text); }
 </style>
