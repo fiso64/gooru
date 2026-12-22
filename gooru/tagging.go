@@ -286,15 +286,15 @@ func (c *Client) SetTagsForFilesByQuery(expression string, tags []string) (int, 
 func (c *Client) RenameTag(oldName, newName string) error {
 	// The new tag name must be valid for creation.
 	if err := query.ValidateTag(newName); err != nil {
-		return fmt.Errorf("invalid new tag name: %w", err)
+		return fmt.Errorf("%w %q: %w", types.ErrInvalidTag, newName, err)
 	}
 	// The old tag name must have valid syntax. Building a minimal AST and validating
 	// it is the public way to check syntax without checking for reserved keywords.
 	if err := query.ValidateAST(&query.Expression{Or: []*query.AndTerm{{And: []*query.Term{{Factor: &query.Factor{Tag: &oldName}}}}}}); err != nil {
-		return fmt.Errorf("invalid old tag name: %w", err)
+		return fmt.Errorf("%w %q: %w", types.ErrInvalidTag, oldName, err)
 	}
 	if oldName == newName {
-		return fmt.Errorf("old and new tag names are identical")
+		return fmt.Errorf("%w: old and new tag names are identical", types.ErrInvalidTag)
 	}
 
 	oldParsedTag := query.ParseTag(oldName)

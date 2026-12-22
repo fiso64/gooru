@@ -47,6 +47,7 @@ async function mockThemeApp(
     authenticated = true
   } = options;
 
+  await page.route('**/api/v1/settings', async (route) => route.fulfill({ contentType: 'application/json', body: JSON.stringify({ settings: [] }) }));
   await page.route('**/api/v1/ui-config', async (route) => route.fulfill({
     contentType: 'application/json',
     body: JSON.stringify({

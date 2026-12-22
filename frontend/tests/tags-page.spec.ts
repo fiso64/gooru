@@ -1,0 +1,77 @@
+import { expect, test, type Page } from '@playwright/test';
+
+const session = {
+  user: { id: 'usr_test', username: 'mac', role: 'admin' },
+  capabilities: { upload: true, tag: true, delete: true, admin: true },
+  csrf_token: 'csrf-one'
+};
+
+async function openTags(page: Page, locked?: string) {
+  const names = ['cat', 'secret'];
+  const setting = { name: 'ui.hidden_tags', value: ['secret'], locked };
+  const requests: unknown[] = [];
+  const json = (body: unknown, status = 200) => ({ status, contentType: 'application/json', body: JSON.stringify(body) });
+  await page.route('**/api/v1/**', (route) => route.fulfill(json({ items: [], files: [], total_count: 0 })));
+  await page.route('**/api/v1/auth/me', (route) => route.fulfill(json(session)));
+  await page.route('**/api/v1/ui-config', (route) => route.fulfill(json({})));
+  await page.route('**/api/v1/tags?**', (route) => route.fulfill(json({ tags: names.map((name) => ({ name, value: name, count: 3 })), library_count: 3, facets: { kind: [] } })));
+  await page.route('**/api/v1/settings', (route) => {
+    if (route.request().method() === 'PATCH') {
+      const { changes } = route.request().postDataJSON();
+      requests.push(changes);
+      setting.value = changes[0].value;
+    }
+    return route.fulfill(json({ settings: [setting] }));
+  });
+  await page.route('**/api/v1/tags/rename', (route) => {
+    const body = route.request().postDataJSON();
+    if (names.includes(body.to)) return route.fulfill(json({ error: { code: 'tag_exists', message: `tag '${body.to}' already exists` } }, 409));
+    requests.push(body);
+    names[names.indexOf(body.from)] = body.to;
+    return route.fulfill({ status: 204 });
+  });
+  await page.goto('/tags');
+  await expect(tile(page, 'cat')).toBeVisible();
+  return requests;
+}
+
+const tile = (page: Page, name: string) => page.locator('.tag-tile').filter({ hasText: name });
+const options = (page: Page, name: string) => page.getByRole('button', { name: `Options for ${name}` });
+
+test('renames a tag and explains a taken name', async ({ page }) => {
+  const requests = await openTags(page);
+  await options(page, 'cat').click();
+  await page.getByRole('menuitem', { name: 'Rename…' }).click();
+  const dialog = page.getByRole('dialog', { name: 'Rename tag' });
+  await dialog.getByLabel('New name').fill('secret');
+  await dialog.getByRole('button', { name: 'Rename' }).click();
+  await expect(dialog).toContainText('already exists');
+  await dialog.getByLabel('New name').fill('animal:cat');
+  await dialog.getByLabel('New name').press('Enter');
+  await expect(dialog).toHaveCount(0);
+  await expect(tile(page, 'animal:cat')).toBeVisible();
+  expect(requests).toEqual([{ from: 'cat', to: 'animal:cat' }]);
+});
+
+test('hides and shows tags', async ({ page }) => {
+  const requests = await openTags(page);
+  await expect(tile(page, 'secret')).toContainText('Hidden');
+  await options(page, 'cat').click();
+  await page.getByRole('menuitem', { name: 'Hide from library' }).click();
+  await expect(tile(page, 'cat')).toContainText('Hidden');
+  await options(page, 'secret').click();
+  await page.getByRole('menuitem', { name: 'Show in library' }).click();
+  await expect(tile(page, 'secret')).not.toContainText('Hidden');
+  expect(requests).toEqual([
+    [{ name: 'ui.hidden_tags', value: ['secret', 'cat'] }],
+    [{ name: 'ui.hidden_tags', value: ['cat'] }]
+  ]);
+});
+
+test('does not offer hiding where the config file decides', async ({ page }) => {
+  await openTags(page, 'configured');
+  await options(page, 'cat').click();
+  await expect(page.getByRole('menuitem', { name: 'Hide from library' })).toBeDisabled();
+  await expect(page.getByRole('menu')).toContainText('set in the config file');
+  await expect(page.getByRole('menuitem', { name: 'Rename…' })).toBeEnabled();
+});
