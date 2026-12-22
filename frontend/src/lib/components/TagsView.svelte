@@ -6,7 +6,7 @@
   import { createAllTagsQuery } from '$lib/queries/library';
   import { authState } from '$lib/stores/auth';
   import { isGridDirection, nextGridIndex } from '$lib/utils/gridNavigation';
-  import { errorMessage } from '$lib/utils/format';
+  import { errorMessage, tagWithoutNamespace } from '$lib/utils/format';
   import ActionDialog from './ActionDialog.svelte';
   import Icon from './Icon.svelte';
   import PopupMenu from './PopupMenu.svelte';
@@ -185,18 +185,16 @@
       {#each grouped as group}
         <section>
           <div class="tag-ns-header">
-            <h3>{group.label}</h3>
+            <h3 class:tag-group-ns={group.namespace}>{group.label}</h3>
             <span class="count">{group.tags.length.toLocaleString()} {group.tags.length === 1 ? 'tag' : 'tags'}</span>
           </div>
           <div class="tagscloud">
             {#each group.tags as tag}
               {@const hidden = hiddenTags.includes(tag.name)}
               <div class="tag-tile" class:is-hidden={hidden} class:is-open={menuOpen && menuTag === tag.name}>
-              <button class="tagscloud-item" type="button" onclick={() => onTag(tag.name)}>
+              <button class="tagscloud-item" type="button" title={tag.name} onclick={() => onTag(tag.name)}>
                 {#if hidden}<Icon name="eye_off" size={13} /><span class="sr-only">Hidden</span>{/if}
-                <span class="tag-name">
-                  {#if tag.namespace}<span class="ns">{tag.namespace}:</span>{tag.value}{:else}{tag.name}{/if}
-                </span>
+                <span class="tag-name">{tagWithoutNamespace(tag.name, group.namespace)}</span>
                 <span class="count">{(tag.count ?? 0).toLocaleString()}</span>
               </button>
               <button class="tag-more" type="button" title="Rename or hide" aria-label={`Options for ${tag.name}`} aria-haspopup="menu" aria-expanded={menuOpen && menuTag === tag.name} onclick={(event) => toggleMenu(event, tag.name)}><Icon name="more" size={14} /></button>
@@ -256,8 +254,7 @@
     flex: none;
   }
 
-  .tag-tile.is-hidden .tagscloud-item,
-  .tag-tile.is-hidden .ns {
+  .tag-tile.is-hidden .tagscloud-item {
     color: var(--text-3);
   }
 

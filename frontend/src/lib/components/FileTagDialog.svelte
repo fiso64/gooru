@@ -3,7 +3,7 @@
   import { onMount, untrack } from 'svelte';
   import Icon from './Icon.svelte';
   import TagEditor from './TagEditor.svelte';
-  import { groupTags } from '$lib/utils/format';
+  import { groupTags, tagWithoutNamespace } from '$lib/utils/format';
   import type { FileItem } from '$lib/api/types';
   import type { TagCandidate } from '$lib/utils/tagSuggestions';
 
@@ -102,16 +102,12 @@
         {#each tagGroups as group (group.namespace)}
           <div class="file-tag-group">
             {#if group.namespace || hasTagNamespaces}
-              <div class="lightbox-tag-group-head"><span>{group.namespace || 'OTHER'}</span><span>{group.tags.length}</span></div>
+              <div class="lightbox-tag-group-head"><span class:tag-group-ns={group.namespace}>{group.namespace || 'OTHER'}</span><span>{group.tags.length}</span></div>
             {/if}
             <div class="lightbox-tag-list">
               {#each group.tags as tag}
-                <span class="g-tag">
-                  {#if tag.includes(':')}
-                    <span class="ns">{tag.split(':')[0]}:</span><span>{tag.slice(tag.indexOf(':') + 1)}</span>
-                  {:else}
-                    <span>{tag}</span>
-                  {/if}
+                <span class="g-tag" title={tag}>
+                  <span>{tagWithoutNamespace(tag, group.namespace)}</span>
                   <button class="g-tag-x" type="button" aria-label={"Remove " + tag} disabled={busy} onclick={() => onRemoveTag(tag)}>
                     <Icon name="close" size={11} />
                   </button>
