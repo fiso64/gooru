@@ -173,6 +173,7 @@
             value={value ?? ''}
             disabled={busy}
             oninput={(event) => onInput?.(event.currentTarget.value)}
+            onkeydown={(event) => { if (matchesShortcut(event, 'Enter') && !event.isComposing) { event.preventDefault(); onConfirm(); } }}
           />
         {/if}
       </label>

@@ -32,6 +32,7 @@ type Server struct {
 	maintenanceJobs      maintenanceJobRunner
 	configuration        *Configuration
 	live                 liveConfig
+	tagRenames           tagRenames
 }
 
 func NewServer(cfg Config) *Server {
@@ -125,6 +126,7 @@ func (s *Server) Handler() http.Handler {
 	mux.Handle("/api/v1/saved-searches/", s.protected(requestBodyLimitMiddleware(metadataRequestBodyLimit, http.HandlerFunc(s.handleSavedSearch))))
 	mux.Handle("/api/v1/saved-searches", s.protected(requestBodyLimitMiddleware(metadataRequestBodyLimit, http.HandlerFunc(s.handleSavedSearches))))
 	mux.Handle("/api/v1/tags/namespaces", authMiddleware(s.cfg, s.auth, methodHandler(http.MethodGet, s.handleTagNamespaces)))
+	mux.Handle("/api/v1/tags/rename", s.adminProtected(requestBodyLimitMiddleware(metadataRequestBodyLimit, methodHandler(http.MethodPost, s.handleRenameTag))))
 	mux.Handle("/api/v1/tags", authMiddleware(s.cfg, s.auth, methodHandler(http.MethodGet, s.handleListTags)))
 	mux.Handle("/api/v1/maintenance-jobs", s.adminProtected(http.HandlerFunc(s.handleMaintenanceJobs)))
 	mux.Handle("/api/v1/maintenance-jobs/", s.adminProtected(http.HandlerFunc(s.handleMaintenanceJob)))

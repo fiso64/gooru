@@ -1069,6 +1069,41 @@ paths:
                 $ref: "#/components/schemas/TagListResponse"
         "401":
           $ref: "#/components/responses/Unauthorized"
+  /tags/rename:
+    post:
+      summary: Rename a tag on every file.
+      description: A tag in `ui.hidden_tags` stays hidden under its new name. If the config file decides that setting, the request is refused until the new name is listed there. Saved searches and default tags of upload folders keep the old name.
+      security:
+        - sessionAuth: []
+      parameters:
+        - $ref: "#/components/parameters/CSRF"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [from, to]
+              properties:
+                from: { type: string }
+                to: { type: string }
+      responses:
+        "204":
+          description: The tag was renamed.
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          description: The new name is taken (`tag_exists`), or the tag is hidden in the config file (`hidden_tag_locked`).
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
   /tags/namespaces:
     get:
       summary: List tag namespaces.

@@ -5,6 +5,7 @@
 ### Added
 
 - A **View** button in the library changes the grid's layout, thumbnail size, paging and hover playback for the browser session, or for good with **Set as default**. It replaces the Infinite/Paged switch, whose choice was remembered per browser.
+- Tags can be renamed and hidden from the Tags page.
 - Settings can be changed in the web interface. `server.settings_policy` decides whether they or the config file win (`prefer_ui`, `prefer_config`, `config_only`).
 
 ## [0.1.2]

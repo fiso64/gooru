@@ -150,6 +150,7 @@ test('modified arrows start, extend, and shrink the cursor selection range', asy
 
 
 test('ArrowDown enters the tags grid without stealing arrows from the filter', async ({ page }) => {
+  await page.route('**/api/v1/settings', async (route) => route.fulfill({ contentType: 'application/json', body: JSON.stringify({ settings: [] }) }));
   await mockApp(page);
 
   await page.locator('.sidebar').getByRole('button', { name: /^Tags\b/ }).click();

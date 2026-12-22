@@ -2264,14 +2264,14 @@ func (s *Store) RenameTag(oldTag, newTag types.ParsedTag) error {
 		return fmt.Errorf("failed to check for new tag existence: %w", err)
 	}
 	if err == nil { // No error means a row was found
-		return fmt.Errorf("new tag '%s' already exists", formatTag(newTag))
+		return fmt.Errorf("tag '%s' %w", formatTag(newTag), types.ErrTagExists)
 	}
 
 	// 2. Find old tag ID.
 	var oldTagID int64
 	err = tx.QueryRow("SELECT id FROM tags WHERE key = ? AND value = ?", oldTag.Key, oldTag.Value).Scan(&oldTagID)
 	if err == sql.ErrNoRows {
-		return fmt.Errorf("tag '%s' not found", formatTag(oldTag))
+		return fmt.Errorf("tag '%s' %w", formatTag(oldTag), types.ErrTagNotFound)
 	}
 	if err != nil {
 		return fmt.Errorf("failed to find old tag: %w", err)

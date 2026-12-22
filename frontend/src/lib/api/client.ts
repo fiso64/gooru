@@ -216,6 +216,10 @@ export class ApiClient {
     await this.unwrap(this.client.DELETE('/saved-searches/{id}', { params: { header: this.csrfHeaderParam('DELETE'), path: { id } } }));
   }
 
+  async renameTag(from: string, to: string): Promise<void> {
+    await this.unwrap(this.client.POST('/tags/rename', { params: { header: this.csrfHeaderParam('POST') }, body: { from, to } }));
+  }
+
   async mutateTags(operation: TagMutationOperation, body: TagMutationRequest): Promise<TagMutationResponse> {
     const requestBody = tagMutationBody(body);
     if (operation === 'add') {

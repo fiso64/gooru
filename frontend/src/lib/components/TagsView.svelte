@@ -1,9 +1,14 @@
 <script lang="ts">
-  import type { TagItem } from '$lib/api/types';
+  import { onMount } from 'svelte';
+  import { useQueryClient } from '@tanstack/svelte-query';
+  import { ApiClient } from '$lib/api/client';
+  import type { Setting, TagItem } from '$lib/api/types';
   import { createAllTagsQuery } from '$lib/queries/library';
   import { authState } from '$lib/stores/auth';
   import { isGridDirection, nextGridIndex } from '$lib/utils/gridNavigation';
   import { errorMessage } from '$lib/utils/format';
+  import ActionDialog from './ActionDialog.svelte';
+  import Icon from './Icon.svelte';
   import { matchesShortcut, matchesShortcutModifiers, isEditableShortcutTarget } from '$lib/utils/keyboard';
 
   let {
@@ -24,6 +29,81 @@
   const loading = $derived(allTagsQuery.isLoading);
   const error = $derived(allTagsQuery.isError ? errorMessage(allTagsQuery.error) : '');
   const completeLibraryCount = $derived(allTagsQuery.data?.library_count ?? libraryCount);
+
+  const queryClient = useQueryClient();
+  let hiddenSetting = $state<Setting>();
+  const hiddenTags = $derived((hiddenSetting?.value ?? []) as string[]);
+  let menu: HTMLDivElement;
+  let menuTag = $state('');
+  let menuOpen = $state(false);
+  let hiding = $state(false);
+  let hideError = $state('');
+  let rename = $state<{ from: string; to: string; busy: boolean; error: string } | null>(null);
+
+  onMount(loadHiddenTags);
+
+  async function loadHiddenTags() {
+    try {
+      const { settings } = await new ApiClient().getSettings();
+      hiddenSetting = settings.find((setting) => setting.name === 'ui.hidden_tags');
+    } catch {
+      // The tags are still browsable; hiding is just not offered.
+      hiddenSetting = undefined;
+    }
+  }
+
+  function toggleMenu(event: MouseEvent, tag: string) {
+    const anchor = (event.currentTarget as HTMLElement).getBoundingClientRect();
+    hideError = '';
+    menuTag = tag;
+    menu.showPopover();
+    menu.style.left = `${Math.max(8, anchor.right - menu.offsetWidth)}px`;
+    menu.style.top = `${anchor.bottom + menu.offsetHeight + 12 > window.innerHeight ? anchor.top - menu.offsetHeight - 4 : anchor.bottom + 4}px`;
+    menu.querySelector<HTMLButtonElement>('button:not(:disabled)')?.focus();
+  }
+
+  async function refreshLibrary() {
+    await Promise.all([queryClient.invalidateQueries({ queryKey: ['files'] }), queryClient.invalidateQueries({ queryKey: ['library'] })]);
+  }
+
+  async function toggleHidden() {
+    if (hiding) return;
+    hiding = true;
+    const value = hiddenTags.includes(menuTag) ? hiddenTags.filter((tag) => tag !== menuTag) : [...hiddenTags, menuTag];
+    try {
+      const { settings } = await new ApiClient($authState.csrfToken).updateSettings([{ name: 'ui.hidden_tags', value }]);
+      hiddenSetting = settings.find((setting) => setting.name === 'ui.hidden_tags');
+      menu.hidePopover();
+      void refreshLibrary();
+    } catch (cause) {
+      hideError = errorMessage(cause);
+    } finally {
+      hiding = false;
+    }
+  }
+
+  function startRename() {
+    menu.hidePopover();
+    rename = { from: menuTag, to: menuTag, busy: false, error: '' };
+  }
+
+  async function submitRename() {
+    if (!rename || rename.busy) return;
+    const to = rename.to.trim();
+    if (!to || to === rename.from) {
+      rename.error = 'Enter a new name.';
+      return;
+    }
+    rename.busy = true;
+    rename.error = '';
+    try {
+      await new ApiClient($authState.csrfToken).renameTag(rename.from, to);
+      rename = null;
+      await Promise.all([refreshLibrary(), loadHiddenTags()]);
+    } catch (cause) {
+      if (rename) Object.assign(rename, { busy: false, error: errorMessage(cause) });
+    }
+  }
 
   let filter = $state('');
   let tagPage = $state<HTMLElement | undefined>();
@@ -113,12 +193,17 @@
           </div>
           <div class="tagscloud">
             {#each group.tags as tag}
+              {@const hidden = hiddenTags.includes(tag.name)}
+              <div class="tag-tile" class:is-hidden={hidden} class:is-open={menuOpen && menuTag === tag.name}>
               <button class="tagscloud-item" type="button" onclick={() => onTag(tag.name)}>
+                {#if hidden}<Icon name="eye_off" size={13} /><span class="sr-only">Hidden</span>{/if}
                 <span class="tag-name">
                   {#if tag.namespace}<span class="ns">{tag.namespace}:</span>{tag.value}{:else}{tag.name}{/if}
                 </span>
                 <span class="count">{(tag.count ?? 0).toLocaleString()}</span>
               </button>
+              <button class="tag-more" type="button" title="Rename or hide" aria-label={`Options for ${tag.name}`} aria-haspopup="menu" onclick={(event) => toggleMenu(event, tag.name)}><Icon name="more" size={14} /></button>
+              </div>
             {/each}
           </div>
         </section>
@@ -131,7 +216,135 @@
   </div>
 </main>
 
+<div bind:this={menu} class="tag-menu" popover="auto" role="menu" aria-label={`Options for ${menuTag}`} tabindex="-1" ontoggle={(event) => (menuOpen = event.newState === 'open')}>
+  <button type="button" role="menuitem" onclick={startRename}>Rename…</button>
+  {#if hiddenSetting}
+    <button type="button" role="menuitem" disabled={hiding || Boolean(hiddenSetting.locked)} onclick={toggleHidden}>{hiddenTags.includes(menuTag) ? 'Show in library' : 'Hide from library'}</button>
+    {#if hiddenSetting.locked}<p>Hidden tags are set in the config file.</p>{/if}
+  {/if}
+  {#if hideError}<p class="setting-error" role="alert">{hideError}</p>{/if}
+</div>
+
+{#if rename}
+  <ActionDialog
+    title="Rename tag"
+    description={`Renames ${rename.from} on every file. Saved searches keep the old name.`}
+    label="New name"
+    value={rename.to}
+    confirmText="Rename"
+    busy={rename.busy}
+    error={rename.error}
+    onInput={(value) => { if (rename) rename.to = value; }}
+    onCancel={() => (rename = null)}
+    onConfirm={() => void submitRename()}
+  />
+{/if}
+
 <style>
+  .tag-tile {
+    position: relative;
+    min-width: 0;
+  }
+
+  .tag-tile .tagscloud-item {
+    width: 100%;
+  }
+
+  .tag-tile .tag-name {
+    flex: 1;
+    text-align: left;
+  }
+
+  .tag-tile :global(.tagscloud-item > svg) {
+    flex: none;
+  }
+
+  .tag-tile.is-hidden .tagscloud-item,
+  .tag-tile.is-hidden .ns {
+    color: var(--text-3);
+  }
+
+  /* The button takes the count's place while the tile is in use. */
+  .tag-more {
+    position: absolute;
+    inset: 1px 1px 1px auto;
+    display: grid;
+    place-items: center;
+    width: 34px;
+    border: 0;
+    border-radius: var(--r-3);
+    background: var(--surface-2);
+    color: var(--text-2);
+    opacity: 0;
+    cursor: pointer;
+  }
+
+  .tag-more:hover {
+    color: var(--text);
+  }
+
+  .tag-tile:hover .tag-more,
+  .tag-tile.is-open .tag-more,
+  .tag-more:focus-visible {
+    opacity: 1;
+  }
+
+  /* Without a pointer to hover with, the button gets its own space. */
+  @media (hover: none) {
+    .tag-tile .tagscloud-item {
+      padding-right: 40px;
+    }
+
+    .tag-more {
+      background: none;
+      opacity: 1;
+    }
+  }
+
+  .tag-menu {
+    position: fixed;
+    inset: auto;
+    width: 190px;
+    margin: 0;
+    padding: 5px;
+    border: 1px solid var(--border-strong);
+    border-radius: var(--r-3);
+    background: var(--surface);
+    color: var(--text);
+    box-shadow: 0 10px 30px color-mix(in srgb, black 30%, transparent);
+  }
+
+  .tag-menu button {
+    display: block;
+    width: 100%;
+    padding: 7px 9px;
+    border: 0;
+    border-radius: var(--r-2);
+    background: none;
+    font-size: 13px;
+    text-align: left;
+    cursor: pointer;
+  }
+
+  .tag-menu button:hover:not(:disabled),
+  .tag-menu button:focus-visible {
+    background: var(--surface-2);
+  }
+
+  .tag-menu button:disabled {
+    color: var(--text-4);
+    cursor: default;
+  }
+
+  .tag-menu p {
+    margin: 2px 9px 6px;
+    font-size: 12px;
+  }
+
+  .tag-menu p:not(.setting-error) {
+    color: var(--text-3);
+  }
+
   :global(.tagscloud-item:focus-visible) {
     outline: 2px dashed currentColor;
     outline-offset: 3px;

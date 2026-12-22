@@ -55,6 +55,8 @@ var ErrSettingsConfigOnly = errors.New("settings can only be changed in the conf
 type SettingError struct {
 	Name string
 	Err  error
+	// Locked is set when no value would have been accepted.
+	Locked bool
 }
 
 func (e *SettingError) Error() string { return e.Err.Error() }
@@ -298,11 +300,11 @@ func (c *Configuration) Update(changes []SettingChange) error {
 	for _, change := range changes {
 		definition, ok := findSetting(change.Name)
 		if !ok {
-			return &SettingError{change.Name, fmt.Errorf("unknown setting %q", change.Name)}
+			return &SettingError{Name: change.Name, Err: fmt.Errorf("unknown setting %q", change.Name)}
 		}
 		lock := c.lock(definition)
 		if lock == lockEncryption || lock != "" && !change.Unset {
-			return &SettingError{change.Name, errors.New(lockMessages[lock])}
+			return &SettingError{Name: change.Name, Err: errors.New(lockMessages[lock]), Locked: true}
 		}
 		touched[change.Name] = struct{}{}
 		delete(next, change.Name)
@@ -311,11 +313,11 @@ func (c *Configuration) Update(changes []SettingChange) error {
 		}
 		value, err := decodeSetting(definition, change.Value)
 		if err != nil {
-			return &SettingError{change.Name, err}
+			return &SettingError{Name: change.Name, Err: err}
 		}
 		encoded, err := json.Marshal(value)
 		if err != nil {
-			return &SettingError{change.Name, err}
+			return &SettingError{Name: change.Name, Err: err}
 		}
 		without, _, withoutErr := c.bind(next, placeholder)
 		next[change.Name] = string(encoded)
@@ -332,11 +334,11 @@ func (c *Configuration) Update(changes []SettingChange) error {
 		if len(changes) == 1 {
 			name = changes[0].Name
 		}
-		return &SettingError{name, err}
+		return &SettingError{Name: name, Err: err}
 	}
 	if automatic {
 		if err := resolved.prepareAutomaticUploads(c.path); err != nil {
-			return &SettingError{uploadTargetsSetting, err}
+			return &SettingError{Name: uploadTargetsSetting, Err: err}
 		}
 	}
 
