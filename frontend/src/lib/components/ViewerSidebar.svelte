@@ -124,6 +124,7 @@
       tags={tagCandidates}
       existingTags={tagValues}
       mode={tagMode}
+      underlineShortcuts
       onInput={onTagInput}
       onCommit={onCommitTag}
       {onModeToggle}
