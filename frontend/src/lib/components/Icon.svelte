@@ -17,6 +17,8 @@
     tag_remove: '<path d="M21 12.6V4h-8.6L2.3 14.1a1.4 1.4 0 0 0 0 2L8 21.7a1.4 1.4 0 0 0 2 0L21 12.6Z"/><circle cx="16" cy="8" r="1.4"/><path d="M7.5 15h5"/>',
     photo: '<rect x="3" y="4.5" width="18" height="15" rx="2"/><circle cx="9" cy="10" r="1.6"/><path d="m3.5 17 5-5 4.5 4.5 3-3 4.5 4.5"/>',
     video: '<rect x="3" y="5" width="14" height="14" rx="2"/><path d="m21 7-4 3v4l4 3z"/>',
+    volume: '<path d="M4 9.5v5h3.5L12 18.5v-13L7.5 9.5z"/><path d="M15.5 9a4.2 4.2 0 0 1 0 6M18 6.5a7.8 7.8 0 0 1 0 11"/>',
+    volume_off: '<path d="M4 9.5v5h3.5L12 18.5v-13L7.5 9.5z"/><path d="m16 9.5 5 5M21 9.5l-5 5"/>',
     audio: '<path d="M9 18V6l10-2v12"/><circle cx="6" cy="18" r="3"/><circle cx="16" cy="16" r="3"/>',
     gif: '<rect x="3" y="5" width="18" height="14" rx="2"/><path d="M7 10v4M10 10v4M13 10h2.5M13 10v4M13 12h1.5M17.5 10h2"/>',
     upload: '<path d="M12 16V4"/><path d="m6 10 6-6 6 6"/><path d="M4 20h16"/>',

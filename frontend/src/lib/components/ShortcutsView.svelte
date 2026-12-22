@@ -29,6 +29,7 @@
       { keys: ['u'], description: 'Focus tag input in untag mode' },
       { keys: ['+', '−'], description: 'Switch tag input mode when empty' },
       { keys: ['Space'], description: 'Play/pause media or enter/exit comic' },
+      { keys: ['m'], description: 'Mute or unmute' },
       { keys: ['q'], description: 'Toggle original / preview media' },
       { keys: ['v'], description: 'Cycle viewer fit mode' },
       { keys: ['s'], description: 'Toggle smooth / nearest-neighbor scaling' },
