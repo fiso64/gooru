@@ -1749,6 +1749,88 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/external-links": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** List the enabled reverse image searches and the custom links. */
+        get: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description What the viewer offers. */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ExternalLinksResponse"];
+                    };
+                };
+                401: components["responses"]["Unauthorized"];
+            };
+        };
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/files/{id}/search/{engine}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Open a reverse image search for a file.
+         * @description A page for the browser, which sends a small copy of the file's picture to an engine enabled in `ui.search_engines`. Other sites cannot link to it.
+         */
+        get: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    id: string;
+                    engine: string;
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description The page. */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "text/html": string;
+                    };
+                };
+                401: components["responses"]["Unauthorized"];
+                403: components["responses"]["Forbidden"];
+                404: components["responses"]["NotFound"];
+            };
+        };
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/tags/rename": {
         parameters: {
             query?: never;
@@ -2482,7 +2564,7 @@ export interface components {
             description: string;
             group: string;
             /** @enum {string} */
-            type: "bool" | "int" | "bytes" | "string" | "choice" | "color" | "strings" | "ints" | "tags" | "upload_targets";
+            type: "bool" | "int" | "bytes" | "string" | "choice" | "color" | "strings" | "ints" | "tags" | "upload_targets" | "choices" | "links";
             choices?: string[];
             /** Format: int64 */
             min?: number;
@@ -2513,6 +2595,17 @@ export interface components {
                 value?: unknown;
                 /** @description Remove the stored value instead. */
                 unset?: boolean;
+            }[];
+        };
+        ExternalLinksResponse: {
+            search_engines: {
+                id: string;
+                name: string;
+            }[];
+            custom_links: {
+                name: string;
+                /** @description May contain `{name}`, `{tags}` and `{tag:namespace}`, to be replaced with URL-encoded details of a file. */
+                url: string;
             }[];
         };
         LoginRequest: {

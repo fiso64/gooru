@@ -1,7 +1,7 @@
-import type { Setting, UploadFolder } from '$lib/api/types';
+import type { CustomLink, Setting, UploadFolder } from '$lib/api/types';
 
 const mebibyte = 1024 * 1024;
-const acronyms: Record<string, string> = { ui: 'UI', jpeg: 'JPEG', png: 'PNG' };
+const acronyms: Record<string, string> = { ui: 'UI', jpeg: 'JPEG', png: 'PNG', saucenao: 'SauceNAO', iqdb: 'IQDB', google_lens: 'Google Lens' };
 
 /** "fit_window" as "Fit window". */
 export function choiceLabel(value: string): string {
@@ -28,6 +28,8 @@ export function readableSetting(setting: Pick<Setting, 'type' | 'unit'>, value: 
   if (Array.isArray(value)) {
     if (!value.length) return 'None';
     if (setting.type === 'upload_targets') return (value as UploadFolder[]).map((folder) => `${folder.name} (${folder.path})`).join(', ');
+    if (setting.type === 'links') return (value as CustomLink[]).map((link) => link.name).join(', ');
+    if (setting.type === 'choices') return value.map(choiceLabel).join(', ');
     return value.join(', ') + (setting.unit ? ` ${setting.unit}` : '');
   }
   if (typeof value === 'boolean') return value ? 'On' : 'Off';

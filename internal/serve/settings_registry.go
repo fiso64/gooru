@@ -18,6 +18,9 @@ const (
 	SettingInts          SettingType = "ints"
 	SettingTags          SettingType = "tags"
 	SettingUploadTargets SettingType = "upload_targets"
+	// Any number of the choices, and links with a name and an address.
+	SettingChoices SettingType = "choices"
+	SettingLinks   SettingType = "links"
 )
 
 // settingDefinition describes one YAML option for the settings page. Names are
@@ -83,6 +86,11 @@ var settingDefinitions = []settingDefinition{
 		Description: "Slower to load than previews."},
 	{Name: "ui.fullscreen_media_by_default", Label: "Open in fullscreen", Group: groupViewer, Type: SettingBool,
 		Description: ""},
+
+	{Name: "ui.search_engines", Label: "Reverse image search", Group: groupViewer, Type: SettingChoices, Choices: searchEngineIDs(),
+		Description: "Adds these to the viewer. Choosing one there sends it a small copy of the picture."},
+	{Name: "ui.custom_links", Label: "Custom links", Group: groupViewer, Type: SettingLinks,
+		Description: "Open another site from the viewer, with the file's name or tags filled in."},
 
 	{Name: "uploads.enabled", Label: "Allow uploads", Group: groupUploads, Type: SettingBool,
 		Description: ""},

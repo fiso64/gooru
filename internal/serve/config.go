@@ -107,22 +107,24 @@ type LoggingConfig struct {
 }
 
 type UIConfig struct {
-	Theme                    string   `yaml:"theme"`
-	AccentColor              string   `yaml:"accent_color"`
-	FontStyle                string   `yaml:"font_style"`
-	FontStyleConfigured      bool     `yaml:"-"`
-	GridSize                 int      `yaml:"grid_size"`
-	GridType                 string   `yaml:"grid_type"`
-	HiddenTags               []string `yaml:"hidden_tags"`
-	LoadFullMediaByDefault   bool     `yaml:"load_full_media_by_default"`
-	FullscreenMediaByDefault bool     `yaml:"fullscreen_media_by_default"`
-	HoverPlayVideos          bool     `yaml:"hover_play_videos"`
-	HoverPlayGIFs            bool     `yaml:"hover_play_gifs"`
-	ViewerFitMode            string   `yaml:"viewer_fit_mode"`
-	ViewerActualSizeFitCap   bool     `yaml:"viewer_actual_size_fit_cap"`
-	ViewerScaling            string   `yaml:"viewer_scaling"`
-	PaginationMode           string   `yaml:"pagination_mode"`
-	ItemsPerPage             int      `yaml:"items_per_page"`
+	Theme                    string       `yaml:"theme"`
+	AccentColor              string       `yaml:"accent_color"`
+	FontStyle                string       `yaml:"font_style"`
+	FontStyleConfigured      bool         `yaml:"-"`
+	GridSize                 int          `yaml:"grid_size"`
+	GridType                 string       `yaml:"grid_type"`
+	HiddenTags               []string     `yaml:"hidden_tags"`
+	SearchEngines            []string     `yaml:"search_engines"`
+	CustomLinks              []CustomLink `yaml:"custom_links"`
+	LoadFullMediaByDefault   bool         `yaml:"load_full_media_by_default"`
+	FullscreenMediaByDefault bool         `yaml:"fullscreen_media_by_default"`
+	HoverPlayVideos          bool         `yaml:"hover_play_videos"`
+	HoverPlayGIFs            bool         `yaml:"hover_play_gifs"`
+	ViewerFitMode            string       `yaml:"viewer_fit_mode"`
+	ViewerActualSizeFitCap   bool         `yaml:"viewer_actual_size_fit_cap"`
+	ViewerScaling            string       `yaml:"viewer_scaling"`
+	PaginationMode           string       `yaml:"pagination_mode"`
+	ItemsPerPage             int          `yaml:"items_per_page"`
 }
 
 func (cfg LoggingConfig) SlogLevel() slog.Level {
@@ -455,6 +457,14 @@ func (cfg *Config) Validate() error {
 		normalizedHiddenTags = append(normalizedHiddenTags, tag)
 	}
 	cfg.UI.HiddenTags = normalizedHiddenTags
+	if engines, err := normalizeSearchEngines(cfg.UI.SearchEngines); err != nil {
+		errs = append(errs, err)
+	} else {
+		cfg.UI.SearchEngines = engines
+	}
+	if err := validateCustomLinks(cfg.UI.CustomLinks); err != nil {
+		errs = append(errs, err)
+	}
 	cfg.UI.ViewerFitMode = strings.ToLower(strings.TrimSpace(cfg.UI.ViewerFitMode))
 	if cfg.UI.ViewerFitMode == "" {
 		cfg.UI.ViewerFitMode = "fit_window"

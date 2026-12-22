@@ -1,6 +1,7 @@
 <script lang="ts">
-  import type { Setting, UploadFolder } from '$lib/api/types';
+  import type { CustomLink, Setting, UploadFolder } from '$lib/api/types';
   import { bytesToMebibytes, choiceLabel, mebibytesToBytes, parseInteger, readableSetting } from '$lib/utils/settings';
+  import CustomLinksEditor from './CustomLinksEditor.svelte';
   import SettingListInput from './SettingListInput.svelte';
   import ThemePicker from './ThemePicker.svelte';
   import UploadFoldersEditor from './UploadFoldersEditor.svelte';
@@ -23,8 +24,8 @@
     encryption: 'Only the config file can change this while encryption is on.'
   };
   const numeric = $derived(setting.type === 'int' || setting.type === 'bytes');
-  const wide = $derived(setting.type === 'upload_targets' && !setting.locked);
-  // Upload folders are too long for a button.
+  const wide = $derived((setting.type === 'upload_targets' || setting.type === 'links') && !setting.locked);
+  // Upload folders and links are too long for a button.
   const resetLabel = $derived(wide ? 'Reset' : `Reset to ${readableSetting(setting, setting.fallback)}`);
   const canReset = $derived(setting.stored && setting.locked !== 'policy' && setting.locked !== 'encryption');
   // Follows the slider while it is dragged; the value is stored on release.
@@ -82,6 +83,15 @@
           <button type="button" class:is-active={setting.value === choice} aria-pressed={setting.value === choice} disabled={busy} onclick={() => { if (setting.value !== choice) void onStore(choice); }}>{choiceLabel(choice)}</button>
         {/each}
       </div>
+    {:else if setting.type === 'choices'}
+      <div class="setting-choices" role="group" aria-label={setting.label}>
+        {#each setting.choices ?? [] as choice (choice)}
+          <button type="button" class="g-btn g-btn-sm" aria-pressed={list.includes(choice)} disabled={busy}
+            onclick={() => onStore((setting.choices ?? []).filter((other: string) => list.includes(other) !== (other === choice)))}>{choiceLabel(choice)}</button>
+        {/each}
+      </div>
+    {:else if setting.type === 'links'}
+      <CustomLinksEditor links={setting.value as CustomLink[]} disabled={busy} onSave={onStore} />
     {:else if setting.type === 'color'}
       <div class="setting-color">
         {#each accents as accent (accent)}<button class="settings-color-dot" type="button" aria-label={`Use ${accent}`} aria-pressed={setting.value === accent} disabled={busy} style:background={accent} onclick={() => onStore(accent)}></button>{/each}
@@ -105,3 +115,17 @@
     {/if}
   </div>
 </div>
+
+<style>
+  .setting-choices {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px;
+  }
+
+  .setting-choices button[aria-pressed='true'] {
+    border-color: var(--accent-line);
+    background: var(--accent-soft);
+    color: var(--accent);
+  }
+</style>

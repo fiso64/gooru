@@ -9,6 +9,7 @@
   import { errorMessage } from '$lib/utils/format';
   import ActionDialog from './ActionDialog.svelte';
   import Icon from './Icon.svelte';
+  import PopupMenu from './PopupMenu.svelte';
   import { matchesShortcut, matchesShortcutModifiers, isEditableShortcutTarget } from '$lib/utils/keyboard';
 
   let {
@@ -33,7 +34,7 @@
   const queryClient = useQueryClient();
   let hiddenSetting = $state<Setting>();
   const hiddenTags = $derived((hiddenSetting?.value ?? []) as string[]);
-  let menu: HTMLDivElement;
+  let menu: PopupMenu;
   let menuTag = $state('');
   let menuOpen = $state(false);
   let hiding = $state(false);
@@ -53,13 +54,9 @@
   }
 
   function toggleMenu(event: MouseEvent, tag: string) {
-    const anchor = (event.currentTarget as HTMLElement).getBoundingClientRect();
     hideError = '';
     menuTag = tag;
-    menu.showPopover();
-    menu.style.left = `${Math.max(8, anchor.right - menu.offsetWidth)}px`;
-    menu.style.top = `${anchor.bottom + menu.offsetHeight + 12 > window.innerHeight ? anchor.top - menu.offsetHeight - 4 : anchor.bottom + 4}px`;
-    menu.querySelector<HTMLButtonElement>('button:not(:disabled)')?.focus();
+    menu.show(event.currentTarget as HTMLElement);
   }
 
   async function refreshLibrary() {
@@ -73,7 +70,7 @@
     try {
       const { settings } = await new ApiClient($authState.csrfToken).updateSettings([{ name: 'ui.hidden_tags', value }]);
       hiddenSetting = settings.find((setting) => setting.name === 'ui.hidden_tags');
-      menu.hidePopover();
+      menu.hide();
       void refreshLibrary();
     } catch (cause) {
       hideError = errorMessage(cause);
@@ -83,7 +80,7 @@
   }
 
   function startRename() {
-    menu.hidePopover();
+    menu.hide();
     rename = { from: menuTag, to: menuTag, busy: false, error: '' };
   }
 
@@ -216,14 +213,14 @@
   </div>
 </main>
 
-<div bind:this={menu} class="tag-menu" popover="auto" role="menu" aria-label={`Options for ${menuTag}`} tabindex="-1" ontoggle={(event) => (menuOpen = event.newState === 'open')}>
+<PopupMenu bind:this={menu} bind:open={menuOpen} label={`Options for ${menuTag}`}>
   <button type="button" role="menuitem" onclick={startRename}>Rename…</button>
   {#if hiddenSetting}
     <button type="button" role="menuitem" disabled={hiding || Boolean(hiddenSetting.locked)} onclick={toggleHidden}>{hiddenTags.includes(menuTag) ? 'Show in library' : 'Hide from library'}</button>
     {#if hiddenSetting.locked}<p>Hidden tags are set in the config file.</p>{/if}
   {/if}
   {#if hideError}<p class="setting-error" role="alert">{hideError}</p>{/if}
-</div>
+</PopupMenu>
 
 {#if rename}
   <ActionDialog
@@ -299,50 +296,6 @@
       background: none;
       opacity: 1;
     }
-  }
-
-  .tag-menu {
-    position: fixed;
-    inset: auto;
-    width: 190px;
-    margin: 0;
-    padding: 5px;
-    border: 1px solid var(--border-strong);
-    border-radius: var(--r-3);
-    background: var(--surface);
-    color: var(--text);
-    box-shadow: 0 10px 30px color-mix(in srgb, black 30%, transparent);
-  }
-
-  .tag-menu button {
-    display: block;
-    width: 100%;
-    padding: 7px 9px;
-    border: 0;
-    border-radius: var(--r-2);
-    background: none;
-    font-size: 13px;
-    text-align: left;
-    cursor: pointer;
-  }
-
-  .tag-menu button:hover:not(:disabled),
-  .tag-menu button:focus-visible {
-    background: var(--surface-2);
-  }
-
-  .tag-menu button:disabled {
-    color: var(--text-4);
-    cursor: default;
-  }
-
-  .tag-menu p {
-    margin: 2px 9px 6px;
-    font-size: 12px;
-  }
-
-  .tag-menu p:not(.setting-error) {
-    color: var(--text-3);
   }
 
   :global(.tagscloud-item:focus-visible) {
