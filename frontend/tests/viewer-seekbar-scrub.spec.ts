@@ -162,3 +162,41 @@ test('the seekbar turns with the video in fullscreen only', async ({ page }) => 
     expect(Math.abs((await time()) - 30)).toBeLessThan(1);
   }
 });
+
+test('videos with sound can be muted and their volume changed', async ({ page }) => {
+  const video = await openVideoViewer(page);
+  const sound = () => video.evaluate((node) => [(node as HTMLVideoElement).volume, (node as HTMLVideoElement).muted]);
+  const mute = page.getByRole('button', { name: 'Mute', exact: true });
+  const slider = page.getByRole('slider', { name: 'Volume' });
+  await expect(page.getByRole('button', { name: 'Play video' })).toBeVisible();
+  await expect(mute).toHaveCount(0);
+
+  await video.evaluate((node) => {
+    Object.defineProperty(node, 'webkitAudioDecodedByteCount', { configurable: true, get: () => 100 });
+    node.dispatchEvent(new Event('timeupdate'));
+  });
+  await expect(slider).toBeHidden();
+  await mute.click();
+  expect(await sound()).toEqual([1, true]);
+  await page.getByRole('button', { name: 'Unmute' }).click();
+  expect(await sound()).toEqual([1, false]);
+
+  // The slider opens above the button, and up is louder.
+  await expect(slider).toBeVisible();
+  const box = (await slider.boundingBox())!;
+  expect(box.height).toBeGreaterThan(box.width);
+  expect(box.y + box.height).toBeLessThan((await mute.boundingBox())!.y);
+  await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
+  await page.mouse.down();
+  await page.mouse.move(box.x + box.width / 2, box.y + box.height * 0.8);
+  await page.mouse.up();
+  const [volume] = await sound() as [number, boolean];
+  expect(volume).toBeGreaterThan(0.05);
+  expect(volume).toBeLessThan(0.4);
+
+  // The keyboard goes back to the viewer afterwards.
+  await page.keyboard.press('m');
+  expect(await sound()).toEqual([volume, true]);
+  await page.mouse.move(400, 200);
+  await expect(slider).toBeHidden();
+});

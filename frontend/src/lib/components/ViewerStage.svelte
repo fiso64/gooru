@@ -1,6 +1,8 @@
 <script lang="ts">
   import { onMount, untrack } from 'svelte';
   import Icon from './Icon.svelte';
+  import VolumeControl from './VolumeControl.svelte';
+  import { hasSound } from '$lib/utils/mediaSound';
   import { readViewerSessionPreferences, updateViewerSessionPreferences, type ViewerRotation, type ViewerScaling } from '$lib/state/viewerSessionPreferences';
   import { mediaDuration } from '$lib/utils/format';
   import { matchesShortcut, matchesShortcutCode, matchesShortcutModifiers, isEditableShortcutTarget, isInteractiveShortcutTarget } from '$lib/utils/keyboard';
@@ -62,7 +64,9 @@
     preferOriginal: false,
     rotation: 0,
     fitMode: untrack(() => initialFitMode),
-    scaling: untrack(() => initialScaling)
+    scaling: untrack(() => initialScaling),
+    volume: 1,
+    muted: false
   });
 
   let stageElement = $state<HTMLDivElement | undefined>();
@@ -96,6 +100,10 @@
   let videoPaused = $state(true);
   let videoTime = $state(0);
   let videoLength = $state(0);
+  let videoHasSound = $state(false);
+  let volume = $state(initialViewerPreferences.volume);
+  let muted = $state(initialViewerPreferences.muted);
+  const silent = $derived(muted || volume === 0);
   let playbackControlsIdle = $state(false);
   let playbackControlsTimer: ReturnType<typeof setTimeout> | undefined;
   let videoSeekPointerId: number | undefined;
@@ -405,6 +413,29 @@
     videoPaused = video.paused;
     videoTime = video.currentTime;
     videoLength = Number.isFinite(video.duration) ? video.duration : 0;
+    videoHasSound = hasSound(video);
+  }
+
+  // Audio files have the browser's own controls, which share the volume.
+  $effect(() => {
+    for (const media of [videoElement, audioElement]) {
+      if (!media) continue;
+      media.volume = volume;
+      media.muted = muted;
+    }
+  });
+
+  function toggleMute() {
+    // Turning the sound on has to be audible, also after sliding down to zero.
+    setVolume(volume || 0.5, !silent);
+  }
+
+  function setVolume(nextVolume: number, nextMuted: boolean) {
+    if (nextVolume === volume && nextMuted === muted) return;
+    volume = nextVolume;
+    muted = nextMuted;
+    updateViewerSessionPreferences({ volume, muted });
+    showPlaybackControls();
   }
 
   function syncVideoPresented(event: Event) {
@@ -776,6 +807,12 @@
       rotateViewerAndReconcile('left');
       return;
     }
+    if (key === 'm' && (videoElement || audioElement)) {
+      event.preventDefault();
+      event.stopPropagation();
+      if (audioElement || videoHasSound) toggleMute();
+      return;
+    }
     if (event.key === '1') {
       event.preventDefault();
       event.stopPropagation();
@@ -901,6 +938,7 @@
           loop
           onclick={(event) => { void togglePlayback(); restoreStageFocusAfterPointer(event); }}
           onloadedmetadata={syncVideoPresented}
+          oncanplay={syncVideo}
           onerror={syncPlayableError}
           ontimeupdate={syncVideo}
           onplay={syncVideo}
@@ -910,7 +948,7 @@
       {:else if renderedFile.media_kind === 'audio' || renderedFile.media_type.startsWith('audio/')}
         <div class="audio-stage viewer-audio-stage" style={`transform: rotate(${rotation}deg);`}>
           <div class="audio-art"><Icon name="audio" size={42} /></div>
-          <audio bind:this={audioElement} src={renderedFile.media_urls.content} controls preload="auto" onloadedmetadata={syncAudioPresented} onerror={syncPlayableError}></audio>
+          <audio bind:this={audioElement} src={renderedFile.media_urls.content} controls preload="auto" onvolumechange={(event) => setVolume(event.currentTarget.volume, event.currentTarget.muted)} onloadedmetadata={syncAudioPresented} onerror={syncPlayableError}></audio>
         </div>
       {:else}
         <canvas
@@ -973,6 +1011,7 @@
             <span style={`width: ${videoProgress}%`}></span>
           </button>
           <span class="video-time">{videoLength ? clock(videoLength) : (mediaDuration(renderedFile) || '0:00')}</span>
+          {#if videoHasSound}<VolumeControl {volume} {silent} onToggle={toggleMute} onVolume={(next) => setVolume(next, false)} onPointerDone={restoreStageFocusAfterPointer} />{/if}
         {/if}
       </div>
     </div>

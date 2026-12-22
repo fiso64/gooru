@@ -4,6 +4,7 @@
 
 ### Added
 
+- Videos with sound have a volume button in the viewer. It mutes on a click or with `m`, and shows a slider above it. The volume stays the same for the next files.
 - A **View** button in the library changes the grid's layout, thumbnail size, paging and hover playback for the browser session, or for good with **Set as default**. It replaces the Infinite/Paged switch, whose choice was remembered per browser.
 - The viewer can search for a picture with SauceNAO, IQDB, Google Lens, Bing or Yandex, and open custom links with a file's name or tags filled in. Both are off until set up under Settings, in **Viewer**.
 - Links to Danbooru and Gelbooru posts can be pasted too. Gooru downloads the original file and fills in the post's tags; **Tags from booru posts** under Settings decides which kinds.

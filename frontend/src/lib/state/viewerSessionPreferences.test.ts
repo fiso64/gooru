@@ -26,7 +26,9 @@ const defaults: ViewerSessionPreferences = {
   preferOriginal: true,
   rotation: 0,
   fitMode: 'fit_window',
-  scaling: 'smooth'
+  scaling: 'smooth',
+  volume: 1,
+  muted: false
 };
 
 describe('viewer session preferences', () => {
@@ -48,7 +50,9 @@ describe('viewer session preferences', () => {
       preferOriginal: false,
       rotation: 270,
       fitMode: 'actual',
-      scaling: 'smooth'
+      scaling: 'smooth',
+      volume: 1,
+      muted: false
     });
   });
 
@@ -78,7 +82,9 @@ describe('viewer session preferences', () => {
       preferOriginal: true,
       rotation: 90,
       fitMode: 'fit_window',
-      scaling: 'smooth'
+      scaling: 'smooth',
+      volume: 1,
+      muted: false
     });
   });
 
@@ -90,7 +96,16 @@ describe('viewer session preferences', () => {
       preferOriginal: false,
       rotation: 180,
       fitMode: 'actual',
-      scaling: 'smooth'
+      scaling: 'smooth',
+      volume: 1,
+      muted: false
     });
+  });
+
+  it('keeps the volume and rejects one out of range', () => {
+    const storage = memoryStorage();
+    updateViewerSessionPreferences({ volume: 0.4, muted: true }, storage);
+    expect(readViewerSessionPreferences(defaults, storage)).toEqual({ ...defaults, volume: 0.4, muted: true });
+    expect(readViewerSessionPreferences(defaults, memoryStorage(JSON.stringify({ version: 1, volume: 4 })))).toEqual(defaults);
   });
 });

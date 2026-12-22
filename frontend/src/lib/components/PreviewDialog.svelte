@@ -63,7 +63,9 @@
     preferOriginal: $runtimeConfig.loadFullMediaByDefault,
     rotation: 0,
     fitMode: 'fit_window',
-    scaling: $runtimeConfig.viewerScaling
+    scaling: $runtimeConfig.viewerScaling,
+    volume: 1,
+    muted: false
   });
 
   let dialogElement = $state<HTMLDivElement | undefined>();
