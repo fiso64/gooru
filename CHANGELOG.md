@@ -4,6 +4,7 @@
 
 ### Added
 
+- Text and Markdown files open in the viewer, and the library shows the start of their text. They have their own kind, `type:text`. Markdown is formatted; pictures it links to on other sites are shown as links, so opening a file never contacts them.
 - Videos with sound have a volume button in the viewer. It mutes on a click or with `m`, and shows a slider above it. The volume stays the same for the next files.
 - A **View** button in the library changes the grid's layout, thumbnail size, paging and hover playback for the browser session, or for good with **Set as default**. It replaces the Infinite/Paged switch, whose choice was remembered per browser.
 - The viewer can search for a picture with SauceNAO, IQDB, Google Lens, Bing or Yandex, and open custom links with a file's name or tags filled in. Both are off until set up under Settings, in **Viewer**.
@@ -14,6 +15,8 @@
 
 ### Changed
 
+- Audio and other files without a preview show an icon in the library instead of a broken picture.
+- The sidebar lists text files and other files under **Kinds** when the library has any, like comics.
 - In fullscreen, the seekbar of videos and comics and the **Read comic** button turn with the picture when it is rotated.
 - The comic font style shows buttons, navigation, headings and setting names in bold.
 - Editing a saved search shows its name and its search. Renaming one no longer replaces its search with the current one, and searches that use it through `@saved:` follow the new name.

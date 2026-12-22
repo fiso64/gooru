@@ -158,6 +158,7 @@ func mediaTypeExpression() string {
 			WHEN lower(l.extension) = '.gif' THEN 'gif'
 			WHEN lower(l.extension) IN ('.jpg', '.jpeg', '.png', '.webp', '.bmp', '.tif', '.tiff', '.heic', '.heif') THEN 'photo'
 			WHEN lower(l.extension) IN ('.mp4', '.mov', '.avi', '.mkv', '.webm', '.flv', '.wmv', '.mpeg', '.mpg') THEN 'video'
+			WHEN lower(l.extension) IN ('.txt', '.text', '.log', '.nfo', '.md', '.markdown', '.csv', '.tsv', '.json', '.xml', '.yaml', '.yml', '.toml', '.ini', '.srt', '.vtt', '.html', '.htm', '.css', '.js') THEN 'text'
 			ELSE 'other'
 		END)
 	END`
@@ -173,8 +174,10 @@ func fallbackMediaTypeCondition(value string) string {
 		return `lower(l.extension) IN ('.jpg', '.jpeg', '.png', '.webp', '.bmp', '.tif', '.tiff', '.heic', '.heif')`
 	case "video":
 		return `lower(l.extension) IN ('.mp4', '.mov', '.avi', '.mkv', '.webm', '.flv', '.wmv', '.mpeg', '.mpg')`
+	case "text":
+		return `lower(l.extension) IN ('.txt', '.text', '.log', '.nfo', '.md', '.markdown', '.csv', '.tsv', '.json', '.xml', '.yaml', '.yml', '.toml', '.ini', '.srt', '.vtt', '.html', '.htm', '.css', '.js')`
 	case "other":
-		return `lower(l.extension) NOT IN ('.cbz', '.gif', '.jpg', '.jpeg', '.png', '.webp', '.bmp', '.tif', '.tiff', '.heic', '.heif', '.mp4', '.mov', '.avi', '.mkv', '.webm', '.flv', '.wmv', '.mpeg', '.mpg')`
+		return `lower(l.extension) NOT IN ('.txt', '.text', '.log', '.nfo', '.md', '.markdown', '.csv', '.tsv', '.json', '.xml', '.yaml', '.yml', '.toml', '.ini', '.srt', '.vtt', '.html', '.htm', '.css', '.js', '.cbz', '.gif', '.jpg', '.jpeg', '.png', '.webp', '.bmp', '.tif', '.tiff', '.heic', '.heif', '.mp4', '.mov', '.avi', '.mkv', '.webm', '.flv', '.wmv', '.mpeg', '.mpg')`
 	default:
 		return ""
 	}

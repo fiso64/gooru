@@ -6,7 +6,8 @@
   import { activateNearViewport } from '$lib/utils/viewportActivation';
   import { activeHoverPreviewID } from '$lib/stores/hoverPreview';
   import { runtimeConfig } from '$lib/stores/runtimeConfig';
-  import { isAnimatedGif } from '$lib/utils/media';
+  import TextThumbnail from './TextThumbnail.svelte';
+  import { isAnimatedGif, isTextMedia } from '$lib/utils/media';
   import type { FileItem } from '$lib/api/types';
 
   const hoverDwellMs = 150;
@@ -170,7 +171,7 @@
 
 <article bind:this={cardHost} class={`thumb${fitMedia ? ' thumb-fit' : ''}${selected ? ' is-selected' : ''}${selectionActive ? ' is-selecting' : ''}`} style={`--thumb-media-inset:${mediaInset}px;${cardHeight !== cardWidth ? `height:${cardHeight}px;aspect-ratio:auto` : ''}`} onpointerenter={startHoverPreview} onpointerleave={stopHoverPreview}>
   <button class="thumb-open" type="button" data-file-id={file.id} aria-label={selectionActive ? `${selected ? 'Deselect' : 'Select'} ${file.name}` : `Preview ${file.name}`} onclick={openOrSelect} onkeydown={handleKeydown}>
-    {#if thumbnailActive}<img class:preview-covered={hoverPreviewActive && previewReady} src={thumbnailSource} alt={file.name} decoding="async" draggable="false" onload={reportThumbnailAspect} />{/if}
+    {#if thumbnailActive && isTextMedia(file)}<TextThumbnail source={file.media_urls.content} />{:else if file.media_kind === 'audio' || file.media_kind === 'other'}<span class="thumb-icon"><Icon name={file.media_kind === 'audio' ? 'audio' : 'file'} size={36} /></span>{:else if thumbnailActive}<img class:preview-covered={hoverPreviewActive && previewReady} src={thumbnailSource} alt={file.name} decoding="async" draggable="false" onload={reportThumbnailAspect} />{/if}
     {#if hoverPreviewActive && videoFile}
       <video class:contain-preview={fitMedia} class:is-ready={previewReady} class="hover-preview-media" data-testid="hover-video-preview" src={file.media_urls.content} muted autoplay loop playsinline preload="metadata" onloadeddata={markPreviewReady} ontimeupdate={updateVideoProgress} ondurationchange={updateVideoProgress}></video>
       <span class:is-ready={previewReady} class="hover-video-progress" data-testid="hover-video-progress" aria-hidden="true"><span style={`transform:scaleX(${videoProgress})`}></span></span>
@@ -192,6 +193,7 @@
   .hover-preview-media { position: absolute; z-index: 1; inset: 0; width: 100%; height: 100%; object-fit: cover; opacity: 0; pointer-events: none; }
   .hover-preview-media.is-ready { opacity: 1; }
   .hover-preview-media.contain-preview { object-fit: contain; }
+  .thumb-icon { position: absolute; inset: 0; display: grid; place-items: center; color: var(--text-3); background: var(--bg-2); }
   .thumb-overlay { z-index: 2; }
   .thumb-badges, .thumb-meta { z-index: 3; }
   .hover-video-progress { position: absolute; z-index: 3; left: 7px; right: 7px; bottom: 5px; height: 2px; border-radius: 2px; overflow: hidden; background: rgba(255, 255, 255, 0.28); opacity: 0; pointer-events: none; }

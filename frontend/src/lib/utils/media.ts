@@ -19,6 +19,14 @@ export type ViewerStageMedia = ViewerMedia & {
   };
 };
 
+export function isTextMedia(file: { media_kind: string }): boolean {
+  return file.media_kind === 'text';
+}
+
+export function isMarkdown(file: { name: string; media_type: string }): boolean {
+  return /\.(md|markdown)$/i.test(file.name) || file.media_type.toLowerCase().startsWith('text/markdown');
+}
+
 export function isAnimatedGif(file: ViewerMedia): boolean {
   return file.media_type.trim().toLowerCase() === 'image/gif';
 }

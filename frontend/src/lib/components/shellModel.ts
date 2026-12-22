@@ -36,8 +36,8 @@ export type ShellLayoutModel = {
   jobsActiveCount: number;
   jobsDrawerOpen: boolean;
   kindCounts: Array<{ value: string; count: number }>;
-  comicCount: number;
-  comicAvailable: boolean;
+  resultKindCounts: Array<{ value: string; count: number }>;
+  libraryKindCounts: Array<{ value: string; count: number }>;
   savedSearches: ShellSavedSearch[];
   commonTags: ShellCommonTag[];
   commonTagsCollapsed: boolean;
@@ -73,8 +73,8 @@ export type ShellFilterModel = Pick<ShellLayoutModel,
   | 'route'
   | 'search'
   | 'kindCounts'
-  | 'comicCount'
-  | 'comicAvailable'
+  | 'resultKindCounts'
+  | 'libraryKindCounts'
   | 'savedSearches'
   | 'commonTags'
   | 'commonTagsCollapsed'

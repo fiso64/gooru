@@ -1,6 +1,7 @@
 <script lang="ts">
   import { onMount, untrack } from 'svelte';
   import Icon from './Icon.svelte';
+  import TextDocument from './TextDocument.svelte';
   import VolumeControl from './VolumeControl.svelte';
   import { hasSound } from '$lib/utils/mediaSound';
   import { readViewerSessionPreferences, updateViewerSessionPreferences, type ViewerRotation, type ViewerScaling } from '$lib/state/viewerSessionPreferences';
@@ -8,7 +9,7 @@
   import { matchesShortcut, matchesShortcutCode, matchesShortcutModifiers, isEditableShortcutTarget, isInteractiveShortcutTarget } from '$lib/utils/keyboard';
   import { hasBlockingModal } from '$lib/utils/modal';
   import { isEmptyViewerTagShortcut } from '$lib/utils/viewerTagKeyRouting';
-  import { preserveNativeViewerSize, type ViewerStageMedia } from '$lib/utils/media';
+  import { isTextMedia, preserveNativeViewerSize, type ViewerStageMedia } from '$lib/utils/media';
   import { recordViewerPresentation, recordViewerRequest } from '$lib/utils/viewerPerformance';
   import { normalizeViewerRotation, pointOnRotated, rotateViewer, viewerGeometry, viewerMediaStyle, type ViewerConfiguredFitMode, type ViewerFitMode } from '$lib/utils/viewer';
 
@@ -80,6 +81,7 @@
   let freezeGeneration = 0;
   let videoElement = $state<HTMLVideoElement | undefined>();
   let audioElement = $state<HTMLAudioElement | undefined>();
+  let textDocument = $state<TextDocument | undefined>();
   let displayedFile = $state<ViewerStageMedia | undefined>();
   let displayedImageSource = $state('');
   let waitingForTarget = $state(false);
@@ -174,6 +176,7 @@
     && (panLimits.x > 0.5 || panLimits.y > 0.5)
   );
   const panSurfaceStyle = $derived(`width:${stageWidth + panLimits.x * 2}px;height:${stageHeight + panLimits.y * 2}px`);
+  const textShown = $derived(isTextMedia(renderedFile));
   const visualStyle = $derived(viewerMediaStyle(geometry, { zoom }));
 
   onMount(() => {
@@ -264,7 +267,7 @@
     }
     if (displayedFile.id === targetFile.id && displayedImageSource === targetImageSource) return;
 
-    const rendersImage = viewerSupportsFile(targetFile) && targetFile.media_kind !== 'video' && targetFile.media_kind !== 'audio' && !targetFile.media_type.startsWith('audio/');
+    const rendersImage = viewerSupportsFile(targetFile) && targetFile.media_kind !== 'video' && targetFile.media_kind !== 'audio' && !targetFile.media_type.startsWith('audio/') && !isTextMedia(targetFile);
     if (rendersImage) {
       // Once rapid navigation has frozen a committed frame, keep that exact snapshot until the
       // latest requested target is presentable. Re-freezing from an in-flight <img> can capture
@@ -300,7 +303,7 @@
   $effect(() => {
     const nextFile = renderedFile;
     renderedImageSource;
-    const rendersImage = viewerSupportsFile(nextFile) && nextFile.media_kind !== 'video' && nextFile.media_kind !== 'audio' && !nextFile.media_type.startsWith('audio/');
+    const rendersImage = viewerSupportsFile(nextFile) && nextFile.media_kind !== 'video' && nextFile.media_kind !== 'audio' && !nextFile.media_type.startsWith('audio/') && !isTextMedia(nextFile);
     // Image transitions install target metadata geometry while the presentation shield preserves old pixels separately.
     // Non-image media waits for its own metadata path and starts with no image geometry.
     if (!rendersImage) {
@@ -386,6 +389,20 @@
     freezeVisible = false;
     intrinsicWidth = 0;
     intrinsicHeight = 0;
+  }
+
+  function syncTextPresented() {
+    clearWaitingTimer();
+    waitingForTarget = false;
+    mediaError = '';
+    recordViewerPresentation(transitionGeneration);
+    onPresented?.(renderedImageSource);
+  }
+
+  function syncTextError() {
+    clearWaitingTimer();
+    waitingForTarget = false;
+    mediaError = 'Media file could not be loaded. It may be missing from disk.';
   }
 
   function playableMatchesCurrentSource(media: HTMLMediaElement) {
@@ -782,6 +799,14 @@
     }
 
     const key = event.key.toLowerCase();
+    if (textShown && key !== 'f') {
+      // Fitting, scaling and rotating are for pictures. Text scrolls instead.
+      if (textDocument?.scrollByKey(event)) {
+        event.preventDefault();
+        event.stopPropagation();
+      }
+      return;
+    }
     if (key === 's') {
       event.preventDefault();
       event.stopPropagation();
@@ -955,7 +980,7 @@
           <div class="audio-art"><Icon name="audio" size={42} /></div>
           <audio bind:this={audioElement} src={renderedFile.media_urls.content} controls preload="auto" onvolumechange={(event) => setVolume(event.currentTarget.volume, event.currentTarget.muted)} onloadedmetadata={syncAudioPresented} onerror={syncPlayableError}></audio>
         </div>
-      {:else}
+      {:else if !textShown}
         <canvas
           bind:this={freezeCanvasElement}
           class="viewer-image-freeze"
@@ -978,6 +1003,12 @@
       {/if}
     </div>
   </div>
+
+  {#if textShown}
+    {#key renderedFile.id}
+      <TextDocument bind:this={textDocument} file={renderedFile} onReady={syncTextPresented} onError={syncTextError} />
+    {/key}
+  {/if}
 
   {#if comicAvailable && !comicEntered}
     <div class="viewer-controls-frame" style={controlsFrameStyle}>

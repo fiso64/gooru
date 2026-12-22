@@ -152,10 +152,8 @@
   const sidebarKindCounts = $derived(
     sidebarBaseQuery !== $submittedSearch
       ? (kindFacetsQuery.data?.facets?.kind ?? [])
-      : (fileMetadata?.facets?.kind ?? [])
+      : (fileMetadata?.facets?.kind ?? tagsQuery.data?.facets?.kind ?? [])
   );
-  const comicCount = $derived(sidebarKindCounts.find((item) => item.value === 'comic')?.count ?? 0);
-  const comicAvailable = $derived((tagsQuery.data?.facets?.kind ?? []).some((item) => item.value === 'comic' && item.count > 0));
 
   $effect(() => {
     const targets = uploadTargetsQuery.data?.items ?? [];
@@ -894,8 +892,8 @@
     jobsTotalCount={jobsQuery.data?.total_count ?? (jobsQuery.data?.items.length ?? 0)}
     jobsDrawerOpen={jobsDrawerOpen}
     kindCounts={kindFacetsQuery.data?.facets?.kind ?? tagsQuery.data?.facets?.kind ?? page?.facets?.kind ?? []}
-    comicCount={comicCount}
-    comicAvailable={comicAvailable}
+    resultKindCounts={sidebarKindCounts}
+    libraryKindCounts={tagsQuery.data?.facets?.kind ?? []}
     savedSearches={savedSearchesQuery.data?.items ?? []}
     suggestions={suggestionsQuery.data?.items ?? []}
     metaTags={suggestionsQuery.data?.meta_tags ?? []}

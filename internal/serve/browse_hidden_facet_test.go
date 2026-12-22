@@ -69,6 +69,6 @@ func TestBrowseNegativeHiddenTagFacetsAtHTTPBoundary(t *testing.T) {
 		}
 	}
 
-	assertBrowse(`-"hidden"`, 2, map[string]int{"video": 1, "other": 1})
-	assertBrowse(`-"hidden" -"private:yes"`, 1, map[string]int{"other": 1})
+	assertBrowse(`-"hidden"`, 2, map[string]int{"video": 1, "text": 1})
+	assertBrowse(`-"hidden" -"private:yes"`, 1, map[string]int{"text": 1})
 }
