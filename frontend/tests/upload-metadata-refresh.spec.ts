@@ -24,6 +24,7 @@ async function mockApp(page: Page) {
     await route.fulfill({ contentType: 'application/json', body: JSON.stringify(session) });
   });
   await page.route('**/api/v1/ui-config', async (route) => route.fulfill({ contentType: 'application/json', body: '{}' }));
+  await page.route('**/api/v1/settings', async (route) => route.fulfill({ contentType: 'application/json', body: JSON.stringify({ settings: [] }) }));
   await page.route('**/api/v1/files?**', async (route) => {
     const params = new URL(route.request().url()).searchParams;
     const limit = Number(params.get('limit') ?? 0);
@@ -185,7 +186,9 @@ test('grid requery clears upload refresh banner when the new rows are already re
   await expect(refreshButton).toHaveText('1 new item · Refresh results');
 
   const gridBeforeRequery = server.gridRequests();
+  await page.getByRole('button', { name: 'View', exact: true }).click();
   await page.getByRole('button', { name: 'Paged' }).click();
+  await page.keyboard.press('Escape');
   await expect.poll(() => server.gridRequests()).toBeGreaterThan(gridBeforeRequery);
   await expect(page.getByTestId('library-header-count')).toHaveText('76 files');
   await expect(refreshButton).toHaveCount(0);

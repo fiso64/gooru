@@ -5,6 +5,7 @@
   import FileTagDialog from '$lib/components/FileTagDialog.svelte';
   import GlobalFileDrop from '$lib/components/GlobalFileDrop.svelte';
   import Icon from '$lib/components/Icon.svelte';
+  import GridViewMenu from '$lib/components/GridViewMenu.svelte';
   import JobsView from '$lib/components/JobsView.svelte';
   import MediaGrid from '$lib/components/MediaGrid.svelte';
   import PreviewDialog from '$lib/components/PreviewDialog.svelte';
@@ -16,7 +17,7 @@
   import { createFileDownload, type FileDownloadSelector } from '$lib/api/fileDownloads';
   import { createFileSelection, deleteFileSelection, fileSelectionMembers } from '$lib/api/fileSelections';
   import { authState } from '$lib/stores/auth';
-  import { runtimeConfig, type PaginationMode } from '$lib/stores/runtimeConfig';
+  import { runtimeConfig } from '$lib/stores/runtimeConfig';
   import { createFileCountQuery, createFileFacetsQuery, createFilesQuery, createFileRemovalMutation, createFilesRemovalMutation, createTagMutation, pageTokenOffset, type FileSort } from '$lib/queries/files';
   import { createCancelJobMutation, createJobQuery, createJobsQuery } from '$lib/queries/jobs';
   import {
@@ -35,7 +36,6 @@
   import { createTagWorkflow } from '$lib/state/tagWorkflow.svelte';
   import { createUploadWorkflow } from '$lib/state/uploadWorkflow.svelte';
   import { createUploadTagReconciliationWave } from '$lib/state/uploadTagReconciliation';
-  import { browserPersistenceRegistry, readBrowserPreference, writeBrowserPreference } from '$lib/utils/browserStorage';
   import { errorMessage } from '$lib/utils/format';
   import { matchesShortcut, matchesShortcutCode, isEditableShortcutTarget, libraryShortcutAction } from '$lib/utils/keyboard';
   import { queryWithoutSidebarKind } from '$lib/utils/sidebarKinds';
@@ -43,14 +43,8 @@
   import { useQueryClient } from '@tanstack/svelte-query';
   import type { FileItem, Job, SavedSearchRequest } from '$lib/api/types';
 
-  const paginationPreferenceKey = browserPersistenceRegistry.libraryPaginationMode.key;
   const uploadMetadataRefreshIntervalMs = 700;
-  const isPaginationMode = (value: unknown): value is PaginationMode => value === 'infinite' || value === 'paged';
-  let paginationModeOverride = $state<PaginationMode | undefined>(
-    readBrowserPreference<PaginationMode | undefined>(paginationPreferenceKey, undefined, isPaginationMode)
-  );
-  const effectivePaginationMode = $derived(paginationModeOverride ?? $runtimeConfig.paginationMode);
-  const pagedMode = $derived(effectivePaginationMode === 'paged');
+  const pagedMode = $derived($runtimeConfig.paginationMode === 'paged');
 
   const queryClient = useQueryClient();
   const library = createLibraryWorkflow(undefined, untrack(() => pagedMode));
@@ -70,6 +64,7 @@
   let bulkDownloadURL = $state('');
   let nestedPreviewNavigation = $state(false);
   let observedItemsPerPage = $state($runtimeConfig.itemsPerPage);
+  let observedPagedMode = $state(untrack(() => pagedMode));
   let trackUploadResults = $state(false);
   let uploadResultsFloor = $state(0);
   let observedUploadResultQueryKey = $state('');
@@ -130,7 +125,7 @@
   const loadedFiles = $derived(filesQuery.data?.pages.flatMap((page) => page.files) ?? []);
   const retainedStartIndex = $derived(pagedMode ? 0 : pageTokenOffset(String(filesQuery.data?.pageParams[0] ?? '')));
   const activeJobs = $derived((jobsQuery.data?.items ?? []).filter((job) => job.status === 'pending' || job.status === 'running'));
-  const fileMetadataKey = $derived(`${authScope}|${$submittedSearch}|${library.sort}|${library.order}|${effectivePaginationMode}`);
+  const fileMetadataKey = $derived(`${authScope}|${$submittedSearch}|${library.sort}|${library.order}|${$runtimeConfig.paginationMode}`);
   const uploadResultQueryKey = $derived(`${authScope}|${$submittedSearch}`);
   // Keep the grid snapshot separate from server-refreshed counts. Upload-time metadata can
   // update visible counts without changing the rows/virtual geometry until Refresh results.
@@ -196,8 +191,9 @@
   $effect(() => {
     library.setPaginationEnabled(pagedMode);
     const itemsPerPage = $runtimeConfig.itemsPerPage;
-    if (itemsPerPage === observedItemsPerPage) return;
+    if (itemsPerPage === observedItemsPerPage && pagedMode === observedPagedMode) return;
     observedItemsPerPage = itemsPerPage;
+    observedPagedMode = pagedMode;
     library.page = 1;
   });
 
@@ -854,13 +850,6 @@
     library.page = Math.min(Math.max(0, pageIndex), Math.max(0, pagedPageCount - 1)) + 1;
   }
 
-  function setPaginationMode(mode: PaginationMode) {
-    if (mode === effectivePaginationMode) return;
-    paginationModeOverride = mode;
-    writeBrowserPreference(paginationPreferenceKey, mode);
-    library.page = 1;
-  }
-
   async function logout() {
     try {
       await new ApiClient($authState.csrfToken).logout();
@@ -999,18 +988,6 @@
                 {newUploadResultCount.toLocaleString()} new item{newUploadResultCount === 1 ? '' : 's'} · Refresh results
               </button>
             {/if}
-            <div class="seg" aria-label="Library display mode">
-              {#each [{ value: 'infinite', label: 'Infinite' }, { value: 'paged', label: 'Paged' }] as option}
-                <button
-                  class:active={effectivePaginationMode === option.value}
-                  type="button"
-                  aria-pressed={effectivePaginationMode === option.value}
-                  onclick={() => setPaginationMode(option.value as PaginationMode)}
-                >
-                  {option.label}
-                </button>
-              {/each}
-            </div>
             <div class="seg" aria-label="Sort field">
               {#each [{ value: 'added', label: 'Added' }, { value: 'name', label: 'Name' }, { value: 'size', label: 'Size' }] as option}
                 <button
@@ -1025,6 +1002,7 @@
             <button class="g-btn g-btn-sm" type="button" title="Sort direction" onclick={() => (library.order = library.order === 'desc' ? 'asc' : 'desc')}>
               <Icon name="sort" size={14} /> {library.order === 'desc' ? 'Newest' : 'Oldest'}
             </button>
+            <GridViewMenu />
           </div>
         {/snippet}
       </MediaGrid>

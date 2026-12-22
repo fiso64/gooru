@@ -63,7 +63,7 @@ var settingDefinitions = []settingDefinition{
 	{Name: "ui.grid_size", Label: "Thumbnail size", Group: groupLibrary, Type: SettingInt, Min: MinGridSize, Max: MaxGridSize, Unit: "px",
 		Description: ""},
 	{Name: "ui.pagination_mode", Label: "Browsing", Group: groupLibrary, Type: SettingChoice, Choices: []string{"infinite", "paged"},
-		Description: "The library view can override this in each browser."},
+		Description: ""},
 	{Name: "ui.items_per_page", Label: "Files per page", Group: groupLibrary, Type: SettingInt, Min: 1, Max: MaxPageLimit,
 		Description: ""},
 	{Name: "ui.hidden_tags", Label: "Hidden tags", Group: groupLibrary, Type: SettingTags,
