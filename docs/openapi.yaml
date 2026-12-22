@@ -939,6 +939,131 @@ paths:
           $ref: '#/components/responses/NotFound'
         '410':
           description: Protected state token expired
+  /url-imports:
+    post:
+      summary: Download a file from a link, to upload it later.
+      description: >-
+        Streams one JSON object per line. Lines with `name`, `received` or `total` report progress. The last line has
+        either `file` or `error`. Failures before the download starts use a normal error response. Closing the
+        connection cancels the download. To upload the file, send its `id` as the content of a `files` part with the
+        content type `application/vnd.gooru.url-import`. Files are kept until released, for at most 24 hours after
+        their last use, and not across restarts.
+      security:
+        - sessionAuth: []
+      parameters:
+        - $ref: "#/components/parameters/CSRF"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [url]
+              properties:
+                url: { type: string, format: uri }
+      responses:
+        "200":
+          description: The download started.
+          content:
+            application/x-ndjson:
+              schema:
+                type: object
+                properties:
+                  name: { type: string }
+                  received: { type: integer, format: int64 }
+                  total: { type: integer, format: int64 }
+                  file:
+                    type: object
+                    required: [id, name, size, type]
+                    properties:
+                      id: { type: string }
+                      name: { type: string }
+                      size: { type: integer, format: int64 }
+                      type: { type: string }
+                      modified_ms: { type: integer, format: int64 }
+                  error:
+                    type: object
+                    required: [code, message]
+                    properties:
+                      code: { type: string }
+                      message: { type: string }
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          description: Uploads are off, or the link leads to a private network (`private_address`).
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "413":
+          description: The file is larger than the upload limit.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "422":
+          description: The link does not lead to a media file (`not_media`).
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "502":
+          description: The other site could not be reached or refused the download (`download_failed`).
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+    delete:
+      summary: Delete downloaded files that are no longer needed.
+      description: Unknown ids are ignored.
+      security:
+        - sessionAuth: []
+      parameters:
+        - $ref: "#/components/parameters/CSRF"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [ids]
+              properties:
+                ids:
+                  type: array
+                  items: { type: string }
+      responses:
+        "204":
+          description: The files are gone.
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+  /url-imports/{id}/content:
+    get:
+      summary: Read a downloaded file.
+      security:
+        - sessionAuth: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema: { type: string }
+      responses:
+        "200":
+          description: The file. Range requests are supported.
+          content:
+            application/octet-stream:
+              schema:
+                type: string
+                format: binary
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "404":
+          $ref: "#/components/responses/NotFound"
   /upload-targets:
     get:
       summary: List configured upload targets.

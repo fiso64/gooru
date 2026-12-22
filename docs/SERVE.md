@@ -64,6 +64,14 @@ If authentication is disabled, uploads remain disabled unless `uploads.enabled: 
 
 Same-name uploads are renamed if their content does not exist in the library, otherwise skipped.
 
+### Paste links
+
+Paste links with Ctrl+V anywhere outside a text field, or use **Paste URL** on the Upload page. The server downloads each file, so it can be viewed and tagged before it is uploaded. Only links that lead directly to an image, video, audio file or comic work, not links to web pages. `uploads.max_file_size_bytes` applies.
+
+Downloaded files wait in `.gooru-url-imports` inside the first upload folder, encrypted in protected mode. They are deleted when they are in the library, when you remove them from the list, and when you close or reload the page. If the page could not do that, for example because the browser crashed, they are deleted 24 hours after they were last used, or when Gooru restarts.
+
+The server connects to the sites itself and ignores proxy settings. It refuses links to itself and to private networks, so that a link cannot reach services that only the server can access.
+
 ## Network access
 
 Keep the default loopback bind for single-machine or reverse proxy use:

@@ -18,6 +18,8 @@
     error = '',
     input = true,
     tagInput = false,
+    multiline = false,
+    placeholder,
     tagCandidates = [],
     onInput,
     onCancel,
@@ -33,6 +35,8 @@
     error?: string;
     input?: boolean;
     tagInput?: boolean;
+    multiline?: boolean;
+    placeholder?: string;
     tagCandidates?: TagCandidate[];
     onInput?: (value: string) => void;
     onCancel: () => void;
@@ -168,6 +172,15 @@
               onRemoveLast={removeTag}
             />
           </div>
+        {:else if multiline}
+          <textarea
+            rows="4"
+            value={value ?? ''}
+            {placeholder}
+            disabled={busy}
+            spellcheck="false"
+            oninput={(event) => onInput?.(event.currentTarget.value)}
+          ></textarea>
         {:else}
           <input
             value={value ?? ''}

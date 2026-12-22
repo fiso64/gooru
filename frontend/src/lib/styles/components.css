@@ -1031,6 +1031,7 @@
   font-size: 11px;
 }
 
+.action-dialog textarea,
 .action-dialog input {
   width: 100%;
   border: 1px solid var(--border);

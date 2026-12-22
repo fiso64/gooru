@@ -50,6 +50,10 @@ func TestServeStorageArchitectureBoundaries(t *testing.T) {
 			"(*Server).streamUploadPart":     true,
 			"moveStreamedUploadIntoDir":      true,
 		},
+		"url_imports.go": {
+			"prepareURLImportDir":          true,
+			"(*Server).downloadURLImport": true,
+		},
 		"uploads.go": {
 			"(*Server).saveUploadedFiles": true,
 			"createUploadDestination":     true,

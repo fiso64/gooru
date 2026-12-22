@@ -26,6 +26,7 @@ type Server struct {
 	urlState             *urlStateCodec
 	fileSelections       *fileSelectionStore
 	fileDownloads        *fileDownloadStore
+	urlImports           *urlImportStore
 	managedFiles         *managedfile.Writer
 	backgroundContent    contentHashLibrary
 	backgroundOperations backgroundOperationReader
@@ -71,6 +72,7 @@ func NewServerWithLibrary(cfg Config, library Library) *Server {
 		urlState:             newURLStateCodec(cfg),
 		fileSelections:       newFileSelectionStore(),
 		fileDownloads:        newFileDownloadStore(),
+		urlImports:           newURLImportStore(cfg),
 		managedFiles:         managedFiles,
 		backgroundContent:    backgroundContent,
 		backgroundOperations: backgroundOperations,
@@ -112,6 +114,8 @@ func (s *Server) Handler() http.Handler {
 	mux.Handle("/api/v1/ui-state", s.protected(requestBodyLimitMiddleware(metadataRequestBodyLimit, http.HandlerFunc(s.handleUIState))))
 	mux.Handle("/api/v1/upload-targets", authMiddleware(s.cfg, s.auth, methodHandler(http.MethodGet, s.handleUploadTargets)))
 	mux.Handle("/api/v1/uploads", s.adminProtected(http.HandlerFunc(s.handleUploadEndpoint)))
+	mux.Handle("/api/v1/url-imports", s.adminProtected(requestBodyLimitMiddleware(metadataRequestBodyLimit, http.HandlerFunc(s.handleURLImports))))
+	mux.Handle("/api/v1/url-imports/", s.adminProtected(methodHandler(http.MethodGet, s.handleURLImportContent)))
 	mux.Handle("/api/v1/file-selections/", s.adminProtected(requestBodyLimitMiddleware(metadataRequestBodyLimit, http.HandlerFunc(s.handleFileSelection))))
 	mux.Handle("/api/v1/file-selections", s.adminProtected(requestBodyLimitMiddleware(metadataRequestBodyLimit, http.HandlerFunc(s.handleFileSelections))))
 	mux.Handle("/api/v1/file-downloads/", s.adminProtected(http.HandlerFunc(s.handleFileDownload)))
@@ -172,6 +176,7 @@ func (s *Server) requireAdmin(w http.ResponseWriter, r *http.Request) bool {
 }
 
 func (s *Server) ListenAndServe(ctx context.Context) error {
+	removeLeftoverURLImports(s.cfg.Uploads.Targets)
 	server := s.HTTPServer()
 	errCh := make(chan error, 1)
 	go func() {

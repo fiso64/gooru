@@ -1,4 +1,5 @@
 import type { Job, UploadImportResponse } from '$lib/api/types';
+import { urlImportUploadFile, type URLImport } from '$lib/api/urlImports';
 import { isTerminalJob } from '$lib/utils/format';
 
 export type UploadItemStatus =
@@ -28,6 +29,8 @@ export interface UploadItem {
   size: number;
   type: string;
   previewFile?: File;
+  /** The download on the server this item came from, if it was a pasted link. */
+  urlImportID?: string;
   batchID?: number;
   tags?: string[];
   tagSyncBaseTags?: string[];
@@ -91,6 +94,21 @@ export function stagedUploadItems(files: File[], targetID = '', queueTimeMs = Da
     status: 'staged',
     progress: 0
   }));
+}
+
+export function stagedURLImportItems(imports: URLImport[], targetID = '', queueTimeMs = Date.now(), tags: string[] = []): UploadItem[] {
+  return stagedUploadItems(imports.map(urlImportUploadFile), targetID, queueTimeMs, tags).map((item, index) => ({
+    ...item,
+    size: imports[index].size,
+    type: imports[index].type,
+    previewFile: undefined,
+    urlImportID: imports[index].id
+  }));
+}
+
+/** Once an item is in the library, its media comes from there. */
+export function heldURLImportID(item: UploadItem): string | undefined {
+  return item.remoteFileID ? undefined : item.urlImportID;
 }
 
 export function retargetStagedUploadItems(items: UploadItem[], targetID: string): UploadItem[] {
@@ -276,6 +294,7 @@ export function itemsFromResult(response: UploadImportResponse, previous: Upload
       size: file.size,
       type: prior?.type ?? '',
       previewFile: prior?.previewFile,
+      urlImportID: prior?.urlImportID,
       batchID: prior?.batchID,
       tags: prior?.tags ? [...prior.tags] : [],
       tagSyncBaseTags: prior?.tagSyncBaseTags ? [...prior.tagSyncBaseTags] : undefined,

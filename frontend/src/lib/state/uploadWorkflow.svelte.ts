@@ -11,6 +11,7 @@ import {
   retargetStagedUploadItems,
   setUploadItemTagsInPlace,
   stagedUploadItems,
+  stagedURLImportItems,
   uploadItemTagSyncDelta,
   uploadProgressItem,
   uploadSummaryFromCounts,
@@ -24,6 +25,7 @@ import { errorMessage, isTerminalJob, parseTags } from '$lib/utils/format';
 import type { Job, UploadImportResponse } from '$lib/api/types';
 import type { BackgroundOperation } from '$lib/api/operations';
 import { ApiError } from '$lib/api/client';
+import { urlImportUploadFile, type URLImport } from '$lib/api/urlImports';
 import type { UploadVariables } from '$lib/queries/library';
 import { uploadJobStatusBatchSize } from '$lib/uploadBackpressure';
 import { createUploadStagedTagCounts } from './uploadStagedTagCounts';
@@ -240,8 +242,15 @@ export function createUploadWorkflow() {
     const additions = nextFiles ? Array.from(nextFiles) : [];
     if (!additions.length) return;
 
-    const queueTimeMs = Date.now();
-    const stagedAdditions = stagedUploadItems(additions, targetID, queueTimeMs, parseTags(tags));
+    stage(additions, stagedUploadItems(additions, targetID, Date.now(), parseTags(tags)));
+  }
+
+  function selectURLImports(imports: URLImport[]) {
+    if (!imports.length) return;
+    stage(imports.map(urlImportUploadFile), stagedURLImportItems(imports, targetID, Date.now(), parseTags(tags)));
+  }
+
+  function stage(additions: File[], stagedAdditions: UploadItem[]) {
     files = [...files, ...additions];
     items = [...items, ...stagedAdditions];
     for (const item of stagedAdditions) stagedTagCounts.add(item.tags ?? []);
@@ -563,6 +572,7 @@ export function createUploadWorkflow() {
     rebaseItemTagsFromRemote,
     markItemTagSyncError,
     select,
+    selectURLImports,
     setTarget,
     applyJob,
     applyJobError,

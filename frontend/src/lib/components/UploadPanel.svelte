@@ -8,6 +8,8 @@
   import UploadMediaPreview from './UploadMediaPreview.svelte';
   import UploadViewerDialog from './UploadViewerDialog.svelte';
   import type { FileItem } from '$lib/api/types';
+  import type { URLDownload } from '$lib/state/urlDownloads.svelte';
+  import { parseURLs } from '$lib/utils/pastedURLs';
   import { mergeTagCandidateOccurrenceCounts, type TagCandidate } from '$lib/utils/tagSuggestions';
   import { formatBytes, parseTags } from '$lib/utils/format';
   import { uploadShortcutAction } from '$lib/utils/keyboard';
@@ -17,7 +19,6 @@
   import { uploadItemCanOpenViewer, uploadViewerScope, type UploadViewerScope } from '$lib/state/uploadViewer';
 
   let {
-    uploadFiles,
     uploadItems,
     uploadTags,
     uploadBusy,
@@ -33,6 +34,10 @@
     stagedTagCandidates,
     onTargetInput,
     onFiles,
+    urlDownloads,
+    onURLs,
+    onURLRemove,
+    onURLRetry,
     onTagsInput,
     onItemTagsInput,
     onItemRemoteTagsLoaded,
@@ -46,7 +51,6 @@
     onViewerDelete,
     onViewerTagSearch
   } = $props<{
-    uploadFiles: File[];
     uploadItems: UploadItem[];
     uploadTags: string;
     uploadBusy: boolean;
@@ -62,6 +66,10 @@
     stagedTagCandidates: TagCandidate[];
     onTargetInput: (value: string) => void;
     onFiles: (files: FileList | File[] | null) => void;
+    urlDownloads: URLDownload[];
+    onURLs: (urls: string[]) => void;
+    onURLRemove: (key: number) => void;
+    onURLRetry: (key: number) => void;
     onTagsInput: (value: string) => void;
     onItemTagsInput: (index: number, tags: string[]) => void;
     onItemRemoteTagsLoaded: (index: number, tags: string[], expectedBaseTags: string[] | undefined) => void;
@@ -84,6 +92,7 @@
   let initialTagsChangedWithStaged = $state(false);
   let observedUploadTags = $state(untrack(() => uploadTags));
   let itemTagDrafts = $state<Record<number, string>>({});
+  let urlDialog = $state<{ value: string; error: string } | null>(null);
   let stagedFilter = $state('');
   let stagedPage = $state(0);
   let queuePages = $state<Record<string, number>>({});
@@ -110,7 +119,7 @@
     return groupUploadQueueRows(rows);
   });
   const completionTags = $derived(mergeTagCandidateOccurrenceCounts(tags, stagedTagCandidates));
-  const stagedBytes = $derived(uploadFiles.reduce((sum: number, file: File) => sum + file.size, 0));
+  const stagedBytes = $derived(stagedRows.reduce((sum: number, row: IndexedUploadRow) => sum + row.item.size, 0));
   const queueBytes = $derived(queueRows.reduce((sum: number, row: IndexedUploadRow) => sum + row.item.size, 0));
   const initialTags = $derived(parseTags(uploadTags));
   const selectedTargetID = $derived(effectiveUploadTargetID(targetID, targets));
@@ -149,6 +158,22 @@
 
   function chooseFiles() {
     fileInput?.click();
+  }
+
+  function submitURLs() {
+    if (!urlDialog) return;
+    const { urls, invalid } = parseURLs(urlDialog.value);
+    if (invalid.length || !urls.length) {
+      urlDialog.error = invalid.length ? `Not a web link: ${invalid[0]}` : 'Enter at least one link.';
+      return;
+    }
+    urlDialog = null;
+    onURLs(urls);
+  }
+
+  function downloadStatus(item: URLDownload) {
+    if (item.status === 'downloading' && item.total) return `${Math.min(100, Math.floor(item.received / item.total * 100))}%`;
+    return item.status;
   }
 
   function hasFiles(event: DragEvent) {
@@ -400,12 +425,47 @@
         </div>
         <div class="icon-wrap" style="position: relative; z-index: 1; pointer-events: none;"><Icon name="upload" size={26} /></div>
         <h3 style="position: relative; z-index: 1; pointer-events: none;">Drop files here</h3>
-        <p style="position: relative; z-index: 1; pointer-events: none;">or click to browse</p>
+        <p style="position: relative; z-index: 1; pointer-events: none;">or click to browse. Ctrl+V pastes files and links.</p>
         <div class="upload-zone-actions" style="position: relative; z-index: 2;">
           <button class="g-btn g-btn-primary" type="button" onclick={chooseFiles}><Icon name="folder" size={14} /> Choose files…</button>
-          <button class="g-btn" type="button" disabled title="Paste URL import coming soon"><Icon name="external" size={14} /> Paste URL</button>
+          <button class="g-btn" type="button" onclick={() => (urlDialog = { value: '', error: '' })}><Icon name="external" size={14} /> Paste URL</button>
         </div>
       </section>
+
+      {#if urlDownloads.length > 0}
+        <section aria-label="Downloads">
+          <div class="upload-list-head">
+            <div class="g-eyebrow">Downloads · {urlDownloads.length} {urlDownloads.length === 1 ? 'link' : 'links'}</div>
+          </div>
+          <div class="g-card upload-list-card">
+            <div class="upload-list">
+              {#each urlDownloads as item (item.key)}
+                <div class="upload-row url-download-row">
+                  <div class="thumb-tile"><Icon name="external" size={16} /></div>
+                  <div class="upload-item-main">
+                    <div class="name" title={item.url}>{item.name || item.url}</div>
+                    {#if item.error}<div class="upload-error" role="alert">{item.error}</div>{/if}
+                  </div>
+                  <div class="size">{item.total || item.received ? formatBytes(item.total || item.received) : ''}</div>
+                  {#if item.status === 'error'}
+                    <div></div>
+                  {:else}
+                    <div class="progress"><div style={`width: ${item.status === 'downloaded' ? 100 : item.total ? item.received / item.total * 100 : 0}%`}></div></div>
+                  {/if}
+                  <div class="url-download-actions">
+                    {#if item.status === 'error'}
+                      <button class="g-btn g-btn-sm" type="button" onclick={() => onURLRetry(item.key)}>Retry</button>
+                    {:else}
+                      <span class="status">{downloadStatus(item)}</span>
+                    {/if}
+                    <button class="g-btn g-btn-ghost g-btn-sm g-btn-icon" type="button" aria-label={`Remove ${item.url}`} onclick={() => onURLRemove(item.key)}><Icon name="close" size={11} /></button>
+                  </div>
+                </div>
+              {/each}
+            </div>
+          </div>
+        </section>
+      {/if}
 
       {#if stagedRows.length > 0}
         <section>
@@ -627,6 +687,22 @@
   />
 {/if}
 
+{#if urlDialog}
+  <ActionDialog
+    title="Paste URLs"
+    description="Links to images, videos, audio or comics, one per line."
+    label="Links"
+    value={urlDialog.value}
+    error={urlDialog.error}
+    placeholder="https://"
+    confirmText="Download"
+    multiline
+    onInput={(value) => { if (urlDialog) urlDialog = { value, error: '' }; }}
+    onCancel={() => (urlDialog = null)}
+    onConfirm={submitURLs}
+  />
+{/if}
+
 {#if viewerIndex != null}
   <UploadViewerDialog
     {uploadItems}
@@ -645,6 +721,32 @@
 {/if}
 
 <style>
+  .upload-row.url-download-row {
+    grid-template-columns: 40px minmax(0, 1fr) 90px 140px 110px;
+  }
+
+  .url-download-row .upload-error::first-letter {
+    text-transform: uppercase;
+  }
+
+  .url-download-actions {
+    display: flex;
+    align-items: center;
+    justify-content: flex-end;
+    gap: 8px;
+  }
+
+  @media (max-width: 760px) {
+    .upload-row.url-download-row {
+      grid-template-columns: 40px minmax(0, 1fr) auto;
+    }
+
+    .url-download-row > :nth-child(3),
+    .url-download-row > :nth-child(4) {
+      display: none;
+    }
+  }
+
   .upload-initial-tags-field {
     min-width: 0;
   }

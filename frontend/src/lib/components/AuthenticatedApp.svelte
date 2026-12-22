@@ -35,6 +35,9 @@
   import { selectionRequest } from '$lib/state/selection';
   import { createTagWorkflow } from '$lib/state/tagWorkflow.svelte';
   import { createUploadWorkflow } from '$lib/state/uploadWorkflow.svelte';
+  import { createURLDownloads } from '$lib/state/urlDownloads.svelte';
+  import { heldURLImportID } from '$lib/state/uploadItems';
+  import { downloadURL, releaseURLImports, type URLImport } from '$lib/api/urlImports';
   import { createUploadTagReconciliationWave } from '$lib/state/uploadTagReconciliation';
   import { errorMessage } from '$lib/utils/format';
   import { matchesShortcut, matchesShortcutCode, isEditableShortcutTarget, libraryShortcutAction } from '$lib/utils/keyboard';
@@ -52,6 +55,13 @@
   const suggestionSearch = library.suggestionSearch;
   const tagWorkflow = createTagWorkflow();
   const upload = createUploadWorkflow();
+  const urlDownloads = createURLDownloads({
+    download: (url, onProgress, signal) => downloadURL($authState.csrfToken, url, onProgress, signal),
+    release: (ids) => releaseURLImports($authState.csrfToken, ids),
+    onDownloaded: stageURLImports
+  });
+  // Downloads the server keeps for rows in the upload list.
+  const heldURLImports = new Set<string>();
 
   let authScope = $state(0);
   let observedCSRF = $state($authState.csrfToken);
@@ -161,6 +171,7 @@
     library.reset();
     tagWorkflow.reset();
     upload.reset();
+    urlDownloads.clear();
     fileMetadata = null;
     trackUploadResults = false;
     uploadResultsFloor = 0;
@@ -743,6 +754,33 @@
     }
   }
 
+  function stageURLImports(imports: URLImport[]) {
+    for (const item of imports) heldURLImports.add(item.id);
+    upload.selectURLImports(imports);
+    if (upload.autoUpload) queueMicrotask(() => void submitUpload());
+  }
+
+  // A download is kept for as long as a row needs it: until the row is removed,
+  // or its file is in the library.
+  $effect(() => {
+    const items = upload.items;
+    if (!heldURLImports.size) return;
+    const needed = new Set(items.map(heldURLImportID));
+    releaseHeldURLImports([...heldURLImports].filter((id) => !needed.has(id)));
+  });
+
+  function releaseHeldURLImports(ids: string[]) {
+    for (const id of ids) heldURLImports.delete(id);
+    releaseURLImports($authState.csrfToken, ids);
+  }
+
+  function handlePageHide(event: PageTransitionEvent) {
+    // A page kept for the Back button still shows its rows when it returns.
+    if (event.persisted) return;
+    urlDownloads.clear();
+    releaseHeldURLImports([...heldURLImports]);
+  }
+
   async function cancelUploadJob(jobID = upload.activeJobID) {
     cancelRequestedJobID = jobID;
     const result = await upload.cancel((id) => cancelJobMutation.mutateAsync(id), jobID);
@@ -828,6 +866,8 @@
   }
 
   async function logout() {
+    urlDownloads.clear();
+    releaseHeldURLImports([...heldURLImports]);
     try {
       await new ApiClient($authState.csrfToken).logout();
     } finally {
@@ -836,7 +876,7 @@
   }
 </script>
 
-<svelte:window onkeydown={handleKeydown} />
+<svelte:window onkeydown={handleKeydown} onpagehide={handlePageHide} />
 
 {#if $authState.user}
   {@const files = loadedFiles}
@@ -846,6 +886,11 @@
       library.closePreview();
       setRoute('upload');
       selectUploadFiles(files);
+    }}
+    onURLs={(urls) => {
+      library.closePreview();
+      setRoute('upload');
+      urlDownloads.add(urls);
     }}
   />
   <AppShell
@@ -878,7 +923,6 @@
   >
     {#if library.route === 'upload'}
       <UploadPanel
-        uploadFiles={upload.files}
         uploadItems={upload.items}
         uploadTags={upload.tags}
         uploadBusy={upload.busy}
@@ -894,6 +938,10 @@
         stagedTagCandidates={upload.stagedTagCandidates}
         onTargetInput={selectUploadTarget}
         onFiles={selectUploadFiles}
+        urlDownloads={urlDownloads.items}
+        onURLs={urlDownloads.add}
+        onURLRemove={urlDownloads.remove}
+        onURLRetry={urlDownloads.retry}
         onTagsInput={(value) => (upload.tags = value)}
         onItemTagsInput={setUploadItemTags}
         onItemRemoteTagsLoaded={rebaseUploadItemTagsFromRemote}

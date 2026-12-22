@@ -162,7 +162,7 @@ func (s *Server) stageDurableMultipartUpload(r *http.Request, operationID string
 			continue
 		}
 		fileCount++
-		streamedFile, fileErr := s.streamUploadPart(ownedStagingTarget, fileName, part)
+		streamedFile, fileErr := s.receiveUploadPart(r, ownedStagingTarget, fileName, part)
 		_ = part.Close()
 		if fileErr != nil {
 			return nil, saved, fileErr
