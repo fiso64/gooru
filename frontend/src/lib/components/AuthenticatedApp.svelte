@@ -2,6 +2,7 @@
   import { tick, untrack } from 'svelte';
   import AppShell from '$lib/components/AppShell.svelte';
   import ActionDialog from '$lib/components/ActionDialog.svelte';
+  import SavedSearchDialog from '$lib/components/SavedSearchDialog.svelte';
   import FileTagDialog from '$lib/components/FileTagDialog.svelte';
   import GlobalFileDrop from '$lib/components/GlobalFileDrop.svelte';
   import Icon from '$lib/components/Icon.svelte';
@@ -43,7 +44,7 @@
   import { matchesShortcut, matchesShortcutCode, isEditableShortcutTarget, libraryShortcutAction } from '$lib/utils/keyboard';
   import { queryWithoutSidebarKind } from '$lib/utils/sidebarKinds';
   import { useQueryClient } from '@tanstack/svelte-query';
-  import type { FileItem, Job, SavedSearchRequest } from '$lib/api/types';
+  import type { FileItem, Job, SavedSearch } from '$lib/api/types';
 
   const uploadMetadataRefreshIntervalMs = 700;
   const pagedMode = $derived($runtimeConfig.paginationMode === 'paged');
@@ -90,14 +91,14 @@
     facets?: { kind?: Array<{ value: string; count: number }> };
   } | null>(null);
   let actionDialog = $state<{
-    kind: 'none' | 'save-create' | 'save-update' | 'save-delete' | 'bulk-selected' | 'bulk-remove-selected' | 'bulk-untrack-selected' | 'bulk-delete-selected' | 'bulk-delete-or-untrack-selected' | 'untrack-file' | 'delete-file';
+    kind: 'none' | 'save-delete' | 'bulk-selected' | 'bulk-remove-selected' | 'bulk-untrack-selected' | 'bulk-delete-selected' | 'bulk-delete-or-untrack-selected' | 'untrack-file' | 'delete-file';
     value: string;
     error: string;
     busy: boolean;
     id: string;
     name: string;
-    previousQuery: string;
-  }>({ kind: 'none', value: '', error: '', busy: false, id: '', name: '', previousQuery: '' });
+  }>({ kind: 'none', value: '', error: '', busy: false, id: '', name: '' });
+  let savedSearchDialog = $state<{ saved?: SavedSearch } | null>(null);
   let fileTagDialog = $state<{ file: FileItem | null; mode: 'add' | 'remove'; fromSelection: boolean; initialTags: string }>({ file: null, mode: 'add', fromSelection: false, initialTags: '' });
 
   const filesQuery = createFilesQuery(
@@ -182,6 +183,7 @@
     bulkDownloadURL = '';
     stopUploadMetadataRefresh();
     closeActionDialog();
+    closeSavedSearchDialog();
     closeFileTagDialog();
   });
 
@@ -272,17 +274,6 @@
     });
   });
 
-  function savedSearchContext() {
-    return {
-      query: library.filterQuery(),
-      sort: library.sort,
-      order: library.order,
-      create: (body: SavedSearchRequest) => createSavedSearchMutation.mutateAsync(body),
-      update: (id: string, body: SavedSearchRequest) => updateSavedSearchMutation.mutateAsync({ id, body }),
-      remove: (id: string) => deleteSavedSearchMutation.mutateAsync(id)
-    };
-  }
-
   function libraryCursorFile(target: EventTarget | null) {
     if (!(target instanceof Element)) return null;
     const fileID = target.closest<HTMLElement>('.thumb-open[data-file-id]')?.dataset.fileId;
@@ -360,7 +351,7 @@
       return;
     }
 
-    if (!editable && library.route === 'library' && !library.activeFile && actionDialog.kind === 'none' && !fileTagDialog.file) {
+    if (!editable && library.route === 'library' && !library.activeFile && actionDialog.kind === 'none' && !savedSearchDialog && !fileTagDialog.file) {
       const action = libraryShortcutAction(event.key, {
         selectedCount,
         cursorAvailable: Boolean(cursorFile),
@@ -462,51 +453,58 @@
   }
 
   function closeActionDialog() {
-    actionDialog = { kind: 'none', value: '', error: '', busy: false, id: '', name: '', previousQuery: '' };
+    actionDialog = { kind: 'none', value: '', error: '', busy: false, id: '', name: '' };
+  }
+
+  function closeSavedSearchDialog() {
+    savedSearchDialog = null;
   }
 
   function createSavedSearch() {
-    actionDialog = {
-      kind: 'save-create',
-      value: library.activeSavedSearch || library.filterQuery(),
-      error: library.filterQuery() ? '' : 'Search or choose a kind before saving.',
-      busy: false,
-      id: '',
-      name: '',
-      previousQuery: ''
-    };
+    savedSearchDialog = {};
   }
 
-  function updateSavedSearch(id: string, name: string, previousQuery: string) {
-    actionDialog = { kind: 'save-update', value: name, error: '', busy: false, id, name, previousQuery };
+  function editSavedSearch(id: string) {
+    const saved = savedSearchesQuery.data?.items.find((item) => item.id === id);
+    if (saved) savedSearchDialog = { saved };
+  }
+
+  async function saveSavedSearch(saved: SavedSearch | undefined, name: string, query: string) {
+    if (!saved) {
+      await createSavedSearchMutation.mutateAsync({ name, query, sort: library.sort, order: library.order });
+      return;
+    }
+    const showing = library.route === 'library' && library.filterQuery() === saved.query;
+    await updateSavedSearchMutation.mutateAsync({ id: saved.id, body: { name, query, sort: saved.sort, order: saved.order } });
+    if (showing && query !== saved.query) library.runSavedSearch(query);
   }
 
   function deleteSavedSearch(id: string, name: string) {
-    actionDialog = { kind: 'save-delete', value: '', error: '', busy: false, id, name, previousQuery: '' };
+    actionDialog = { kind: 'save-delete', value: '', error: '', busy: false, id, name };
   }
 
   function untrackPreview(file: { id: string; name: string }) {
-    actionDialog = { kind: 'untrack-file', value: '', error: '', busy: false, id: file.id, name: file.name, previousQuery: '' };
+    actionDialog = { kind: 'untrack-file', value: '', error: '', busy: false, id: file.id, name: file.name };
   }
 
   function deletePreview(file: { id: string; name: string }) {
-    actionDialog = { kind: 'delete-file', value: '', error: '', busy: false, id: file.id, name: file.name, previousQuery: '' };
+    actionDialog = { kind: 'delete-file', value: '', error: '', busy: false, id: file.id, name: file.name };
   }
 
   function bulkTagSelected() {
-    actionDialog = { kind: 'bulk-selected', value: '', error: '', busy: false, id: '', name: '', previousQuery: '' };
+    actionDialog = { kind: 'bulk-selected', value: '', error: '', busy: false, id: '', name: '' };
   }
 
   function bulkUntagSelected() {
-    actionDialog = { kind: 'bulk-remove-selected', value: '', error: '', busy: false, id: '', name: '', previousQuery: '' };
+    actionDialog = { kind: 'bulk-remove-selected', value: '', error: '', busy: false, id: '', name: '' };
   }
 
   function bulkUntrackSelected() {
-    actionDialog = { kind: 'bulk-untrack-selected', value: '', error: '', busy: false, id: '', name: '', previousQuery: '' };
+    actionDialog = { kind: 'bulk-untrack-selected', value: '', error: '', busy: false, id: '', name: '' };
   }
 
   function bulkDeleteSelected() {
-    actionDialog = { kind: 'bulk-delete-selected', value: '', error: '', busy: false, id: '', name: '', previousQuery: '' };
+    actionDialog = { kind: 'bulk-delete-selected', value: '', error: '', busy: false, id: '', name: '' };
   }
 
   async function requestFileDownload(selector: FileDownloadSelector) {
@@ -550,21 +548,15 @@
 
   async function submitActionDialog() {
     if (actionDialog.busy || actionDialog.kind === 'none') return;
-    const ctx = savedSearchContext();
     const value = actionDialog.value.trim();
-    if ((actionDialog.kind === 'save-create' || actionDialog.kind === 'save-update' || isBulkTagDialog()) && !value) {
-      actionDialog = { ...actionDialog, error: isBulkTagDialog() ? 'Enter at least one tag.' : 'Enter a name.' };
+    if (isBulkTagDialog() && !value) {
+      actionDialog = { ...actionDialog, error: 'Enter at least one tag.' };
       return;
     }
     actionDialog = { ...actionDialog, busy: true, error: '' };
     try {
-      if (actionDialog.kind === 'save-create') {
-        if (!ctx.query) throw new Error('Search or choose a kind before saving.');
-        await ctx.create({ name: value, query: ctx.query, sort: ctx.sort, order: ctx.order });
-      } else if (actionDialog.kind === 'save-update') {
-        await ctx.update(actionDialog.id, { name: value, query: ctx.query || actionDialog.previousQuery, sort: ctx.sort, order: ctx.order });
-      } else if (actionDialog.kind === 'save-delete') {
-        await ctx.remove(actionDialog.id);
+      if (actionDialog.kind === 'save-delete') {
+        await deleteSavedSearchMutation.mutateAsync(actionDialog.id);
       } else if (actionDialog.kind === 'bulk-selected') {
         const selector = await ensureSelectionReady();
         const changed = await tagWorkflow.bulkSelected(selector, value, 'add', (variables) => tagMutation.mutateAsync(variables));
@@ -797,8 +789,6 @@
 
   function actionDialogTitle() {
     switch (actionDialog.kind) {
-      case 'save-create': return 'Save search';
-      case 'save-update': return 'Update saved search';
       case 'save-delete': return 'Delete saved search';
       case 'bulk-selected': return 'Tag selected files';
       case 'bulk-remove-selected': return 'Untag selected files';
@@ -813,8 +803,6 @@
 
   function actionDialogDescription() {
     switch (actionDialog.kind) {
-      case 'save-create': return 'Name the current search so it stays available in the sidebar.';
-      case 'save-update': return `Update "${actionDialog.name}" with the current search and sort.`;
       case 'save-delete': return `Delete "${actionDialog.name}" from saved searches.`;
       case 'bulk-selected': return `Add tags to ${selectedCount} selected file${selectedCount === 1 ? '' : 's'}.`;
       case 'bulk-remove-selected': return `Remove tags from ${selectedCount} selected file${selectedCount === 1 ? '' : 's'}.`;
@@ -825,10 +813,6 @@
       case 'delete-file': return `Permanently delete \"${actionDialog.name}\" from disk and remove it from the library.`;
       default: return '';
     }
-  }
-
-  function actionDialogLabel() {
-    return isBulkTagDialog() ? 'Tags' : 'Name';
   }
 
   function actionDialogConfirmText() {
@@ -913,7 +897,7 @@
     onRoute={setRoute}
     onSavedSearch={library.runSavedSearch}
     onCreateSavedSearch={createSavedSearch}
-    onUpdateSavedSearch={updateSavedSearch}
+    onEditSavedSearch={editSavedSearch}
     onDeleteSavedSearch={deleteSavedSearch}
     onSearchDraft={library.setSearchDraft}
     onSearchCommit={library.commitSearch}
@@ -1080,11 +1064,22 @@
     />
   {/if}
 
+  {#if savedSearchDialog}
+    {@const saved = savedSearchDialog.saved}
+    <SavedSearchDialog
+      {saved}
+      currentQuery={library.filterQuery()}
+      others={(savedSearchesQuery.data?.items ?? []).filter((item) => item.id !== saved?.id)}
+      onSave={(name, query) => saveSavedSearch(saved, name, query)}
+      onClose={closeSavedSearchDialog}
+    />
+  {/if}
+
   {#if actionDialog.kind !== 'none'}
     <ActionDialog
       title={actionDialogTitle()}
       description={actionDialogDescription()}
-      label={actionDialogLabel()}
+      label="Tags"
       value={actionDialog.value}
       confirmText={actionDialogConfirmText()}
       destructive={actionDialog.kind === 'save-delete' || actionDialog.kind === 'bulk-untrack-selected' || actionDialog.kind === 'bulk-delete-selected' || actionDialog.kind === 'bulk-delete-or-untrack-selected' || actionDialog.kind === 'untrack-file' || actionDialog.kind === 'delete-file'}

@@ -38,7 +38,7 @@
     onRoute,
     onSavedSearch,
     onCreateSavedSearch,
-    onUpdateSavedSearch,
+    onEditSavedSearch,
     onDeleteSavedSearch,
     onSearchDraft,
     onSearchCommit,
@@ -64,9 +64,9 @@
     tags: ShellTagLike[];
     search: string;
     onRoute: (route: string) => void;
-    onSavedSearch: (query: string, name: string) => void;
+    onSavedSearch: (query: string) => void;
     onCreateSavedSearch: () => void;
-    onUpdateSavedSearch: (id: string, name: string, query: string) => void;
+    onEditSavedSearch: (id: string) => void;
     onDeleteSavedSearch: (id: string, name: string) => void;
     onSearchDraft: (value: string) => void;
     onSearchCommit: (value: string) => void;
@@ -290,7 +290,7 @@
     onNavigate: navigate,
     onSavedSearch,
     onCreateSavedSearch,
-    onUpdateSavedSearch,
+    onEditSavedSearch,
     onDeleteSavedSearch,
     onSearchDraft,
     onSearchCommit,

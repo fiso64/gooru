@@ -536,13 +536,11 @@
 .sidebar-head-action {
   width: 20px;
   height: 20px;
-  opacity: 0;
-  transition: opacity 0.1s, background 0.1s, color 0.1s;
+  transition: background 0.1s, color 0.1s;
 }
 
-.saved-searches-section .sidebar-section-head:hover .sidebar-head-action,
-.saved-searches-section .sidebar-section-head:focus-within .sidebar-head-action {
-  opacity: 1;
+.sidebar-section-head .sidebar-head-action:not(:hover) {
+  color: var(--text-2);
 }
 
 .sidebar-saved-row {
@@ -552,6 +550,10 @@
 
 .sidebar-saved-row .sidebar-item {
   min-width: 0;
+}
+
+.sidebar-saved-row .sidebar-item > :first-child {
+  flex-shrink: 0;
 }
 
 .sidebar-saved-actions {
@@ -569,9 +571,26 @@
 }
 
 .sidebar-saved-row:hover .sidebar-saved-actions,
-.sidebar-saved-row:focus-within .sidebar-saved-actions {
+.sidebar-saved-row:has(:focus-visible) .sidebar-saved-actions {
   opacity: 1;
   pointer-events: auto;
+}
+
+/* No hover on touch screens, so the buttons get their own room. */
+@media (hover: none) {
+  .sidebar-saved-row {
+    display: flex;
+    align-items: center;
+  }
+
+  .sidebar-saved-actions {
+    position: static;
+    padding: 0;
+    transform: none;
+    opacity: 1;
+    pointer-events: auto;
+    background: none;
+  }
 }
 
 .sidebar-mini {

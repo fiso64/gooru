@@ -13,6 +13,7 @@
 
 ### Changed
 
+- Editing a saved search shows its name and its search. Renaming one no longer replaces its search with the current one.
 - Editing the tags of a single file from the library saves each change immediately, like the viewer does.
 
 ## [0.1.2]

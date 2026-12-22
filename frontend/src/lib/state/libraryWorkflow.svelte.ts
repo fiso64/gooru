@@ -58,7 +58,6 @@ export function createLibraryWorkflow(
   let submittedQuery = $state(initialQuery);
   let route: AppRoute = $state(initialRoute);
   let activeKind = $state('');
-  let activeSavedSearch = $state('');
   let sort: FileSort = $state(initialLibraryState.sort);
   let order: SortOrder = $state(initialLibraryState.order);
   let page = $state(initialLibraryState.page);
@@ -191,7 +190,6 @@ export function createLibraryWorkflow(
     restoredStateKey = stateKey({ ...nextLibraryState, page: paginationEnabled || nextLibraryState.fileID ? normalizePage(nextLibraryState.page) : 1 });
     const restoredQuery = nextLibraryState.kind ? replaceSidebarKind(nextLibraryState.query, `type:${nextLibraryState.kind}`) : nextLibraryState.query;
     activeKind = '';
-    activeSavedSearch = '';
     sort = nextLibraryState.sort;
     order = nextLibraryState.order;
     page = normalizePage(nextLibraryState.page);
@@ -379,9 +377,8 @@ export function createLibraryWorkflow(
     route = 'library';
   }
 
-  function runSavedSearch(query: string, name: string) {
+  function runSavedSearch(query: string) {
     activeKind = '';
-    activeSavedSearch = name;
     searchDraft.set(query);
     suggestionSearch.set(query);
     setSubmittedSearch(query);
@@ -623,7 +620,6 @@ export function createLibraryWorkflow(
     get route() { return route; },
     set route(value: AppRoute) { route = value; },
     get activeKind() { return activeKind; },
-    get activeSavedSearch() { return activeSavedSearch; },
     get sort() { return sort; },
     set sort(value: FileSort) { sort = value; resetPage(); },
     get order() { return order; },
