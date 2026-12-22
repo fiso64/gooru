@@ -74,7 +74,7 @@
         ondragstart={(event) => actions.onSavedSearchDragStart(event, saved.id)}
         ondragend={actions.onSavedSearchDragEnd}
         title={saved.query}
-        onclick={() => actions.onSavedSearch(saved.query)}
+        onclick={() => actions.onSavedSearch(saved)}
       >
         <Icon name="bookmark" size={14} />
         <span class="truncate">{saved.name}</span>

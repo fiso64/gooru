@@ -1043,6 +1043,15 @@
   padding: 9px 10px;
 }
 
+/* The search bar around it is the field. */
+.action-dialog .searchbar-input {
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  font: inherit;
+  padding: 2px 0;
+}
+
 .dialog-error {
   border: 1px solid color-mix(in srgb, var(--danger) 45%, transparent);
   border-radius: var(--r-2);

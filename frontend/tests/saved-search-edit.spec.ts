@@ -16,7 +16,7 @@ async function openApp(page: Page) {
   await page.route('**/api/v1/auth/me', (route) => route.fulfill(json(session)));
   await page.route('**/api/v1/upload-targets', (route) => route.fulfill(json({ items: [] })));
   await page.route('**/api/v1/tags?**', (route) => route.fulfill(json({ tags: [] })));
-  await page.route('**/api/v1/search/suggestions?**', (route) => route.fulfill(json({ items: [], meta_tags: [] })));
+  await page.route('**/api/v1/search/suggestions?**', (route) => route.fulfill(json({ items: [{ name: 'dog', count: 3 }], meta_tags: [] })));
   await page.route('**/api/v1/files?**', (route) => route.fulfill(json({ files: [], total_count: 0, library_count: 0, facets: { kind: [] } })));
   await page.route(/\/api\/v1\/saved-searches(\/\w+)?$/, async (route) => {
     const method = route.request().method();
@@ -42,7 +42,7 @@ test('renaming a saved search keeps its search whatever is shown', async ({ page
   const requests = await openApp(page);
   await page.getByRole('button', { name: 'Cats', exact: true }).click();
   const dialog = await edit(page, 'Favorites');
-  await expect(dialog.getByLabel('Search', { exact: true })).toHaveValue('rating:5');
+  await expect(dialog.getByRole('button', { name: 'Remove rating:5' })).toBeVisible();
 
   await dialog.getByLabel('Name').fill('cats');
   await dialog.getByLabel('Name').press('Enter');
@@ -62,15 +62,23 @@ test('the search can be edited, or taken from the library', async ({ page }) => 
   let dialog = await edit(page, 'Cats');
   // It is already the current search.
   await expect(dialog.getByRole('button', { name: 'Use current search' })).toHaveCount(0);
-  await dialog.getByLabel('Search', { exact: true }).fill('cat -dog');
-  await dialog.getByRole('button', { name: 'Save' }).click();
+  const search = dialog.getByLabel('Search', { exact: true });
+  await search.fill('-do');
+  await expect(dialog.getByRole('option', { name: 'dog' })).toBeVisible();
+  // Escape closes the completions, not the dialog.
+  await search.press('Escape');
+  await expect(dialog.getByRole('option')).toHaveCount(0);
+  await search.fill('-do');
+  await dialog.getByRole('option', { name: 'dog' }).click();
+  await expect(dialog.getByRole('button', { name: 'Remove -dog' })).toBeVisible();
+  await search.press('Enter');
   await expect(dialog).toBeHidden();
   // The library showed the search that was edited, so it follows.
   await expect(page.getByRole('button', { name: 'Remove -dog' })).toBeVisible();
 
   dialog = await edit(page, 'Favorites');
   await dialog.getByRole('button', { name: 'Use current search' }).click();
-  await expect(dialog.getByLabel('Search', { exact: true })).toHaveValue('cat -dog');
+  await expect(dialog.getByRole('button', { name: 'Remove -dog' })).toBeVisible();
   await dialog.getByRole('button', { name: 'Save' }).click();
   await expect(dialog).toBeHidden();
   expect(requests.map(({ body }) => [body.name, body.query])).toEqual([['Cats', 'cat -dog'], ['Favorites', 'cat -dog']]);
@@ -83,8 +91,26 @@ test('a search can be typed when saving a new one', async ({ page }) => {
   await dialog.getByLabel('Name').fill('Birds');
   await dialog.getByRole('button', { name: 'Save' }).click();
   await expect(dialog.getByText('Enter a search.')).toBeVisible();
+  // What is typed counts without pressing Enter first.
   await dialog.getByLabel('Search', { exact: true }).fill('bird');
-  await dialog.getByLabel('Search', { exact: true }).press('Enter');
+  await dialog.getByRole('button', { name: 'Save' }).click();
   await expect(dialog).toBeHidden();
   expect(requests).toEqual([{ method: 'POST', body: { name: 'Birds', query: 'bird', sort: 'added', order: 'desc' } }]);
+});
+
+test('opening a saved search applies its sort order, which can be edited', async ({ page }) => {
+  const requests = await openApp(page);
+  const files = page.waitForRequest((request) => request.url().includes('/files?') && request.url().includes('sort=name') && request.url().includes('order=asc'));
+  await page.getByRole('button', { name: 'Favorites', exact: true }).click();
+  await files;
+  const sorting = page.getByRole('button', { name: 'A to Z' });
+  await expect(sorting).toBeVisible();
+
+  const dialog = await edit(page, 'Favorites');
+  await dialog.getByRole('button', { name: 'Size' }).click();
+  await dialog.getByRole('button', { name: 'Smallest' }).click();
+  await dialog.getByRole('button', { name: 'Save' }).click();
+  await expect(dialog).toBeHidden();
+  expect(requests).toEqual([{ method: 'PUT', body: { name: 'Favorites', query: 'rating:5', sort: 'size', order: 'desc' } }]);
+  await expect(page.getByRole('button', { name: 'Largest' })).toBeVisible();
 });

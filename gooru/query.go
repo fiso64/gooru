@@ -565,7 +565,7 @@ func (c *Client) CreateSavedSearch(item types.SavedSearch) (types.SavedSearch, e
 }
 
 func (c *Client) UpdateSavedSearch(item types.SavedSearch) (types.SavedSearch, error) {
-	return c.store.UpdateSavedSearch(item)
+	return c.store.UpdateSavedSearch(item, query.RenameSavedSearch)
 }
 
 func (c *Client) DeleteSavedSearch(userID string, id string) (bool, error) {

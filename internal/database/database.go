@@ -1589,8 +1589,40 @@ func (s *Store) CreateSavedSearch(item types.SavedSearch) (types.SavedSearch, er
 	return s.GetSavedSearch(item.UserID, item.ID)
 }
 
-func (s *Store) UpdateSavedSearch(item types.SavedSearch) (types.SavedSearch, error) {
-	res, err := s.Exec(`
+// UpdateSavedSearch saves the item. When its name changes, renameIn rewrites the
+// queries of the user's other searches, which may refer to it by name.
+func (s *Store) UpdateSavedSearch(item types.SavedSearch, renameIn func(query, oldName, newName string) string) (types.SavedSearch, error) {
+	tx, err := s.Begin()
+	if err != nil {
+		return types.SavedSearch{}, err
+	}
+	defer tx.Rollback()
+
+	rows, err := tx.Query(`SELECT id, name, query FROM saved_searches WHERE user_id = ?`, item.UserID)
+	if err != nil {
+		return types.SavedSearch{}, err
+	}
+	oldName := item.Name
+	others := make(map[string]string)
+	for rows.Next() {
+		var id, name, query string
+		if err := rows.Scan(&id, &name, &query); err != nil {
+			rows.Close()
+			return types.SavedSearch{}, err
+		}
+		if id == item.ID {
+			oldName = name
+		} else {
+			others[id] = query
+		}
+	}
+	err = rows.Err()
+	rows.Close()
+	if err != nil {
+		return types.SavedSearch{}, err
+	}
+
+	res, err := tx.Exec(`
 		UPDATE saved_searches
 		SET name = ?, query = ?, sort = ?, "order" = ?, updated_at = CURRENT_TIMESTAMP
 		WHERE user_id = ? AND id = ?
@@ -1604,6 +1636,20 @@ func (s *Store) UpdateSavedSearch(item types.SavedSearch) (types.SavedSearch, er
 	}
 	if affected == 0 {
 		return types.SavedSearch{}, sql.ErrNoRows
+	}
+	if oldName != item.Name {
+		for id, query := range others {
+			renamed := renameIn(query, oldName, item.Name)
+			if renamed == query {
+				continue
+			}
+			if _, err := tx.Exec(`UPDATE saved_searches SET query = ? WHERE user_id = ? AND id = ?`, renamed, item.UserID, id); err != nil {
+				return types.SavedSearch{}, err
+			}
+		}
+	}
+	if err := tx.Commit(); err != nil {
+		return types.SavedSearch{}, err
 	}
 	return s.GetSavedSearch(item.UserID, item.ID)
 }

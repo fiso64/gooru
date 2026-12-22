@@ -54,7 +54,10 @@
     presentation = 'tokens',
     placeholder = defaultPlaceholder,
     showShortcutHint = true,
-    enableSlashShortcut = true
+    enableSlashShortcut = true,
+    embedded = false,
+    label = 'Search library',
+    onSubmit
   } = $props<{
     value: string;
     suggestions: SuggestionLike[];
@@ -66,7 +69,15 @@
     placeholder?: string;
     showShortcutHint?: boolean;
     enableSlashShortcut?: boolean;
+    /** A field of a form, next to the page's own search bar: no global shortcuts. */
+    embedded?: boolean;
+    label?: string;
+    /** Enter with nothing left to complete or add. */
+    onSubmit?: () => void;
   }>();
+
+  const uid = $props.id();
+  const listID = $derived(embedded ? `${uid}-suggestions` : 'searchbar-suggestions');
 
   // Token presentation: structured items with the input sitting at `cursor`.
   let items = $state<SearchItem[]>([]);
@@ -150,6 +161,7 @@
   }
 
   $effect(() => {
+    if (embedded) return;
     const handleKeydown = (event: KeyboardEvent) => {
       const action = searchShortcutAction(event.key, event.target, hasCommandModifier(event), event.shiftKey);
       if (!action || (!enableSlashShortcut && action === 'focus-search')) return;
@@ -310,6 +322,13 @@
     if (query === lastSyncedValue) return;
     lastSyncedValue = query;
     onCommit(query);
+  }
+
+  /** The query including what is typed but not added yet. */
+  export function currentQuery(): string {
+    if (textMode) return draft.trim();
+    const added = draftItems(draft);
+    return added.length ? searchItemsToQuery(insertAtCursor(items, cursor, added)) : lastSyncedValue;
   }
 
   function resetDraft() {
@@ -707,8 +726,13 @@
         selectSuggestion(flat[active]);
       } else if (draft.trim() || (textMode && event.key === 'Enter')) {
         event.preventDefault();
-        if (textMode) commitPlainText(draft);
-        else commitString(draft);
+        if (textMode) {
+          commitPlainText(draft);
+          if (event.key === 'Enter') onSubmit?.();
+        } else commitString(draft);
+      } else if (event.key === 'Enter' && onSubmit) {
+        event.preventDefault();
+        onSubmit();
       }
       return;
     }
@@ -718,7 +742,7 @@
       onDraftInput('');
       if (!textMode) draft = '';
       clearSelection();
-      inputRef?.blur();
+      if (!embedded) inputRef?.blur();
       return;
     }
     if (textMode ? event.key === 'Backspace' && handleTextParenKey(event) : handleTokenNavigationKey(event.key)) {
@@ -758,7 +782,7 @@
   class:searchbar-text={textMode}
   role="combobox"
   aria-label={textMode ? 'Search query' : 'Search tokens'}
-  aria-controls="searchbar-suggestions"
+  aria-controls={listID}
   aria-expanded={open && flat.length > 0 ? 'true' : 'false'}
   aria-haspopup="listbox"
   tabindex="-1"
@@ -792,7 +816,7 @@
       spellcheck="false"
       autocapitalize="off"
       autocomplete="off"
-      aria-label="Search library"
+      aria-label={label}
       oninput={handleInput}
       onfocus={handleFocus}
       onblur={clearSelection}
@@ -815,7 +839,7 @@
   {/if}
 
   {#if open && completionContext.fragment.trim() && flat.length > 0}
-    <ul bind:this={suggestionsRef} id="searchbar-suggestions" class="search-suggestions" role="listbox" aria-label="Search suggestions" onmousedown={(event) => event.preventDefault()}>
+    <ul bind:this={suggestionsRef} id={listID} class="search-suggestions" role="listbox" aria-label="Search suggestions" onmousedown={(event) => event.preventDefault()}>
       {#each flat as item, flatIndex}
         <li role="presentation">
           <button

@@ -82,7 +82,7 @@ test('token search bar builds grouped OR queries and saves them', async ({ page 
 
   await page.getByRole('button', { name: 'Save current search' }).click();
   const dialog = page.getByRole('dialog');
-  await dialog.locator('input').fill('Pets');
+  await dialog.getByLabel('Name').fill('Pets');
   await dialog.getByRole('button', { name: 'Save' }).click();
   await expect.poll(() => createdQueries).toEqual(['cat | -(bird | fish)']);
 
