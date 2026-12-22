@@ -1579,6 +1579,11 @@ button.tagscloud-item {
   overflow-y: auto;
 }
 
+/* Overlay scrollbars flash whenever the next file's tags overflow. */
+.lightbox-aside:not(:hover) {
+  scrollbar-color: transparent transparent;
+}
+
 .panel-row {
   display: flex;
   align-items: center;
