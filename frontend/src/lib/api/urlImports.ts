@@ -8,6 +8,8 @@ export interface URLImport {
   size: number;
   type: string;
   modified_ms?: number;
+  /** Tags of the post the link led to. */
+  tags?: string[];
 }
 
 export interface URLImportProgress {

@@ -1456,6 +1456,8 @@ export interface paths {
                                 type: string;
                                 /** Format: int64 */
                                 modified_ms?: number;
+                                /** @description For a link to a Danbooru or Gelbooru post, its tags of the kinds chosen in `uploads.booru_tags`. The upload does not add them by itself. */
+                                tags?: string[];
                             };
                             error?: {
                                 code: string;

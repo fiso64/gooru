@@ -373,6 +373,7 @@ func (c *Configuration) applicable(next Config) Config {
 	running.Logging = next.Logging
 	running.Uploads.MaxFileSizeBytes = next.Uploads.MaxFileSizeBytes
 	running.Uploads.PreserveModTime = next.Uploads.PreserveModTime
+	running.Uploads.BooruTags = next.Uploads.BooruTags
 	if sameUploadRoots(running.Uploads.Targets, next.Uploads.Targets) {
 		running.Uploads.Enabled = next.Uploads.Enabled
 		running.Uploads.Targets = next.Uploads.Targets

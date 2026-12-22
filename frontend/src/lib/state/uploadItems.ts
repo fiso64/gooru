@@ -99,6 +99,7 @@ export function stagedUploadItems(files: File[], targetID = '', queueTimeMs = Da
 export function stagedURLImportItems(imports: URLImport[], targetID = '', queueTimeMs = Date.now(), tags: string[] = []): UploadItem[] {
   return stagedUploadItems(imports.map(urlImportUploadFile), targetID, queueTimeMs, tags).map((item, index) => ({
     ...item,
+    tags: normalizeUploadItemTags([...tags, ...(imports[index].tags ?? [])]),
     size: imports[index].size,
     type: imports[index].type,
     previewFile: undefined,

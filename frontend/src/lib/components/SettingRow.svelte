@@ -25,8 +25,8 @@
   };
   const numeric = $derived(setting.type === 'int' || setting.type === 'bytes');
   const wide = $derived((setting.type === 'upload_targets' || setting.type === 'links') && !setting.locked);
-  // Upload folders and links are too long for a button.
-  const resetLabel = $derived(wide ? 'Reset' : `Reset to ${readableSetting(setting, setting.fallback)}`);
+  // Folders, links and sets of choices are too long for a button.
+  const resetLabel = $derived(wide || setting.type === 'choices' ? 'Reset' : `Reset to ${readableSetting(setting, setting.fallback)}`);
   const canReset = $derived(setting.stored && setting.locked !== 'policy' && setting.locked !== 'encryption');
   // Follows the slider while it is dragged; the value is stored on release.
   let sliding = $state<string | null>(null);

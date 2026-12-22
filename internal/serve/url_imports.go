@@ -55,6 +55,7 @@ type urlImport struct {
 	size    int64
 	kind    string
 	modTime time.Time
+	tags    []string
 	expiry  *time.Timer
 }
 
@@ -228,6 +229,8 @@ type URLImportDTO struct {
 	Size       int64  `json:"size"`
 	Type       string `json:"type"`
 	ModifiedMS int64  `json:"modified_ms,omitempty"`
+	// From the post the link led to, for the user to look over.
+	Tags []string `json:"tags,omitempty"`
 }
 
 // urlImportEvent is one line of the response to a download request.
@@ -308,7 +311,7 @@ func (s *Server) handleURLImportDownload(w http.ResponseWriter, r *http.Request)
 		}
 		return
 	}
-	file := &URLImportDTO{ID: entry.id, Name: entry.name, Size: entry.size, Type: entry.kind}
+	file := &URLImportDTO{ID: entry.id, Name: entry.name, Size: entry.size, Type: entry.kind, Tags: entry.tags}
 	if !entry.modTime.IsZero() {
 		file.ModifiedMS = entry.modTime.UnixMilli()
 	}
@@ -325,19 +328,29 @@ func (s *Server) downloadURLImport(ctx context.Context, target UploadTarget, add
 	}
 	ctx, cancel := context.WithCancelCause(ctx)
 	defer cancel(nil)
-	request, err := http.NewRequestWithContext(ctx, http.MethodGet, parsed.String(), nil)
+	post, err := s.booruPost(ctx, parsed)
 	if err != nil {
-		return nil, urlImportError{http.StatusBadRequest, "invalid_url", "the link is not valid"}
+		return nil, err
 	}
-	request.Header.Set("User-Agent", "Mozilla/5.0 (compatible; Gooru)")
-	request.Header.Set("Accept", "image/*,video/*,audio/*,*/*;q=0.8")
+	address = parsed.String()
+	if post != nil {
+		address = post.fileURL
+	}
+	request, err := newURLImportRequest(ctx, address)
+	if err != nil {
+		return nil, err
+	}
+	if post != nil {
+		// Gelbooru only gives files to its own pages.
+		request.Header.Set("Referer", post.page)
+	}
 	response, err := s.urlImports.client.Do(request)
 	if err != nil {
 		return nil, describeDownloadError(err)
 	}
 	defer response.Body.Close()
-	if response.StatusCode != http.StatusOK {
-		return nil, downloadError("the site answered %d %s", response.StatusCode, http.StatusText(response.StatusCode))
+	if err := checkDownloadStatus(response); err != nil {
+		return nil, err
 	}
 	limit := s.config().Uploads.MaxFileSizeBytes
 	if limit > 0 && response.ContentLength > limit {
@@ -352,6 +365,9 @@ func (s *Server) downloadURLImport(ctx context.Context, target UploadTarget, add
 		return nil, describeReadError(ctx)
 	}
 	name := urlImportName(response)
+	if post != nil {
+		name = post.name + path.Ext(name)
+	}
 	kind, ok := urlImportType(head, response.Header.Get("Content-Type"), name)
 	if !ok {
 		return nil, errURLImportNoMedia
@@ -394,7 +410,33 @@ func (s *Server) downloadURLImport(ctx context.Context, target UploadTarget, add
 	if modified, err := http.ParseTime(response.Header.Get("Last-Modified")); err == nil {
 		entry.modTime = modified
 	}
+	if post != nil {
+		entry.tags = post.libraryTags(s.config().Uploads.BooruTags)
+	}
 	return entry, nil
+}
+
+func newURLImportRequest(ctx context.Context, address string) (*http.Request, error) {
+	request, err := http.NewRequestWithContext(ctx, http.MethodGet, address, nil)
+	if err != nil {
+		return nil, urlImportError{http.StatusBadRequest, "invalid_url", "the link is not valid"}
+	}
+	// Sites behind Cloudflare let this through, but not the name of a browser.
+	request.Header.Set("User-Agent", "Mozilla/5.0 (compatible; Gooru)")
+	request.Header.Set("Accept", "image/*,video/*,audio/*,*/*;q=0.8")
+	return request, nil
+}
+
+func checkDownloadStatus(response *http.Response) error {
+	switch {
+	case response.StatusCode == http.StatusOK:
+		return nil
+	case response.Header.Get("Cf-Mitigated") == "challenge":
+		return downloadError("the site only lets browsers in right now")
+	case response.StatusCode == http.StatusTooManyRequests:
+		return downloadError("the site got too many requests; try again later")
+	}
+	return downloadError("the site answered %d %s", response.StatusCode, http.StatusText(response.StatusCode))
 }
 
 type urlImportBody struct {

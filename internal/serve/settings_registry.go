@@ -100,6 +100,8 @@ var settingDefinitions = []settingDefinition{
 		Description: "0 means no limit."},
 	{Name: "uploads.preserve_modtime", Label: "Keep file modification times", Group: groupUploads, Type: SettingBool,
 		Description: ""},
+	{Name: "uploads.booru_tags", Label: "Tags from booru posts", Group: groupUploads, Type: SettingChoices, Choices: booruTagKinds,
+		Description: "Added when you paste a link to a Danbooru or Gelbooru post."},
 
 	{Name: "media.thumbnail_sizes", Label: "Thumbnail sizes", Group: groupMedia, Type: SettingInts, Min: 1, Max: 4096, Unit: "px",
 		Description: "The first is made in the background."},

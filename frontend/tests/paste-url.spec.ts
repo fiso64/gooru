@@ -28,7 +28,7 @@ async function openApp(page: Page, path = '/') {
     if (name === 'page' && downloads.filter((item) => item === name).length === 1) {
       return route.fulfill(json({ error: { code: 'not_media', message: 'the link does not lead to an image' } }, 422));
     }
-    return route.fulfill({ contentType: 'application/x-ndjson', body: `${JSON.stringify({ name, total: 2048 })}\n${JSON.stringify({ file: { id: `id-${name}`, name, size: 2048, type: 'image/png' } })}\n` });
+    return route.fulfill({ contentType: 'application/x-ndjson', body: `${JSON.stringify({ name, total: 2048 })}\n${JSON.stringify({ file: { id: `id-${name}`, name, size: 2048, type: 'image/png', tags: name === '12' ? ['artist:some_one', 'car'] : undefined } })}\n` });
   });
   await page.route('**/api/v1/uploads', (route) => {
     if (route.request().headers()['x-gooru-upload-reserve']) return route.fulfill(json({ id: 'operation-1', status: 'pending' }, 202));
@@ -105,4 +105,14 @@ test('reloading the page releases downloads', async ({ page }) => {
   await expect(page.getByTestId('staged-upload-list')).toBeVisible();
   await page.reload();
   await expect.poll(() => released).toEqual(['id-one.png']);
+});
+
+test('a link to a post brings its tags, which can be changed before the upload', async ({ page }) => {
+  const { uploads } = await openApp(page, '/upload');
+  expect(await paste(page, 'https://danbooru.test/12')).toBe(true);
+  const row = page.locator('.upload-row').filter({ hasText: 'artist:some_one' });
+  await expect(row).toContainText('car');
+  await page.getByRole('button', { name: 'Upload 1 file' }).click();
+  await expect.poll(() => uploads.length).toBe(1);
+  expect(uploads[0]).toContain('artist:some_one');
 });

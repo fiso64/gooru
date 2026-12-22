@@ -1,7 +1,7 @@
 import type { CustomLink, Setting, UploadFolder } from '$lib/api/types';
 
 const mebibyte = 1024 * 1024;
-const acronyms: Record<string, string> = { ui: 'UI', jpeg: 'JPEG', png: 'PNG', saucenao: 'SauceNAO', iqdb: 'IQDB', google_lens: 'Google Lens' };
+const acronyms: Record<string, string> = { ui: 'UI', jpeg: 'JPEG', png: 'PNG', saucenao: 'SauceNAO', iqdb: 'IQDB', google_lens: 'Google Lens', source: 'Post link' };
 
 /** "fit_window" as "Fit window". */
 export function choiceLabel(value: string): string {
