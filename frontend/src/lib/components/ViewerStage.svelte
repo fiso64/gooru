@@ -142,11 +142,16 @@
     inset: isFullscreen ? 0 : 36,
     maxScale: preserveNativeViewerSize(renderedFile) ? 1 : Number.POSITIVE_INFINITY
   }));
-  const comicVisualWidth = $derived(((((geometry.rotation % 360) + 360) % 360 === 90 || ((geometry.rotation % 360) + 360) % 360 === 270) ? geometry.height : geometry.width) * zoom);
-  const comicVisualHeight = $derived(((((geometry.rotation % 360) + 360) % 360 === 90 || ((geometry.rotation % 360) + 360) % 360 === 270) ? geometry.width : geometry.height) * zoom);
-  const comicReadStyle = $derived(comicVisualWidth > 0 && comicVisualHeight > 0
-    ? `top:${Math.max(12, (stageHeight - comicVisualHeight) / 2 + 12)}px;right:${Math.max(12, (stageWidth - comicVisualWidth) / 2 + 12)}px`
-    : '');
+  // At the top right of the cover, within the frame that the controls are in.
+  const comicReadStyle = $derived.by(() => {
+    if (geometry.width <= 0 || geometry.height <= 0) return '';
+    const sideways = quarterTurn && !isFullscreen;
+    const coverWidth = (sideways ? geometry.height : geometry.width) * zoom;
+    const coverHeight = (sideways ? geometry.width : geometry.height) * zoom;
+    const frameWidth = controlsSideways ? stageHeight : stageWidth;
+    const frameHeight = controlsSideways ? stageWidth : stageHeight;
+    return `top:${Math.max(12, (frameHeight - coverHeight) / 2 + 12)}px;right:${Math.max(12, (frameWidth - coverWidth) / 2 + 12)}px`;
+  });
   const fitGeometry = $derived(viewerGeometry({
     intrinsicWidth,
     intrinsicHeight,
@@ -975,17 +980,19 @@
   </div>
 
   {#if comicAvailable && !comicEntered}
-    <button class="comic-read-button" type="button" style={comicReadStyle} disabled={comicLoading} aria-label="Read comic" onclick={(event) => { onToggleComic?.(); restoreStageFocusAfterPointer(event); }}>
-      <svg class="icon" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.55" aria-hidden="true">
-        <path d="M4.2 3.8h7.1a2 2 0 0 1 2 2v10.4H6.2a2 2 0 0 1-2-2V3.8Z"/>
-        <path d="M13.3 5.8h2.5v10.4h-7a2.6 2.6 0 0 0-2.6 0"/>
-      </svg>
-      <span>{comicLoading ? 'Loading comic…' : 'Read comic'}</span>
-      <svg class="icon enter-arrow" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.55" aria-hidden="true">
-        <path d="M4 10h11M11 6l4 4-4 4"/>
-      </svg>
-    </button>
-    {#if comicError}<div class="comic-error-overlay" role="alert">{comicError}</div>{/if}
+    <div class="viewer-controls-frame" style={controlsFrameStyle}>
+      <button class="comic-read-button" type="button" style={comicReadStyle} disabled={comicLoading} aria-label="Read comic" onclick={(event) => { onToggleComic?.(); restoreStageFocusAfterPointer(event); }}>
+        <svg class="icon" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.55" aria-hidden="true">
+          <path d="M4.2 3.8h7.1a2 2 0 0 1 2 2v10.4H6.2a2 2 0 0 1-2-2V3.8Z"/>
+          <path d="M13.3 5.8h2.5v10.4h-7a2.6 2.6 0 0 0-2.6 0"/>
+        </svg>
+        <span>{comicLoading ? 'Loading comic…' : 'Read comic'}</span>
+        <svg class="icon enter-arrow" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.55" aria-hidden="true">
+          <path d="M4 10h11M11 6l4 4-4 4"/>
+        </svg>
+      </button>
+      {#if comicError}<div class="comic-error-overlay" role="alert">{comicError}</div>{/if}
+    </div>
   {/if}
 
   {#if renderedFile.media_kind === 'video' || comicEntered}
