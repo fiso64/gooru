@@ -151,7 +151,7 @@ func (s *Server) stageMultipartUpload(r *http.Request) (tags []string, saved []s
 			continue
 		}
 		fileCount++
-		streamedFile, fileErr := s.streamUploadPart(stagingTarget, fileName, part)
+		streamedFile, fileErr := s.receiveUploadPart(r, stagingTarget, fileName, part)
 		_ = part.Close()
 		if fileErr != nil {
 			return nil, saved, fileErr

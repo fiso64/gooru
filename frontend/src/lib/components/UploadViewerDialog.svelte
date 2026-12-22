@@ -6,6 +6,8 @@
   import ViewerStage from './ViewerStage.svelte';
   import { ApiClient } from '$lib/api/client';
   import type { FileItem } from '$lib/api/types';
+  import { urlImportContentURL } from '$lib/api/urlImports';
+  import { heldURLImportID } from '$lib/state/uploadItems';
   import { authState } from '$lib/stores/auth';
   import { runtimeConfig } from '$lib/stores/runtimeConfig';
   import type { UploadItem } from '$lib/state/uploadItems';
@@ -115,8 +117,9 @@
   $effect(() => {
     const item = activeItem;
     const file = item?.previewFile;
-    if (!item || !file || !uploadItemHasLocalViewer(item)) {
-      localURL = '';
+    const urlImportID = item && heldURLImportID(item);
+    if (!item || !uploadItemHasLocalViewer(item) || !file) {
+      localURL = urlImportID ? urlImportContentURL(urlImportID) : '';
       return;
     }
     const url = URL.createObjectURL(file);

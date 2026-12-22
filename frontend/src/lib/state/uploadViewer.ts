@@ -1,4 +1,4 @@
-import type { UploadItem } from './uploadItems';
+import { heldURLImportID, type UploadItem } from './uploadItems';
 
 export type UploadViewerScope = 'staged' | 'queue';
 
@@ -7,8 +7,8 @@ export function uploadViewerScope(item: UploadItem): UploadViewerScope {
 }
 
 export function uploadItemHasLocalViewer(item: UploadItem): boolean {
-  if (!item.previewFile) return false;
-  const mediaType = (item.previewFile.type || item.type).trim().toLowerCase();
+  if (!item.previewFile && !heldURLImportID(item)) return false;
+  const mediaType = (item.previewFile?.type || item.type).trim().toLowerCase();
   return mediaType.startsWith('image/') || mediaType.startsWith('video/') || mediaType.startsWith('audio/');
 }
 

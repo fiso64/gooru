@@ -1,0 +1,108 @@
+import { expect, test, type Page } from '@playwright/test';
+
+const session = {
+  user: { id: 'usr_test', username: 'mac', role: 'admin' },
+  capabilities: { upload: true, tag: true, delete: true, admin: true },
+  csrf_token: 'csrf-one'
+};
+const picture = '<svg xmlns="http://www.w3.org/2000/svg" width="96" height="64"><rect width="96" height="64" fill="teal"/></svg>';
+
+async function openApp(page: Page, path = '/') {
+  const downloads: string[] = [];
+  const released: string[] = [];
+  const uploads: string[] = [];
+  const json = (body: unknown, status = 200) => ({ status, contentType: 'application/json', body: JSON.stringify(body) });
+  await page.route('**/api/v1/**', (route) => route.fulfill(json({ items: [], files: [], tags: [], settings: [], total_count: 0 })));
+  await page.route('**/api/v1/auth/me', (route) => route.fulfill(json(session)));
+  await page.route('**/api/v1/ui-config', (route) => route.fulfill(json({})));
+  await page.route('**/api/v1/upload-targets', (route) => route.fulfill(json({ items: [{ id: 'default', name: 'Default', added_at_strategy: 'queue', default_tags: [] }] })));
+  await page.route('**/api/v1/url-imports/*/content', (route) => route.fulfill({ contentType: 'image/svg+xml', body: picture }));
+  await page.route('**/api/v1/url-imports', (route) => {
+    const body = route.request().postDataJSON();
+    if (route.request().method() === 'DELETE') {
+      released.push(...body.ids);
+      return route.fulfill({ status: 204 });
+    }
+    const name = new URL(body.url).pathname.slice(1);
+    downloads.push(name);
+    if (name === 'page' && downloads.filter((item) => item === name).length === 1) {
+      return route.fulfill(json({ error: { code: 'not_media', message: 'the link does not lead to an image' } }, 422));
+    }
+    return route.fulfill({ contentType: 'application/x-ndjson', body: `${JSON.stringify({ name, total: 2048 })}\n${JSON.stringify({ file: { id: `id-${name}`, name, size: 2048, type: 'image/png' } })}\n` });
+  });
+  await page.route('**/api/v1/uploads', (route) => {
+    if (route.request().headers()['x-gooru-upload-reserve']) return route.fulfill(json({ id: 'operation-1', status: 'pending' }, 202));
+    uploads.push(route.request().postDataBuffer()?.toString() ?? '');
+    return route.fulfill(json({ affected_count: 1, files: [{ id: 'file-one', name: 'one.png', size: 2048, target_id: 'default', status: 'imported' }] }));
+  });
+  await page.goto(path);
+  await expect(page.locator('.app-shell, .main').first()).toBeVisible();
+  return { downloads, released, uploads };
+}
+
+function paste(page: Page, text: string) {
+  return page.evaluate((value) => {
+    const clipboardData = new DataTransfer();
+    clipboardData.setData('text/plain', value);
+    const event = new ClipboardEvent('paste', { clipboardData, bubbles: true, cancelable: true });
+    (document.activeElement ?? document.body).dispatchEvent(event);
+    return event.defaultPrevented;
+  }, text);
+}
+
+test('links pasted anywhere are downloaded, can be viewed, and are uploaded by reference', async ({ page }) => {
+  const { downloads, released, uploads } = await openApp(page);
+  expect(await paste(page, 'just text')).toBe(false);
+  await page.getByLabel('Search library').focus();
+  expect(await paste(page, 'https://a.test/one.png')).toBe(false);
+  await page.getByLabel('Search library').blur();
+
+  expect(await paste(page, 'https://a.test/one.png\nhttps://a.test/two.png')).toBe(true);
+  await expect(page).toHaveURL(/\/upload/);
+  const rows = page.getByTestId('staged-upload-list').locator('.upload-row');
+  await expect(rows).toHaveCount(2);
+  expect(downloads).toEqual(['one.png', 'two.png']);
+  await expect(page.getByText('Staged · 2 files · 4.0 KB')).toBeVisible();
+  // Previews load once their row is near the visible part of the page.
+  await rows.first().scrollIntoViewIfNeeded();
+  await expect.poll(() => rows.first().locator('img').evaluate((image: HTMLImageElement) => image.naturalWidth)).toBe(96);
+
+  await page.getByRole('button', { name: 'Preview one.png' }).click();
+  await expect(page.getByRole('dialog', { name: 'one.png' }).locator('img').first()).toHaveAttribute('src', /url-imports\/id-one\.png\/content/);
+  await page.keyboard.press('Escape');
+
+  await page.getByRole('button', { name: 'Remove two.png from staging' }).click();
+  await expect.poll(() => released).toEqual(['id-two.png']);
+
+  await page.getByRole('button', { name: 'Upload 1 file' }).click();
+  await expect.poll(() => uploads.length).toBe(1);
+  expect(uploads[0]).toContain('application/vnd.gooru.url-import');
+  expect(uploads[0]).toContain('id-one.png');
+  await expect.poll(() => released).toEqual(['id-two.png', 'id-one.png']);
+  await expect(page.getByTestId('upload-queue-list').locator('img')).toHaveAttribute('src', '/api/v1/files/file-one/thumbnail');
+});
+
+test('the Paste URL dialog checks links, and failed downloads can be retried', async ({ page }) => {
+  await openApp(page, '/upload');
+  await page.getByRole('button', { name: 'Paste URL' }).click();
+  const dialog = page.getByRole('dialog', { name: 'Paste URLs' });
+  await dialog.getByLabel('Links').fill('a.test/page');
+  await dialog.getByRole('button', { name: 'Download' }).click();
+  await expect(dialog).toContainText('Not a web link: a.test/page');
+  await dialog.getByLabel('Links').fill('https://a.test/page');
+  await dialog.getByLabel('Links').press('Control+Enter');
+  await expect(dialog).toHaveCount(0);
+  const downloads = page.getByRole('region', { name: 'Downloads' });
+  await expect(downloads).toContainText('the link does not lead to an image');
+  await downloads.getByRole('button', { name: 'Retry' }).click();
+  await expect(downloads).toHaveCount(0);
+  await expect(page.getByTestId('staged-upload-list').locator('.upload-row')).toHaveCount(1);
+});
+
+test('reloading the page releases downloads', async ({ page }) => {
+  const { released } = await openApp(page, '/upload');
+  await paste(page, 'https://a.test/one.png');
+  await expect(page.getByTestId('staged-upload-list')).toBeVisible();
+  await page.reload();
+  await expect.poll(() => released).toEqual(['id-one.png']);
+});

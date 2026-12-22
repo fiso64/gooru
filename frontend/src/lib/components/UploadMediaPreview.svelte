@@ -1,12 +1,16 @@
 <script lang="ts">
   import { onMount } from 'svelte';
   import Icon from './Icon.svelte';
-  import type { UploadItem } from '$lib/state/uploadItems';
+  import { heldURLImportID, type UploadItem } from '$lib/state/uploadItems';
+  import { urlImportContentURL } from '$lib/api/urlImports';
 
   let { file, item } = $props<{ file?: File; item: UploadItem }>();
   let host = $state<HTMLDivElement | undefined>();
   let visible = $state(false);
   let previewURL = $state('');
+  // Pasted links have no local file: the server has it, first as a download and
+  // then in the library, where thumbnails are always images.
+  const libraryThumbnail = $derived(item.urlImportID && item.remoteFileID ? `/api/v1/files/${encodeURIComponent(item.remoteFileID)}/thumbnail` : '');
 
   onMount(() => {
     const node = host;
@@ -23,6 +27,11 @@
 
   $effect(() => {
     const source = file;
+    const urlImportID = heldURLImportID(item);
+    if (visible && (urlImportID || libraryThumbnail)) {
+      previewURL = urlImportID ? urlImportContentURL(urlImportID) : libraryThumbnail;
+      return;
+    }
     if (!visible || !source || (!source.type.startsWith('image/') && !source.type.startsWith('video/'))) {
       previewURL = '';
       return;
@@ -45,10 +54,10 @@
 </script>
 
 <div bind:this={host} class="thumb-tile" data-upload-preview>
-  {#if previewURL && item.type?.startsWith('video/')}
+  {#if previewURL && item.type?.startsWith('video/') && !libraryThumbnail}
     <!-- svelte-ignore a11y_media_has_caption -->
     <video src={previewURL} muted playsinline preload="metadata"></video>
-  {:else if previewURL && item.type?.startsWith('image/')}
+  {:else if previewURL && (item.type?.startsWith('image/') || libraryThumbnail)}
     <img src={previewURL} alt="" loading="lazy" decoding="async" />
   {:else}
     <Icon name={itemIcon()} size={18} />
