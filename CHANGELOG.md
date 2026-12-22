@@ -8,6 +8,10 @@
 - Tags can be renamed and hidden from the Tags page.
 - Settings can be changed in the web interface. `server.settings_policy` decides whether they or the config file win (`prefer_ui`, `prefer_config`, `config_only`).
 
+### Changed
+
+- Editing the tags of a single file from the library saves each change immediately, like the viewer does.
+
 ## [0.1.2]
 
 ### Fixed

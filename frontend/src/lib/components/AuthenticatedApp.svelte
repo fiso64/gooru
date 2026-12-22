@@ -39,7 +39,6 @@
   import { errorMessage } from '$lib/utils/format';
   import { matchesShortcut, matchesShortcutCode, isEditableShortcutTarget, libraryShortcutAction } from '$lib/utils/keyboard';
   import { queryWithoutSidebarKind } from '$lib/utils/sidebarKinds';
-  import { tagEditDelta } from '$lib/utils/tagEdit';
   import { useQueryClient } from '@tanstack/svelte-query';
   import type { FileItem, Job, SavedSearchRequest } from '$lib/api/types';
 
@@ -89,7 +88,7 @@
     name: string;
     previousQuery: string;
   }>({ kind: 'none', value: '', error: '', busy: false, id: '', name: '', previousQuery: '' });
-  let fileTagDialog = $state<{ file: FileItem | null; mode: 'add' | 'remove'; fromSelection: boolean; busy: boolean; error: string }>({ file: null, mode: 'add', fromSelection: false, busy: false, error: '' });
+  let fileTagDialog = $state<{ file: FileItem | null; mode: 'add' | 'remove'; fromSelection: boolean; initialTags: string }>({ file: null, mode: 'add', fromSelection: false, initialTags: '' });
 
   const filesQuery = createFilesQuery(
     () => Boolean($authState.user),
@@ -291,13 +290,17 @@
   }
 
   function openFileTagDialog(file: FileItem, mode: 'add' | 'remove', fromSelection: boolean) {
-    fileTagDialog = { file, mode, fromSelection, busy: false, error: '' };
+    fileTagDialog = { file, mode, fromSelection, initialTags: file.tags.join(' ') };
   }
 
   function closeFileTagDialog() {
-    const fileID = fileTagDialog.file?.id;
-    fileTagDialog = { file: null, mode: 'add', fromSelection: false, busy: false, error: '' };
-    if (!fileID) return;
+    const { file, fromSelection, initialTags } = fileTagDialog;
+    fileTagDialog = { file: null, mode: 'add', fromSelection: false, initialTags: '' };
+    if (!file) return;
+    const fileID = file.id;
+    // Drafts are shared with the viewer; an abandoned one must not turn up there.
+    tagWorkflow.updateDraft(fileID, '');
+    if (fromSelection && file.tags.join(' ') !== initialTags) library.clearSelection();
     void tick().then(() => {
       const target = Array.from(document.querySelectorAll<HTMLElement>('.thumb-open[data-file-id]'))
         .find((element) => element.dataset.fileId === fileID);
@@ -333,32 +336,6 @@
     }
     if (mode === 'add') bulkTagSelected();
     else bulkUntagSelected();
-  }
-
-  async function submitFileTagDialog(tags: string[], initialTags: string[]) {
-    const { file, fromSelection } = fileTagDialog;
-    if (!file || fileTagDialog.busy) return;
-    const { add: tagsToAdd, remove: tagsToRemove } = tagEditDelta(initialTags, tags);
-    if (!tagsToAdd.length && !tagsToRemove.length) {
-      closeFileTagDialog();
-      return;
-    }
-    fileTagDialog = { ...fileTagDialog, busy: true, error: '' };
-    try {
-      if (tagsToAdd.length) {
-        await tagMutation.mutateAsync({ operation: 'add', body: { file_ids: [file.id], tags: tagsToAdd } });
-        file.tags = Array.from(new Set([...file.tags, ...tagsToAdd]));
-      }
-      if (tagsToRemove.length) {
-        await tagMutation.mutateAsync({ operation: 'remove', body: { file_ids: [file.id], tags: tagsToRemove } });
-        const removedTags = new Set(tagsToRemove);
-        file.tags = file.tags.filter((tag) => !removedTags.has(tag));
-      }
-      if (fromSelection) library.clearSelection();
-      closeFileTagDialog();
-    } catch (error) {
-      fileTagDialog = { ...fileTagDialog, busy: false, error: errorMessage(error) };
-    }
   }
 
   function handleKeydown(event: KeyboardEvent) {
@@ -1040,14 +1017,18 @@
   {/if}
 
   {#if fileTagDialog.file}
+    {@const file = fileTagDialog.file}
     <FileTagDialog
-      file={fileTagDialog.file}
+      {file}
       tagCandidates={tagsQuery.data?.tags ?? []}
       initialMode={fileTagDialog.mode}
-      busy={fileTagDialog.busy}
-      error={fileTagDialog.error}
-      onCancel={closeFileTagDialog}
-      onConfirm={submitFileTagDialog}
+      draft={tagWorkflow.drafts[file.id] ?? ''}
+      busy={Boolean(tagWorkflow.busy[file.id])}
+      error={tagWorkflow.errors[file.id] ?? ''}
+      onInput={(value) => tagWorkflow.updateDraft(file.id, value)}
+      onMutate={(operation, tags) => tagWorkflow.mutateFileTags(file, operation, tags, (variables) => tagMutation.mutateAsync(variables))}
+      onRemoveTag={(tag) => tagWorkflow.removeTag(file, tag, (variables) => tagMutation.mutateAsync(variables))}
+      onClose={closeFileTagDialog}
     />
   {/if}
 

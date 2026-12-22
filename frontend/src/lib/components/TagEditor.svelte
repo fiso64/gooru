@@ -13,6 +13,7 @@
     tags,
     existingTags,
     mode = 'add',
+    underlineShortcuts = false,
     onInput,
     onCommit,
     onModeToggle
@@ -25,6 +26,8 @@
     tags: TagCandidate[];
     existingTags: string[];
     mode?: 'add' | 'remove';
+    /** Underline t and u where those keys focus this input. */
+    underlineShortcuts?: boolean;
     onInput: (value: string) => void;
     onCommit: (value: string) => void;
     onModeToggle?: () => void;
@@ -82,7 +85,7 @@
       onKeydown={handleInputKeydown}
     />
     {#if !draft}
-      <span class="tag-mode-hint" aria-hidden="true">add <u>t</u>ag · <u>u</u>ntag</span>
+      <span class="tag-mode-hint" class:underline-shortcuts={underlineShortcuts} aria-hidden="true">add <span>t</span>ag (+) ⋅ <span>u</span>ntag (-)</span>
     {/if}
   </div>
   {#if error}<p class="form-error">{error}</p>{/if}
@@ -154,7 +157,8 @@
     white-space: nowrap;
   }
 
-  .tag-mode-hint u {
+  .tag-mode-hint.underline-shortcuts span {
+    text-decoration: underline;
     text-underline-offset: 2px;
   }
 </style>
