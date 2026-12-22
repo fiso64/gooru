@@ -1,12 +1,12 @@
 <script lang="ts">
-  import { onMount } from 'svelte';
+  import { onMount, setContext } from 'svelte';
   import AuthenticatedApp from './AuthenticatedApp.svelte';
   import AuthPanel from './AuthPanel.svelte';
   import SessionLoading from './SessionLoading.svelte';
   import { ApiClient } from '$lib/api/client';
   import { setOpaqueURLState, setProtectedReadTransport } from '$lib/api/privacy';
   import { authState } from '$lib/stores/auth';
-  import { defaultGridSize, effectiveGridSize, normalizeConfiguredUITheme, normalizeGridType, normalizeItemsPerPage, normalizePaginationMode, normalizeThumbnailSizes, normalizeUITheme, runtimeCapability, runtimeConfig, type ConfiguredUITheme, type GridType, type UITheme } from '$lib/stores/runtimeConfig';
+  import { defaultGridSize, effectiveGridSize, normalizeConfiguredUITheme, normalizeGridType, normalizeItemsPerPage, normalizePaginationMode, normalizeThumbnailSizes, normalizeUITheme, runtimeCapability, refreshRuntimeConfigKey, runtimeConfig, type ConfiguredUITheme, type GridType, type RefreshRuntimeConfig, type UITheme } from '$lib/stores/runtimeConfig';
   import { errorMessage } from '$lib/utils/format';
   import { accentTheme, type AccentTheme } from '$lib/utils/theme';
   import type { ViewerConfiguredFitMode } from '$lib/utils/viewer';
@@ -90,6 +90,11 @@
       faviconHref = '/favicon.svg';
     }
   }
+
+  setContext<RefreshRuntimeConfig>(refreshRuntimeConfigKey, async () => {
+    const response = await fetch('/api/v1/ui-config', { credentials: 'same-origin' });
+    if (response.ok) await applyRuntimeConfig(await response.json() as UIConfig);
+  });
 
   onMount(() => {
     const configPromise = fetch('/api/v1/ui-config', { credentials: 'same-origin' })

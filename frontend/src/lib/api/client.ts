@@ -15,6 +15,8 @@ import type {
   SavedSearch,
   SavedSearchRequest,
   SavedSearchesResponse,
+  SettingChange,
+  SettingsResponse,
   SuggestionsResponse,
   TagListResponse,
   TagMutationOperation,
@@ -84,6 +86,16 @@ export class ApiClient {
         params: { header: this.csrfHeaderParam('POST') },
         body: { current_password: currentPassword, new_password: newPassword }
       })
+    );
+  }
+
+  async getSettings(): Promise<SettingsResponse> {
+    return this.unwrap(this.client.GET('/settings'));
+  }
+
+  async updateSettings(changes: SettingChange[]): Promise<SettingsResponse> {
+    return this.unwrap(
+      this.client.PATCH('/settings', { params: { header: this.csrfHeaderParam('PATCH') }, body: { changes } })
     );
   }
 

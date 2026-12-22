@@ -38,7 +38,7 @@ var serveCmd = &cobra.Command{
 			fmt.Print(string(data))
 			return nil
 		}
-		cfg, err := serve.LoadConfig(configPath, dbPath, serve.Overrides{
+		configuration, cfg, err := loadLayeredConfig(serve.Overrides{
 			Listen:       serveFlags.listen,
 			PublicURL:    serveFlags.publicURL,
 			AuthToken:    serveFlags.authToken,
@@ -48,10 +48,16 @@ var serveCmd = &cobra.Command{
 			return err
 		}
 
-		logger := slog.New(slog.NewTextHandler(cmd.ErrOrStderr(), &slog.HandlerOptions{Level: cfg.Logging.SlogLevel()}))
+		var logLevel slog.LevelVar
+		logLevel.Set(cfg.Logging.SlogLevel())
+		logger := slog.New(slog.NewTextHandler(cmd.ErrOrStderr(), &slog.HandlerOptions{Level: &logLevel}))
 		previousLogger := slog.Default()
 		slog.SetDefault(logger)
 		defer slog.SetDefault(previousLogger)
+
+		if ignored := configuration.Ignored(); len(ignored) > 0 {
+			logger.Warn("skipped stored settings that are no longer valid", "settings", ignored)
+		}
 
 		ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 		defer stop()
@@ -78,6 +84,9 @@ var serveCmd = &cobra.Command{
 			serverCfg.Encryption.Key = keys.Media
 		}
 		server := serve.NewServerWithLibrary(serverCfg, serve.NewGooruLibrary(client, verbose))
+		server.SetConfiguration(configuration, client, func(running serve.Config) {
+			logLevel.Set(running.Logging.SlogLevel())
+		})
 		if cfg.Auth.Enabled {
 			authStore, err := openConfiguredAuthStore(cfg, verbose)
 			if err != nil {

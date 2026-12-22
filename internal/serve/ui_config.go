@@ -28,26 +28,26 @@ type UIConfigResponse struct {
 
 func (s *Server) handleUIConfig(w http.ResponseWriter, r *http.Request) {
 	capabilities := make([]string, 0, 1)
-	if s.cfg.Media.PreviewEnabled {
+	if s.config().Media.PreviewEnabled {
 		capabilities = append(capabilities, UICapabilityPreviewImages)
 	}
 	writeJSON(w, http.StatusOK, UIConfigResponse{
-		UITheme:                  s.cfg.UI.Theme,
-		AccentColor:              s.cfg.UI.AccentColor,
-		FontStyle:                s.cfg.UI.FontStyle,
-		FontStyleConfigured:      s.cfg.UI.FontStyleConfigured,
-		LoadFullMediaByDefault:   s.cfg.UI.LoadFullMediaByDefault,
-		FullscreenMediaByDefault: s.cfg.UI.FullscreenMediaByDefault,
-		HoverPlayVideos:          s.cfg.UI.HoverPlayVideos,
-		HoverPlayGIFs:            s.cfg.UI.HoverPlayGIFs,
-		ViewerFitMode:            s.cfg.UI.ViewerFitMode,
-		ViewerActualSizeFitCap:   s.cfg.UI.ViewerActualSizeFitCap,
-		ViewerScaling:            s.cfg.UI.ViewerScaling,
-		GridSize:                 s.cfg.UI.GridSize,
-		GridType:                 s.cfg.UI.GridType,
-		PaginationMode:           s.cfg.UI.PaginationMode,
-		ItemsPerPage:             s.cfg.UI.ItemsPerPage,
-		ThumbnailSizes:           s.cfg.Media.ThumbnailSizes,
+		UITheme:                  s.config().UI.Theme,
+		AccentColor:              s.config().UI.AccentColor,
+		FontStyle:                s.config().UI.FontStyle,
+		FontStyleConfigured:      s.config().UI.FontStyleConfigured,
+		LoadFullMediaByDefault:   s.config().UI.LoadFullMediaByDefault,
+		FullscreenMediaByDefault: s.config().UI.FullscreenMediaByDefault,
+		HoverPlayVideos:          s.config().UI.HoverPlayVideos,
+		HoverPlayGIFs:            s.config().UI.HoverPlayGIFs,
+		ViewerFitMode:            s.config().UI.ViewerFitMode,
+		ViewerActualSizeFitCap:   s.config().UI.ViewerActualSizeFitCap,
+		ViewerScaling:            s.config().UI.ViewerScaling,
+		GridSize:                 s.config().UI.GridSize,
+		GridType:                 s.config().UI.GridType,
+		PaginationMode:           s.config().UI.PaginationMode,
+		ItemsPerPage:             s.config().UI.ItemsPerPage,
+		ThumbnailSizes:           s.config().Media.ThumbnailSizes,
 		ProtectedMode:            s.cfg.Encryption.Enabled,
 		OpaqueURLState:           s.cfg.Encryption.Enabled && s.cfg.Encryption.OpaqueURLState,
 		Capabilities:             capabilities,

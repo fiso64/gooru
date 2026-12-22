@@ -94,11 +94,11 @@ func (s *Server) handleDurableUpload(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusServiceUnavailable, "service_unavailable", "background operation service is not configured", nil)
 		return
 	}
-	if !s.cfg.Uploads.Enabled {
+	if !s.config().Uploads.Enabled {
 		writeError(w, http.StatusForbidden, "uploads_disabled", "uploads are disabled", nil)
 		return
 	}
-	if !hasUploadTarget(s.cfg.Uploads.Targets) {
+	if !hasUploadTarget(s.config().Uploads.Targets) {
 		writeError(w, http.StatusForbidden, "uploads_disabled", "upload target is not configured", nil)
 		return
 	}
