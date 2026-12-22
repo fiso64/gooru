@@ -183,3 +183,53 @@ func TestSavedSearchReorderPersistsWithoutRewritingMetadata(t *testing.T) {
 		t.Fatalf("duplicate reorder error = %v, want ErrInvalidSavedSearchOrder", err)
 	}
 }
+
+func TestRenamingSavedSearchUpdatesReferences(t *testing.T) {
+	dbPath := filepath.Join(t.TempDir(), "gooru.db")
+	if err := Init(dbPath, types.StrategyPartial, false); err != nil {
+		t.Fatalf("init db: %v", err)
+	}
+	client, err := New(dbPath, false)
+	if err != nil {
+		t.Fatalf("open client: %v", err)
+	}
+	defer client.Close()
+	for _, name := range []string{"alice", "bob"} {
+		if _, err := client.store.Exec(`INSERT INTO users (id, username, password_hash, role) VALUES (?, ?, ?, ?)`, "usr_"+name, name, "unused-test-hash", "admin"); err != nil {
+			t.Fatalf("insert user: %v", err)
+		}
+	}
+	create := func(user, name, query string) types.SavedSearch {
+		t.Helper()
+		item, err := client.CreateSavedSearchForUsername(user, name, query, "name", "asc")
+		if err != nil {
+			t.Fatalf("create %s: %v", name, err)
+		}
+		return item
+	}
+	cats := create("alice", "Cats", "cat")
+	create("alice", "Pets", "@saved:cats | dog")
+	create("bob", "Bobs", "@saved:Cats")
+
+	cats.Name = "Big cats"
+	if _, err := client.UpdateSavedSearch(cats); err != nil {
+		t.Fatalf("rename: %v", err)
+	}
+	for user, want := range map[string]string{"alice": `"@saved:Big cats" | dog`, "bob": "@saved:Cats"} {
+		items, err := client.ListSavedSearchesForUsername(user)
+		if err != nil {
+			t.Fatalf("list: %v", err)
+		}
+		if got := items[len(items)-1].Query; got != want {
+			t.Errorf("%s: query = %q, want %q", user, got, want)
+		}
+	}
+}
+
+func TestSavedSearchKeepsEverySortOfTheLibrary(t *testing.T) {
+	for _, sort := range []string{"added", "modified", "name", "size", "kind"} {
+		if got := NormalizeSavedSearchSort(sort); got != sort {
+			t.Errorf("NormalizeSavedSearchSort(%q) = %q", sort, got)
+		}
+	}
+}

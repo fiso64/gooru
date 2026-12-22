@@ -70,9 +70,9 @@
   }
 
   function hasOpenTagCompletions(target: EventTarget | null) {
+    // On the input itself, or on the search bar around it.
     return target instanceof HTMLInputElement
-      && target.getAttribute('aria-haspopup') === 'listbox'
-      && target.getAttribute('aria-expanded') === 'true';
+      && target.closest('[aria-haspopup="listbox"]')?.getAttribute('aria-expanded') === 'true';
   }
 
   onMount(() => {

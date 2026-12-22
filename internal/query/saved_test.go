@@ -100,3 +100,24 @@ func TestSavedMetaTagRequiresName(t *testing.T) {
 		t.Fatal("expected @saved: without a name to be invalid")
 	}
 }
+
+func TestRenameSavedSearch(t *testing.T) {
+	for _, test := range []struct{ expression, newName, want string }{
+		{"cat or  -@saved:Old", "New", "cat or  -@saved:New"},
+		{`("@Saved:old" | dog) & !@saved:OLD`, "Need for Speed", `("@saved:Need for Speed" | dog) & !"@saved:Need for Speed"`},
+		{"@saved:Older @saved:Old", "forget-me-not", `@saved:Older "@saved:forget-me-not"`},
+		{`"@saved:Older one" old saved:Old`, "New", `"@saved:Older one" old saved:Old`},
+		{"@saved:Old", `say "hi"`, `"@saved:say \"hi\""`},
+		{"", "New", ""},
+	} {
+		got := RenameSavedSearch(test.expression, "Old", test.newName)
+		if got != test.want {
+			t.Errorf("RenameSavedSearch(%q, Old, %q) = %q, want %q", test.expression, test.newName, got, test.want)
+		}
+		if got != "" {
+			if _, err := Parse(got); err != nil {
+				t.Errorf("renamed expression %q does not parse: %v", got, err)
+			}
+		}
+	}
+}

@@ -1,3 +1,4 @@
+import type { SavedSearch } from '$lib/api/types';
 import type { MetaTagDefinition } from '$lib/api/types';
 
 export type ShellTagLike = {
@@ -8,11 +9,7 @@ export type ShellTagLike = {
   count?: number;
 };
 
-export type ShellSavedSearch = {
-  id: string;
-  name: string;
-  query: string;
-};
+export type ShellSavedSearch = Pick<SavedSearch, 'id' | 'name' | 'query' | 'sort' | 'order'>;
 
 export type ShellCommonTag = {
   tag: string;
@@ -55,7 +52,7 @@ export type ShellLayoutModel = {
 
 export type ShellLayoutActions = {
   onNavigate: (route: ShellNavigationRoute) => void;
-  onSavedSearch: (query: string) => void;
+  onSavedSearch: (saved: ShellSavedSearch) => void;
   onCreateSavedSearch: () => void;
   onEditSavedSearch: (id: string) => void;
   onDeleteSavedSearch: (id: string, name: string) => void;

@@ -377,7 +377,10 @@ export function createLibraryWorkflow(
     route = 'library';
   }
 
-  function runSavedSearch(query: string) {
+  function runSavedSearch(saved: { query: string; sort: FileSort; order: SortOrder }) {
+    const { query } = saved;
+    sort = saved.sort;
+    order = saved.order;
     activeKind = '';
     searchDraft.set(query);
     suggestionSearch.set(query);

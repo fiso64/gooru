@@ -2,7 +2,8 @@
   import { tick, untrack } from 'svelte';
   import AppShell from '$lib/components/AppShell.svelte';
   import ActionDialog from '$lib/components/ActionDialog.svelte';
-  import SavedSearchDialog from '$lib/components/SavedSearchDialog.svelte';
+  import SavedSearchDialog, { type SavedSearchFields } from '$lib/components/SavedSearchDialog.svelte';
+  import { fileSortOptions, sortOrderLabel } from '$lib/utils/fileSort';
   import FileTagDialog from '$lib/components/FileTagDialog.svelte';
   import GlobalFileDrop from '$lib/components/GlobalFileDrop.svelte';
   import Icon from '$lib/components/Icon.svelte';
@@ -469,14 +470,20 @@
     if (saved) savedSearchDialog = { saved };
   }
 
-  async function saveSavedSearch(saved: SavedSearch | undefined, name: string, query: string) {
-    if (!saved) {
-      await createSavedSearchMutation.mutateAsync({ name, query, sort: library.sort, order: library.order });
+  async function saveSavedSearch(id: string | undefined, body: SavedSearchFields) {
+    if (!id) {
+      await createSavedSearchMutation.mutateAsync(body);
       return;
     }
-    const showing = library.route === 'library' && library.filterQuery() === saved.query;
-    await updateSavedSearchMutation.mutateAsync({ id: saved.id, body: { name, query, sort: saved.sort, order: saved.order } });
-    if (showing && query !== saved.query) library.runSavedSearch(query);
+    // Renaming one also changes the searches that refer to it, so the one shown
+    // in the library need not be the edited one.
+    const matching = library.route === 'library'
+      ? (savedSearchesQuery.data?.items ?? []).filter((item) => item.query === library.filterQuery())
+      : [];
+    const shown = matching.find((item) => item.id === id) ?? matching[0];
+    await updateSavedSearchMutation.mutateAsync({ id, body });
+    const now = shown && savedSearchesQuery.data?.items.find((item) => item.id === shown.id);
+    if (now && (now.query !== shown.query || now.sort !== shown.sort || now.order !== shown.order)) library.runSavedSearch(now);
   }
 
   function deleteSavedSearch(id: string, name: string) {
@@ -998,18 +1005,18 @@
               </button>
             {/if}
             <div class="seg" aria-label="Sort field">
-              {#each [{ value: 'added', label: 'Added' }, { value: 'name', label: 'Name' }, { value: 'size', label: 'Size' }] as option}
+              {#each fileSortOptions as option}
                 <button
                   class:active={library.sort === option.value}
                   type="button"
-                  onclick={() => (library.sort = option.value as FileSort)}
+                  onclick={() => (library.sort = option.value)}
                 >
                   {option.label}
                 </button>
               {/each}
             </div>
             <button class="g-btn g-btn-sm" type="button" title="Sort direction" onclick={() => (library.order = library.order === 'desc' ? 'asc' : 'desc')}>
-              <Icon name="sort" size={14} /> {library.order === 'desc' ? 'Newest' : 'Oldest'}
+              <Icon name="sort" size={14} /> {sortOrderLabel(library.sort, library.order)}
             </button>
             <GridViewMenu />
           </div>
@@ -1068,9 +1075,10 @@
     {@const saved = savedSearchDialog.saved}
     <SavedSearchDialog
       {saved}
-      currentQuery={library.filterQuery()}
+      {authScope}
+      current={{ query: library.filterQuery(), sort: library.sort, order: library.order }}
       others={(savedSearchesQuery.data?.items ?? []).filter((item) => item.id !== saved?.id)}
-      onSave={(name, query) => saveSavedSearch(saved, name, query)}
+      onSave={(body) => saveSavedSearch(saved?.id, body)}
       onClose={closeSavedSearchDialog}
     />
   {/if}

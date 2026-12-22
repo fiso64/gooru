@@ -64,7 +64,7 @@
     tags: ShellTagLike[];
     search: string;
     onRoute: (route: string) => void;
-    onSavedSearch: (query: string) => void;
+    onSavedSearch: (saved: ShellSavedSearch) => void;
     onCreateSavedSearch: () => void;
     onEditSavedSearch: (id: string) => void;
     onDeleteSavedSearch: (id: string, name: string) => void;

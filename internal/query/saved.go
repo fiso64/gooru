@@ -2,8 +2,11 @@ package query
 
 import (
 	"fmt"
+	"regexp"
 	"strconv"
 	"strings"
+
+	"github.com/alecthomas/participle/v2/lexer"
 )
 
 // SavedSearchResolver resolves a saved-search name to its stored query expression.
@@ -118,4 +121,47 @@ func Format(expr *Expression) string {
 		}
 	}
 	return strings.Join(orTerms, " | ")
+}
+
+const savedSearchPrefix = "@saved:"
+
+var plainSavedSearchName = regexp.MustCompile(`^[a-zA-Z0-9_.-]+$`)
+
+// RenameSavedSearch makes an expression refer to a saved search by its new
+// name. The rest of the text stays as it was written.
+func RenameSavedSearch(expression, oldName, newName string) string {
+	lex, err := queryLexer.LexString("", expression)
+	if err != nil {
+		return expression
+	}
+	tokens, err := lexer.ConsumeAll(lex)
+	if err != nil {
+		return expression
+	}
+	symbols := queryLexer.Symbols()
+	var out strings.Builder
+	end := 0
+	for _, token := range tokens {
+		value := token.Value
+		if token.Type == symbols["QuotedString"] {
+			if value, err = strconv.Unquote(value); err != nil {
+				continue
+			}
+		} else if token.Type != symbols["Tag"] {
+			continue
+		}
+		if len(value) < len(savedSearchPrefix) || !strings.EqualFold(value[:len(savedSearchPrefix)], savedSearchPrefix) ||
+			!strings.EqualFold(strings.TrimSpace(value[len(savedSearchPrefix):]), strings.TrimSpace(oldName)) {
+			continue
+		}
+		renamed := savedSearchPrefix + newName
+		// Outside quotes, a name that ends in "not" would be read as an operator.
+		if !plainSavedSearchName.MatchString(newName) || strings.HasSuffix(strings.ToLower(newName), "not") {
+			renamed = strconv.Quote(renamed)
+		}
+		out.WriteString(expression[end:token.Pos.Offset])
+		out.WriteString(renamed)
+		end = token.Pos.Offset + len(token.Value)
+	}
+	return out.String() + expression[end:]
 }
