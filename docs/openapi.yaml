@@ -1601,6 +1601,30 @@ paths:
           $ref: "#/components/responses/Unauthorized"
         "403":
           $ref: "#/components/responses/Forbidden"
+    delete:
+      summary: Delete the model and the index of smart search.
+      description: Only possible while smart search is turned off. Turning it on again downloads the model and looks at every file anew.
+      security:
+        - sessionAuth: []
+      parameters:
+        - $ref: "#/components/parameters/CSRF"
+      responses:
+        "200":
+          description: State of smart search after the deletion.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/SmartSearchStatusResponse"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "409":
+          description: Smart search is turned on.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
   /maintenance-jobs:
     get:
       summary: List manually runnable maintenance jobs.
@@ -2403,7 +2427,7 @@ components:
           description: True when this maintenance job already has a pending or running durable operation.
     SmartSearchStatusResponse:
       type: object
-      required: [enabled, files, indexed_files]
+      required: [enabled, files, indexed_files, stored_bytes]
       properties:
         enabled:
           type: boolean
@@ -2423,6 +2447,10 @@ components:
         indexed_files:
           type: integer
           description: Files it has looked at, including those it could not read.
+        stored_bytes:
+          type: integer
+          format: int64
+          description: What the model and the index take up, also while smart search is off.
         error:
           type: string
           description: Why the background job failed last. It is tried again a few times.

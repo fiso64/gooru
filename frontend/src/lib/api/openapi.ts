@@ -2344,7 +2344,44 @@ export interface paths {
         };
         put?: never;
         post?: never;
-        delete?: never;
+        /**
+         * Delete the model and the index of smart search.
+         * @description Only possible while smart search is turned off. Turning it on again downloads the model and looks at every file anew.
+         */
+        delete: {
+            parameters: {
+                query?: never;
+                header: {
+                    /** @description CSRF token returned by /auth/login or /auth/me. Required for cookie-authenticated mutating requests. */
+                    "X-Gooru-CSRF": components["parameters"]["CSRF"];
+                };
+                path?: never;
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description State of smart search after the deletion. */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["SmartSearchStatusResponse"];
+                    };
+                };
+                401: components["responses"]["Unauthorized"];
+                403: components["responses"]["Forbidden"];
+                /** @description Smart search is turned on. */
+                409: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ErrorResponse"];
+                    };
+                };
+            };
+        };
         options?: never;
         head?: never;
         patch?: never;
@@ -2980,6 +3017,11 @@ export interface components {
             files: number;
             /** @description Files it has looked at, including those it could not read. */
             indexed_files: number;
+            /**
+             * Format: int64
+             * @description What the model and the index take up, also while smart search is off.
+             */
+            stored_bytes: number;
             /** @description Why the background job failed last. It is tried again a few times. */
             error?: string;
         };

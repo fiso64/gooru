@@ -147,7 +147,7 @@ func testSmartSearch(t *testing.T, encrypted bool) {
 	upload("blue.png", color.NRGBA{B: 250, A: 255})
 	uploadForReplace(t, server, client, uploads, "note.txt", []byte("red"))
 
-	if status := smartSearchStatus(t, server); status.Enabled || status.Files != 0 {
+	if status := smartSearchStatus(t, server); status.Enabled || status.IndexedFiles != 0 || status.StoredBytes != 0 {
 		t.Fatalf("off: %+v", status)
 	}
 	turnSmartSearch(server, true)
@@ -232,3 +232,44 @@ func TestSmartSearchKeepsFilesPendingWhileTheModelIsBroken(t *testing.T) {
 }
 
 func readCloser(data []byte) io.ReadCloser { return io.NopCloser(bytes.NewReader(data)) }
+
+func TestSmartSearchDataIsDeletedOnlyWhileOff(t *testing.T) {
+	server, client, uploads, _ := newSmartSearchTestServer(t, false)
+	x := server.smartSearch
+	model := filepath.Join(x.dir, "ready")
+	x.ready = func() bool { _, err := os.Stat(model); return err == nil }
+	x.prepare = func(context.Context, func(int64, int64)) error {
+		if err := os.MkdirAll(x.dir, 0o700); err != nil {
+			return err
+		}
+		return os.WriteFile(model, make([]byte, 5000), 0o600)
+	}
+	uploadForReplace(t, server, client, uploads, "red.png", tinyPNG(t, 40, 30, color.NRGBA{R: 250, A: 255}))
+	uploadForReplace(t, server, client, uploads, "blue.png", tinyPNG(t, 40, 30, color.NRGBA{B: 250, A: 255}))
+	turnSmartSearch(server, true)
+	waitForSmartSearch(t, server, "ready", indexed(2))
+	searchNames(t, server, `"@smart:a red thing"`, 2, "")
+	discard := func() *httptest.ResponseRecorder {
+		rec := httptest.NewRecorder()
+		server.Handler().ServeHTTP(rec, authedRequest(http.MethodDelete, "/api/v1/smart-search"))
+		return rec
+	}
+	if rec := discard(); rec.Code != http.StatusConflict || !x.ready() {
+		t.Fatalf("deleted while on: %d %s", rec.Code, rec.Body)
+	}
+	turnSmartSearch(server, false)
+	if status := smartSearchStatus(t, server); status.Enabled || status.StoredBytes != 5000+int64(status.IndexedFiles)*smartsearch.VectorLen || status.IndexedFiles == 0 {
+		t.Fatalf("status while off = %+v", status)
+	}
+	if rec := discard(); rec.Code != http.StatusOK {
+		t.Fatalf("%d %s", rec.Code, rec.Body)
+	}
+	if status := smartSearchStatus(t, server); status.StoredBytes != 0 || status.IndexedFiles != 0 {
+		t.Fatalf("status after deletion = %+v", status)
+	}
+	turnSmartSearch(server, true)
+	waitForSmartSearch(t, server, "ready again", indexed(2))
+	if names, _ := searchNames(t, server, `"@smart:a blue thing"`, 2, ""); !slices.Equal(names, []string{"blue.png", "red.png"}) {
+		t.Fatalf("after starting over = %v", names)
+	}
+}

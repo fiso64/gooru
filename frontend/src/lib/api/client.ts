@@ -17,6 +17,7 @@ import type {
   SavedSearchesResponse,
   SettingChange,
   SettingsResponse,
+  SmartSearchStatus,
   SuggestionsResponse,
   TagListResponse,
   TagMutationOperation,
@@ -98,6 +99,11 @@ export class ApiClient {
     return this.unwrap(
       this.client.PATCH('/settings', { params: { header: this.csrfHeaderParam('PATCH') }, body: { changes } })
     );
+  }
+
+  /** Deletes the model and the index; smart search must be off. */
+  async deleteSmartSearchData(): Promise<SmartSearchStatus> {
+    return this.unwrap(this.client.DELETE('/smart-search', { params: { header: this.csrfHeaderParam('DELETE') } }));
   }
 
   async listFiles(params: ListFilesParams = {}): Promise<FileListResponse> {

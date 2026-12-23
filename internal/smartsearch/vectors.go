@@ -60,6 +60,13 @@ func (x *Index) Refresh(read func(after int64, add func(id int64, hash string, v
 	})
 }
 
+// Clear forgets all vectors.
+func (x *Index) Clear() {
+	x.mu.Lock()
+	defer x.mu.Unlock()
+	x.lastID, x.at, x.data, x.norms = 0, nil, nil, nil
+}
+
 // Vector returns the stored vector of a content.
 func (x *Index) Vector(hash string) ([]byte, bool) {
 	x.mu.RLock()

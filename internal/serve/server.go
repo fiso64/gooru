@@ -147,7 +147,7 @@ func (s *Server) Handler() http.Handler {
 	mux.Handle("/api/v1/tags/namespaces", authMiddleware(s.cfg, s.auth, methodHandler(http.MethodGet, s.handleTagNamespaces)))
 	mux.Handle("/api/v1/tags/rename", s.adminProtected(requestBodyLimitMiddleware(metadataRequestBodyLimit, methodHandler(http.MethodPost, s.handleRenameTag))))
 	mux.Handle("/api/v1/tags", authMiddleware(s.cfg, s.auth, methodHandler(http.MethodGet, s.handleListTags)))
-	mux.Handle("/api/v1/smart-search", s.adminProtected(methodHandler(http.MethodGet, s.handleSmartSearch)))
+	mux.Handle("/api/v1/smart-search", s.adminProtected(http.HandlerFunc(s.handleSmartSearch)))
 	mux.Handle("/api/v1/maintenance-jobs", s.adminProtected(http.HandlerFunc(s.handleMaintenanceJobs)))
 	mux.Handle("/api/v1/maintenance-jobs/", s.adminProtected(http.HandlerFunc(s.handleMaintenanceJob)))
 	mux.Handle("/api/v1/operations/cancel-all", s.adminProtected(http.HandlerFunc(s.handleCancelAllOperations)))

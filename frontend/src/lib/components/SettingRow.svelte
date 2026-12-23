@@ -68,7 +68,7 @@
     </div>
     {#if setting.description}<p>{setting.description}</p>{/if}
     {#if setting.locked && lockReasons[setting.locked]}<p>{lockReasons[setting.locked]}</p>{/if}
-    {#if setting.name === 'smart_search.enabled' && setting.value === true}<SmartSearchStatus />{/if}
+    {#if setting.name === 'smart_search.enabled'}<SmartSearchStatus />{/if}
     {#if setting.restart_required}<p class="setting-pending" role="status">Restart Gooru to apply.</p>{/if}
     {#if error}<p class="setting-error" role="alert">{error}</p>{/if}
   </div>

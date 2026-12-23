@@ -72,6 +72,8 @@ func (c *Client) PutEmbedding(hash, model string, vector []byte) error {
 
 func (c *Client) ForgetUnreadableEmbeddings() error { return c.store.ForgetUnreadableEmbeddings() }
 
+func (c *Client) DeleteEmbeddings() error { return c.store.DeleteEmbeddings() }
+
 func (c *Client) ReadEmbeddings(model string, after int64, add func(id int64, hash string, vector []byte)) error {
 	return c.store.ReadEmbeddings(model, after, add)
 }

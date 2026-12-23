@@ -48,6 +48,8 @@ type smartSearch struct {
 	ready   func() bool // whether the model is downloaded
 	index   smartsearch.Index
 
+	working sync.Mutex // held while the job or a deletion uses the model's folder
+
 	mu         sync.Mutex
 	wasOn      bool
 	cancel     context.CancelFunc // stops the running task
@@ -165,6 +167,8 @@ func (x *smartSearch) wake() {
 }
 
 func (x *smartSearch) handleTask(ctx context.Context, task core.BackgroundTask) error {
+	x.working.Lock()
+	defer x.working.Unlock()
 	if !x.enabled() {
 		return nil
 	}
@@ -329,6 +333,45 @@ func (x *smartSearch) text(value string) ([]byte, error) {
 	return vector, nil
 }
 
+var errSmartSearchOn = errors.New("smart search is turned on")
+
+// discard deletes the model and everything it has learned.
+func (x *smartSearch) discard() error {
+	if !x.available() {
+		return nil
+	}
+	// A task that was running when smart search was turned off ends first.
+	x.working.Lock()
+	defer x.working.Unlock()
+	if x.enabled() {
+		return errSmartSearchOn
+	}
+	x.model.Stop()
+	if err := os.RemoveAll(x.dir); err != nil {
+		return err
+	}
+	if err := x.client.DeleteEmbeddings(); err != nil {
+		return err
+	}
+	x.index.Clear()
+	x.mu.Lock()
+	defer x.mu.Unlock()
+	x.texts, x.order, x.failure = map[string][]byte{}, nil, ""
+	return nil
+}
+
+// modelBytes is the size of the model on disk, complete or not.
+func (x *smartSearch) modelBytes() int64 {
+	var size int64
+	entries, _ := os.ReadDir(x.dir)
+	for _, entry := range entries {
+		if info, err := entry.Info(); err == nil && info.Mode().IsRegular() {
+			size += info.Size()
+		}
+	}
+	return size
+}
+
 func (x *smartSearch) setFailure(err error) {
 	x.mu.Lock()
 	defer x.mu.Unlock()
@@ -346,18 +389,41 @@ type SmartSearchStatusResponse struct {
 	DownloadBytes   int64  `json:"download_bytes,omitempty"`
 	Files           int    `json:"files"`
 	IndexedFiles    int    `json:"indexed_files"`
-	Error           string `json:"error,omitempty"`
+	// What the model and the index take up.
+	StoredBytes int64  `json:"stored_bytes"`
+	Error       string `json:"error,omitempty"`
 }
 
-func (s *Server) handleSmartSearch(w http.ResponseWriter, _ *http.Request) {
+func (s *Server) handleSmartSearch(w http.ResponseWriter, r *http.Request) {
 	x := s.smartSearch
-	if !x.enabled() {
+	switch r.Method {
+	case http.MethodGet:
+	case http.MethodDelete:
+		if err := x.discard(); errors.Is(err, errSmartSearchOn) {
+			writeError(w, http.StatusConflict, "smart_search_enabled", "turn smart search off before deleting its data", nil)
+			return
+		} else if err != nil {
+			slog.Error("failed to delete the data of smart search", "error", err)
+			writeError(w, http.StatusInternalServerError, "internal_error", "failed to delete the data of smart search", nil)
+			return
+		}
+	default:
+		w.Header().Set("Allow", "GET, DELETE")
+		writeError(w, http.StatusMethodNotAllowed, "method_not_allowed", "method not allowed", nil)
+		return
+	}
+	if !x.available() {
 		writeJSON(w, http.StatusOK, SmartSearchStatusResponse{})
 		return
 	}
 	total, done, err := x.client.CountEmbeddings(smartsearch.ModelName)
 	if err != nil {
 		writeError(w, http.StatusInternalServerError, "internal_error", "failed to read the smart search index", nil)
+		return
+	}
+	stored := x.modelBytes() + int64(done)*smartsearch.VectorLen
+	if !x.enabled() {
+		writeJSON(w, http.StatusOK, SmartSearchStatusResponse{Files: total, IndexedFiles: done, StoredBytes: stored})
 		return
 	}
 	running, err := x.client.EmbeddingRunning()
@@ -367,7 +433,7 @@ func (s *Server) handleSmartSearch(w http.ResponseWriter, _ *http.Request) {
 	}
 	x.mu.Lock()
 	defer x.mu.Unlock()
-	status := SmartSearchStatusResponse{Enabled: true, Files: total, IndexedFiles: done, Error: x.failure}
+	status := SmartSearchStatusResponse{Enabled: true, Files: total, IndexedFiles: done, StoredBytes: stored, Error: x.failure}
 	switch {
 	case !running:
 	case x.size > 0 && x.downloaded < x.size:

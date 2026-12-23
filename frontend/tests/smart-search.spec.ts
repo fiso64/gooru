@@ -20,7 +20,7 @@ async function openApp(page: Page, path: string, config: Record<string, unknown>
   await page.route('**/api/v1/files?**', (route) => route.fulfill(json({ files: [file], total_count: 1 })));
   await page.route('**/api/v1/files/file_one', (route) => route.fulfill(json(file)));
   await page.route('**/api/v1/files/file_one/{thumbnail,preview,content}*', (route) => route.fulfill({ contentType: 'image/svg+xml', body: picture }));
-  await page.route('**/api/v1/smart-search', (route) => route.fulfill(json({ enabled: true, activity: 'downloading', downloaded_bytes: 5e8, download_bytes: 15e8, files: 9, indexed_files: 0 })));
+  await page.route('**/api/v1/smart-search', (route) => route.fulfill(json({ enabled: true, activity: 'downloading', downloaded_bytes: 5e8, download_bytes: 15e8, files: 9, indexed_files: 0, stored_bytes: 5e8 })));
   await page.route('**/api/v1/settings', (route) => route.fulfill(json({ policy: 'prefer_ui', settings: [
     { name: 'smart_search.enabled', label: 'Smart search', description: '', group: 'Library', type: 'bool', value: true, fallback: false, stored: true }
   ] })));
@@ -148,4 +148,27 @@ test.describe('the question whether to use smart search', () => {
     await input.focus();
     await expect(offer(page)).toHaveCount(0);
   });
+});
+
+test('turning it off offers to delete what it has stored', async ({ page }) => {
+  await openApp(page, '/settings');
+  let on = true;
+  let stored = 1.5e9;
+  const setting = () => ({ policy: 'prefer_ui', settings: [{ name: 'smart_search.enabled', label: 'Smart search', description: '', group: 'Library', type: 'bool', value: on, fallback: false, stored: true }] });
+  await page.route('**/api/v1/settings', (route) => {
+    if (route.request().method() === 'PATCH') on = route.request().postDataJSON().changes[0].value;
+    return route.fulfill({ json: setting() });
+  });
+  await page.route('**/api/v1/smart-search', (route) => {
+    if (route.request().method() === 'DELETE') stored = 0;
+    return route.fulfill({ json: { enabled: on, files: 9, indexed_files: stored ? 9 : 0, stored_bytes: stored } });
+  });
+  await page.reload();
+  await expect(page.getByText('Ready, 9 files indexed')).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Delete them' })).toHaveCount(0);
+  await page.getByRole('switch', { name: 'Smart search' }).click();
+  await expect(page.getByText('take up 1.4 GB')).toBeVisible();
+  await page.getByRole('button', { name: 'Delete them' }).click();
+  await expect(page.getByRole('button', { name: 'Delete them' })).toHaveCount(0);
+  expect(stored).toBe(0);
 });

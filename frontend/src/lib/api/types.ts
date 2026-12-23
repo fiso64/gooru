@@ -54,6 +54,7 @@ export type UploadMatchesResponse = components['schemas']['UploadMatchesResponse
 export type UploadImportResponse = components['schemas']['UploadImportResponse'];
 export type UploadTargetsResponse = components['schemas']['UploadTargetsResponse'];
 export type AuthUser = components['schemas']['User'];
+export type SmartSearchStatus = components['schemas']['SmartSearchStatusResponse'];
 export type AuthMeResponse = components['schemas']['AuthMeResponse'];
 export type ApiErrorResponse = components['schemas']['ErrorResponse'];
 

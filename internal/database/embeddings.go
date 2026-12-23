@@ -49,6 +49,12 @@ func (s *Store) ForgetUnreadableEmbeddings() error {
 	return err
 }
 
+// DeleteEmbeddings forgets what all models have learned.
+func (s *Store) DeleteEmbeddings() error {
+	_, err := s.Exec(`DELETE FROM content_embeddings`)
+	return err
+}
+
 // ReadEmbeddings calls add for each vector of the model written after id.
 func (s *Store) ReadEmbeddings(model string, after int64, add func(id int64, hash string, vector []byte)) error {
 	rows, err := s.Query(`SELECT id, content_hash, vector FROM content_embeddings
