@@ -487,6 +487,10 @@ export function createLibraryWorkflow(
     route = 'library';
   }
 
+  function updatePreview(file: FileItem) {
+    if (activeFile?.id === file.id) activeFile = file;
+  }
+
   function closePreview() {
     invalidateNavigation();
     activeFile = null;
@@ -669,6 +673,7 @@ export function createLibraryWorkflow(
     isSelected,
     selectedCount,
     openPreview,
+    updatePreview,
     closePreview,
     movePreview,
     handleKeydown,

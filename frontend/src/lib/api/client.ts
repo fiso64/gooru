@@ -240,6 +240,22 @@ export class ApiClient {
     );
   }
 
+  /** Refused if the file has other content than `file` says. */
+  async replaceFileContent(file: Pick<FileItem, 'id' | 'content_id'>, content: Blob, options: { extension?: string; allowDuplicate?: boolean } = {}): Promise<FileItem> {
+    return this.unwrap<FileItem>(
+      this.client.PUT('/files/{id}/content', {
+        params: {
+          header: { ...this.csrfHeaderParam('PUT'), 'If-Match': `"${file.content_id}"` },
+          path: { id: file.id },
+          query: { extension: options.extension, allow_duplicate: options.allowDuplicate || undefined }
+        },
+        headers: { 'Content-Type': 'application/octet-stream' },
+        body: content as unknown as string,
+        bodySerializer: (body) => body as unknown as Blob
+      })
+    );
+  }
+
   async removeFiles(body: FileRemovalRequest): Promise<FileRemovalResponse> {
     return this.unwrap<FileRemovalResponse>(
       this.client.DELETE('/files', { params: { header: this.csrfHeaderParam('DELETE') }, body })

@@ -14,6 +14,43 @@ func (s *Store) RehashLocationPreservingTags(oldHash, newHash string, newLoc typ
 		return err
 	}
 	defer tx.Rollback()
+	if err := rehashLocationPreservingTags(tx, oldHash, newHash, newLoc); err != nil {
+		return err
+	}
+	return tx.Commit()
+}
+
+// ReplaceLocationContent does the same for content that was replaced on
+// purpose, which can also change the path and the managed storage path.
+func (s *Store) ReplaceLocationContent(oldHash, path string, next types.LocationInfo) error {
+	tx, err := s.Begin()
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+	current := next
+	current.Path = path
+	if err := rehashLocationPreservingTags(tx, oldHash, next.Hash, current); err != nil {
+		return err
+	}
+	if next.Path != path {
+		if err := s.UpdateLocationPath(tx, path, next.Path); err != nil {
+			return fmt.Errorf("failed to rename location: %w", err)
+		}
+	}
+	if next.StoragePath != "" {
+		if _, err := tx.Exec(`
+			INSERT INTO managed_storage_locations (location_id, physical_path)
+			SELECT id, ? FROM locations WHERE path = ?
+			ON CONFLICT(location_id) DO UPDATE SET physical_path = excluded.physical_path`,
+			next.StoragePath, next.Path); err != nil {
+			return fmt.Errorf("failed to update managed storage path: %w", err)
+		}
+	}
+	return tx.Commit()
+}
+
+func rehashLocationPreservingTags(tx *Tx, oldHash, newHash string, newLoc types.LocationInfo) error {
 
 	// The target content must exist before the location can reference it. This is
 	// intentionally idempotent because the new hash may already be tracked by a
@@ -68,12 +105,14 @@ func (s *Store) RehashLocationPreservingTags(oldHash, newHash string, newLoc typ
 	// Only remove the old content after the target location moved away and only
 	// when no sibling location still references it. Cascades then clean the old
 	// tag associations without touching live duplicate locations.
+	if oldHash == newHash {
+		return nil
+	}
 	if _, err := tx.Exec(`
 		DELETE FROM contents
 		WHERE hash = ?
 		  AND NOT EXISTS (SELECT 1 FROM locations WHERE content_hash = ?)`, oldHash, oldHash); err != nil {
 		return fmt.Errorf("failed to clean up orphaned old content: %w", err)
 	}
-
-	return tx.Commit()
+	return nil
 }

@@ -1,12 +1,17 @@
 <script lang="ts">
   import { onMount, tick, untrack } from 'svelte';
+  import ActionDialog from './ActionDialog.svelte';
   import ExternalLinksMenu from './ExternalLinksMenu.svelte';
   import Icon from './Icon.svelte';
+  import ReplaceFileDialog from './ReplaceFileDialog.svelte';
+  import TextEditor from './TextEditor.svelte';
   import ViewerSidebar from './ViewerSidebar.svelte';
   import ViewerStage from './ViewerStage.svelte';
   import { ApiClient } from '$lib/api/client';
   import { hasRuntimeCapability, runtimeCapability, runtimeConfig } from '$lib/stores/runtimeConfig';
   import { readViewerSessionPreferences, updateViewerSessionPreferences } from '$lib/state/viewerSessionPreferences';
+  import { keepTextDraft } from '$lib/state/textDrafts';
+  import { maxEditableBytes } from '$lib/utils/editableText';
   import { comicPageAt, isComicFile, moveComicPage } from '$lib/utils/comic';
   import { errorMessage, formatBytes, mediaDimensions, mediaDuration } from '$lib/utils/format';
   import { claimFocus } from '$lib/utils/focus';
@@ -36,6 +41,7 @@
     onTagSearch,
     onUntrack,
     onDelete,
+    onContentReplaced,
     onNestedNavigationChange = () => undefined
   } = $props<{
     file: FileItem;
@@ -56,6 +62,7 @@
     onTagSearch: (tag: string) => void;
     onUntrack: (file: FileItem) => void;
     onDelete: (file: FileItem) => void;
+    onContentReplaced: (file: FileItem) => void;
     onNestedNavigationChange?: (active: boolean) => void;
   }>();
 
@@ -82,12 +89,17 @@
   let navigationDirection: -1 | 1 = 1;
   let presentedSource = $state('');
   let primedNeighborID = '';
+  let replaceDialog = $state<ReplaceFileDialog | undefined>();
+  let editing = $state(false);
+  let unsavedText = $state(false);
+  let leaveEditor = $state.raw<(() => void) | undefined>();
 
 
   const originalAvailable = $derived(canUseOriginalInViewer(file));
   const previewAvailable = $derived(hasRuntimeCapability($runtimeConfig, runtimeCapability.previewImages));
   const effectivePreferOriginal = $derived(!previewAvailable || preferOriginal);
   const comicAvailable = $derived(isComicFile(file));
+  const editable = $derived(isTextMedia(file) && file.can_delete && file.size <= maxEditableBytes);
   const currentComicPage = $derived(comicPageAt(comicManifest, comicPageIndex));
   const imageSource = $derived(comicEntered && currentComicPage ? currentComicPage.url : viewerImageSource(file, effectivePreferOriginal));
   const sidebarMetadata = $derived.by(() => {
@@ -123,6 +135,7 @@
 
   $effect(() => {
     file.id;
+    file.content_id;
     untrack(() => {
       comicController?.abort();
       comicController = undefined;
@@ -132,7 +145,7 @@
       comicLoading = false;
       comicError = '';
       tagMode = 'add';
-      onNestedNavigationChange(false);
+      endEditing();
     });
   });
 
@@ -228,6 +241,37 @@
     document.getElementById(`tags-${file.id}`)?.focus();
   }
 
+  function startEditing() {
+    if (!editable || editing) return;
+    editing = true;
+    // Arrow keys belong to the text now.
+    onNestedNavigationChange(true);
+  }
+
+  function endEditing() {
+    editing = false;
+    unsavedText = false;
+    leaveEditor = undefined;
+    onNestedNavigationChange(false);
+  }
+
+  /** Asks first if that would lose changes to the text. */
+  function leaving(action: () => void) {
+    if (editing && unsavedText) {
+      leaveEditor = action;
+      return;
+    }
+    if (editing) endEditing();
+    return action();
+  }
+
+  function discardText() {
+    const action = leaveEditor;
+    keepTextDraft(file, undefined);
+    endEditing();
+    action?.();
+  }
+
   function toggleViewerFullscreen() {
     // Reuse ViewerStage's existing fullscreen button so the rail action follows the same
     // enter/exit behavior and fullscreen-by-default close guard as the F shortcut/control.
@@ -273,6 +317,12 @@
       event.preventDefault();
       event.stopPropagation();
       toggleOriginalMedia();
+      return;
+    }
+    if (key === 'e' && editable) {
+      event.preventDefault();
+      event.stopPropagation();
+      startEditing();
       return;
     }
     if (key === 'd') {
@@ -348,20 +398,20 @@
   function stagePrev() {
     navigationDirection = -1;
     if (comicEntered) movePage(-1);
-    else return onPrev();
+    else return leaving(onPrev);
   }
 
   function stageNext() {
     navigationDirection = 1;
     if (comicEntered) movePage(1);
-    else return onNext();
+    else return leaving(onNext);
   }
 
   function handleBackdropKeydown(event: KeyboardEvent) {
     if (event.target !== event.currentTarget || !matchesShortcut(event, 'Escape')) return;
     event.preventDefault();
     event.stopPropagation();
-    onClose();
+    leaving(onClose);
   }
 
   function modifiedLabel(value: string) {
@@ -380,7 +430,7 @@
   aria-modal="true"
   aria-labelledby="preview-title"
   tabindex="-1"
-  onclick={(event) => { if (event.target === event.currentTarget) onClose(); }}
+  onclick={(event) => { if (event.target === event.currentTarget) leaving(onClose); }}
   onkeydown={handleBackdropKeydown}
 >
   <ViewerSidebar
@@ -395,12 +445,12 @@
     {tagBusy}
     {tagError}
     {tagMode}
-    {onClose}
+    onClose={() => leaving(onClose)}
     onTagInput={(value) => onTagInput(file.id, value)}
     onCommitTag={(value) => onMutateTags(file, tagMode, value)}
     onRemoveTag={(tag) => onRemoveTag(file, tag)}
     onModeToggle={() => focusTagInput(tagMode === 'add' ? 'remove' : 'add')}
-    {onTagSearch}
+    onTagSearch={(tag) => leaving(() => onTagSearch(tag))}
   />
 
   <ViewerStage
@@ -415,7 +465,7 @@
     keyboardNavigation={comicEntered}
     navigationUnit={comicEntered ? 'page' : 'file'}
     closeOnFullscreenExit={$runtimeConfig.fullscreenMediaByDefault}
-    onFullscreenExit={onClose}
+    onFullscreenExit={() => leaving(onClose)}
     {comicAvailable}
     {comicEntered}
     {comicLoading}
@@ -429,6 +479,7 @@
       comicPageIndex = index;
     }}
     onPresented={primeAfterPresentation}
+    editor={editing ? textEditor : undefined}
   />
 
   <aside class="lightbox-rail">
@@ -456,6 +507,12 @@
       <Icon name="external" size={16} />
     </a>
     <ExternalLinksMenu {file} />
+    {#if editable}
+      <button class="g-btn g-btn-ghost" type="button" title="Edit text (E)" aria-label={`Edit ${file.name}`} aria-pressed={editing} onclick={() => (editing ? leaving(() => undefined) : startEditing())}><Icon name="pencil" size={16} /></button>
+    {/if}
+    {#if file.can_delete && !editing}
+      <button class="g-btn g-btn-ghost" type="button" title="Replace file" aria-label={`Replace ${file.name}`} onclick={() => replaceDialog?.start()}><Icon name="upload" size={16} /></button>
+    {/if}
     <div class="rail-spacer"></div>
     <button class="g-btn g-btn-ghost" type="button" disabled title="Additional info coming soon" aria-label="Info"><Icon name="info" size={16} /></button>
     {#if file.can_delete}
@@ -464,6 +521,34 @@
     <button class="g-btn g-btn-ghost" type="button" title="Remove from library without deleting the file (Delete)" aria-label={`Untrack ${file.name} from library`} onclick={() => onUntrack(file)}><Icon name="close" size={16} /></button>
   </aside>
 </div>
+
+{#if file.can_delete}
+  <ReplaceFileDialog bind:this={replaceDialog} {file} onReplaced={onContentReplaced} />
+{/if}
+
+{#snippet textEditor()}
+  <TextEditor
+    {file}
+    bind:dirty={unsavedText}
+    onCancel={() => leaving(() => undefined)}
+    onSaved={(saved) => {
+      endEditing();
+      onContentReplaced(saved);
+    }}
+  />
+{/snippet}
+
+{#if leaveEditor}
+  <ActionDialog
+    title="Discard changes?"
+    description={`Your changes to "${file.name}" have not been saved.`}
+    confirmText="Discard"
+    destructive
+    input={false}
+    onCancel={() => (leaveEditor = undefined)}
+    onConfirm={discardText}
+  />
+{/if}
 
 <style>
   :global(.lightbox-rail .g-btn[aria-pressed='true']) {

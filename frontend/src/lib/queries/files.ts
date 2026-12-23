@@ -5,7 +5,7 @@ import { libraryKeys } from './library';
 import { jobKeys } from './jobs';
 import { offsetPageToken } from '$lib/utils/pagination';
 import { applyTagOperation } from '$lib/utils/tags';
-import type { FileListResponse, FileRemovalRequest, FileRemovalResponse, TagMutationOperation, TagMutationRequest, TagMutationResponse } from '$lib/api/types';
+import type { FileItem, FileListResponse, FileRemovalRequest, FileRemovalResponse, TagMutationOperation, TagMutationRequest, TagMutationResponse } from '$lib/api/types';
 import type { QueryClient } from '@tanstack/query-core';
 import type { InfiniteData, QueryFunctionContext } from '@tanstack/query-core';
 
@@ -199,6 +199,26 @@ export function createTagMutation(getCSRFToken: () => string, queryClient: Query
         fileRefresh,
         queryClient.invalidateQueries({ queryKey: libraryKeys.tagsRoot }),
         queryClient.invalidateQueries({ queryKey: libraryKeys.suggestionsRoot })
+      ]).catch(() => undefined);
+    }
+  }));
+}
+
+export interface FileContentVariables {
+  file: FileItem;
+  content: Blob;
+  extension?: string;
+  allowDuplicate?: boolean;
+}
+
+export function createFileContentMutation(getCSRFToken: () => string, queryClient: QueryClient) {
+  return createMutation<FileItem, Error, FileContentVariables>(() => ({
+    mutationFn: ({ file, content, ...options }) => new ApiClient(getCSRFToken()).replaceFileContent(file, content, options),
+    onSuccess: () => {
+      invalidateNavigationAfterMutation();
+      void Promise.all([
+        queryClient.invalidateQueries({ queryKey: fileKeys.all }),
+        queryClient.invalidateQueries({ queryKey: libraryKeys.tagsRoot })
       ]).catch(() => undefined);
     }
   }));

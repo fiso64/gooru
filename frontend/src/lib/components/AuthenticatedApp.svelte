@@ -1050,6 +1050,7 @@
       onTagSearch={library.runTagSearch}
       onUntrack={untrackPreview}
       onDelete={deletePreview}
+      onContentReplaced={library.updatePreview}
     />
   {/if}
 

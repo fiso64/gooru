@@ -12,6 +12,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -113,7 +114,7 @@ func TestServeComicManifestAndIndividualPage(t *testing.T) {
 	if len(manifest.Pages) != 2 || manifest.Pages[0].Name != "01.png" || manifest.Pages[1].Name != "02.png" {
 		t.Fatalf("unexpected manifest: %+v", manifest)
 	}
-	if manifest.Pages[1].URL != "/api/v1/comics/file-id/1" {
+	if !strings.HasPrefix(manifest.Pages[1].URL, "/api/v1/comics/file-id/1?v=") {
 		t.Fatalf("second page URL = %q", manifest.Pages[1].URL)
 	}
 

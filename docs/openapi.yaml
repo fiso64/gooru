@@ -669,6 +669,75 @@ paths:
           $ref: "#/components/responses/NotFound"
         "503":
           $ref: "#/components/responses/ServiceUnavailable"
+    put:
+      summary: Replace the content of a file in an upload folder.
+      description: The file keeps its id, tags and date added. The old content is not kept. Requires the admin role.
+      security:
+        - sessionAuth: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+        - $ref: "#/components/parameters/CSRF"
+        - name: If-Match
+          in: header
+          required: true
+          description: The `content_id` being replaced, in double quotes. The request is refused if the file has other content by now.
+          schema:
+            type: string
+        - name: extension
+          in: query
+          required: false
+          description: Extension of the new content, such as `.png`. The file takes it over if it stands for another type. Omit it to keep the name.
+          schema:
+            type: string
+        - name: allow_duplicate
+          in: query
+          required: false
+          description: Go on if another file in the library has the same content. Files with the same content share their tags, so the tags of both combine.
+          schema:
+            type: boolean
+            default: false
+      requestBody:
+        required: true
+        content:
+          application/octet-stream:
+            schema:
+              type: string
+              format: binary
+      responses:
+        "200":
+          description: The file with its new content.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/File"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          description: The file is outside the upload folders (`file_not_managed`), its new name is taken (`name_conflict`), or another file has the same content (`duplicate_content`).
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "412":
+          description: The file has other content than `If-Match` names (`content_changed`).
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "413":
+          $ref: "#/components/responses/PayloadTooLarge"
+        "503":
+          $ref: "#/components/responses/ServiceUnavailable"
   /files/{id}/download:
     get:
       summary: Download original content for a tracked file.

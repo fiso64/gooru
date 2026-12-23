@@ -28,8 +28,8 @@ function textFile(id: string, name: string, type: string) {
   };
 }
 
-async function openLibrary(page: Page) {
-  const files = [textFile('one', 'notes.md', 'text/markdown; charset=utf-8'), textFile('two', 'plain.txt', 'text/plain; charset=utf-8')];
+async function openLibrary(page: Page, extra: Record<string, unknown> = {}) {
+  const files = [textFile('one', 'notes.md', 'text/markdown; charset=utf-8'), textFile('two', 'plain.txt', 'text/plain; charset=utf-8')].map((file) => ({ ...file, ...extra }));
   const facets = { kind: [{ value: 'text', count: 2 }] };
   let loggedIn = false;
   const json = (body: unknown, status = 200) => ({ status, contentType: 'application/json', body: JSON.stringify(body) });
@@ -50,6 +50,24 @@ async function openLibrary(page: Page) {
   await page.getByLabel('Password').fill('test-password');
   await page.getByRole('button', { name: 'Sign in' }).click();
 }
+
+test('Markdown is formatted in the library, and highlighted while it is edited', async ({ page }) => {
+  await openLibrary(page, { can_delete: true });
+  const card = page.getByRole('button', { name: 'Preview notes.md' });
+  await expect(card.locator('h1')).toHaveText('Trip notes');
+  // A click on its links opens the file like anywhere else on the card.
+  await card.getByText('link', { exact: true }).click({ force: true });
+  await expect(page.getByRole('article', { name: 'notes.md' })).toBeVisible();
+  await page.keyboard.press('e');
+  const editor = page.getByRole('textbox', { name: 'Text of notes.md' });
+  await expect(editor.getByText('bold', { exact: true })).toHaveCSS('font-weight', '700');
+
+  await editor.press('Control+Home');
+  await page.keyboard.type('- one');
+  await page.keyboard.press('Enter');
+  await page.keyboard.type('two');
+  await expect(editor.locator('.cm-line').nth(1)).toHaveText('- two# Trip notes');
+});
 
 test('Markdown is formatted without running or loading anything from it', async ({ page }) => {
   const outside: string[] = [];
@@ -98,4 +116,71 @@ test('the library shows the text and lists only the kinds it has', async ({ page
   await expect(page.locator('.sidebar-item', { hasText: 'Other' })).toHaveCount(0);
   await text.click();
   await expect(page).toHaveURL(/type(:|%3A)text/);
+});
+
+test('text is edited in the viewer and saved over the version that was opened', async ({ page }) => {
+  await openLibrary(page, { can_delete: true, size: 27 });
+  let answer: 'saved' | 'changed' = 'changed';
+  const requests: { match?: string; body: string | null }[] = [];
+  await page.route('**/api/v1/files/two/content', async (route) => {
+    if (route.request().method() !== 'PUT') return route.fallback();
+    requests.push({ match: route.request().headers()['if-match'], body: route.request().postData() });
+    if (answer === 'changed') {
+      return route.fulfill({ status: 412, contentType: 'application/json', body: JSON.stringify({ error: { code: 'content_changed', message: 'changed' } }) });
+    }
+    return route.fulfill({
+      contentType: 'application/json',
+      body: JSON.stringify({ ...textFile('two', 'plain.txt', 'text/plain'), can_delete: true, content_id: 'new', media_urls: { content: '/api/v1/files/two/content?v=new' } })
+    });
+  });
+  await page.route('**/api/v1/files/two/content?v=new', (route) => route.fulfill({ body: 'saved text' }));
+
+  await page.getByRole('button', { name: 'Preview plain.txt' }).click();
+  await expect(page.getByRole('article', { name: 'plain.txt' })).toBeVisible();
+  await page.keyboard.press('e');
+  const editor = page.getByRole('textbox', { name: 'Text of plain.txt' });
+  await expect(editor).toContainText('not bold');
+  await expect(page.getByRole('button', { name: 'Save', exact: true })).toBeDisabled();
+  await editor.fill('new\ntext');
+
+  // Leaving asks first, and staying keeps the text.
+  await page.keyboard.press('Escape');
+  const warning = page.getByRole('dialog', { name: 'Discard changes?' });
+  await warning.getByRole('button', { name: 'Cancel' }).click();
+  await expect(warning).toHaveCount(0);
+  expect(await editor.locator('.cm-line').allTextContents()).toEqual(['new', 'text']);
+
+  await page.keyboard.press('Control+s');
+  await expect(page.getByRole('alert')).toContainText('changed elsewhere');
+  expect(await editor.locator('.cm-line').allTextContents()).toEqual(['new', 'text']);
+  answer = 'saved';
+  await page.getByRole('button', { name: 'Save', exact: true }).click();
+  await expect(page.getByRole('article', { name: 'plain.txt' })).toHaveText('saved text');
+  expect(requests.at(-1)).toEqual({ match: '"hash-two"', body: 'new\ntext' });
+});
+
+test('replacing a file confirms, and asks again when the content is already in the library', async ({ page }) => {
+  await openLibrary(page, { can_delete: true });
+  const requests: string[] = [];
+  await page.route('**/api/v1/files/two/content?*', async (route) => {
+    requests.push(new URL(route.request().url()).search);
+    if (requests.length === 1) {
+      return route.fulfill({ status: 409, contentType: 'application/json', body: JSON.stringify({ error: { code: 'duplicate_content', message: 'the same content is already in the library as "copy.md"' } }) });
+    }
+    return route.fulfill({
+      contentType: 'application/json',
+      body: JSON.stringify({ ...textFile('two', 'plain.md', 'text/markdown'), can_delete: true, content_id: 'new', media_urls: { content: '/api/v1/files/one/content' } })
+    });
+  });
+  await page.getByRole('button', { name: 'Preview plain.txt' }).click();
+  await page.getByLabel('New content for plain.txt').setInputFiles({ name: 'other.md', mimeType: 'text/markdown', buffer: Buffer.from('# x') });
+  const confirm = page.getByRole('dialog', { name: 'Replace file' });
+  await expect(confirm).toContainText('which becomes "plain.md"');
+  await confirm.getByRole('button', { name: 'Replace' }).click();
+  const duplicate = page.getByRole('dialog', { name: 'Already in the library' });
+  await expect(duplicate).toContainText('"copy.md"');
+  await duplicate.getByRole('button', { name: 'Replace anyway' }).click();
+  await expect(page.getByRole('heading', { name: 'Trip notes' })).toBeVisible();
+  await expect(page.getByRole('dialog', { name: 'Already in the library' })).toHaveCount(0);
+  expect(requests).toEqual(['?extension=.md', '?extension=.md&allow_duplicate=true']);
 });

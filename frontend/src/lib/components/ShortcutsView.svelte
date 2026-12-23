@@ -36,6 +36,7 @@
       { keys: ['1'], description: 'Fit media to window' },
       { keys: ['2'], description: 'Show media at actual size' },
       { keys: ['o'], description: 'Open original in new tab' },
+      { keys: ['e'], description: 'Edit a text file (Ctrl+S saves)' },
       { keys: ['d'], description: 'Download original' }, 
       { keys: ['Del'], description: 'Remove from library' },
       { keys: ['⇧', 'Del'], description: 'Delete file from disk' },

@@ -8,6 +8,7 @@ import (
 	"net"
 	"net/http"
 	"strings"
+	"sync"
 	"time"
 
 	"gooru.local/internal/managedfile"
@@ -34,6 +35,7 @@ type Server struct {
 	configuration        *Configuration
 	live                 liveConfig
 	tagRenames           tagRenames
+	fileReplaceMu        sync.Mutex
 }
 
 func NewServer(cfg Config) *Server {
@@ -121,7 +123,15 @@ func (s *Server) Handler() http.Handler {
 	mux.Handle("/api/v1/file-downloads/", s.adminProtected(http.HandlerFunc(s.handleFileDownload)))
 	mux.Handle("/api/v1/file-downloads", s.adminProtected(requestBodyLimitMiddleware(metadataRequestBodyLimit, http.HandlerFunc(s.handleFileDownloads))))
 	mux.Handle("/api/v1/files/tags", s.adminProtected(requestBodyLimitMiddleware(metadataRequestBodyLimit, http.HandlerFunc(s.handleMutateTags))))
-	mux.Handle("/api/v1/files/", s.protected(requestBodyLimitMiddleware(metadataRequestBodyLimit, s.fileRouteHandler())))
+	fileRoutes := s.fileRouteHandler()
+	limitedFileRoutes := requestBodyLimitMiddleware(metadataRequestBodyLimit, fileRoutes)
+	mux.Handle("/api/v1/files/", s.protected(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if isFileContentReplacement(r) {
+			fileRoutes.ServeHTTP(w, r)
+			return
+		}
+		limitedFileRoutes.ServeHTTP(w, r)
+	})))
 	mux.Handle("/api/v1/files", s.protected(requestBodyLimitMiddleware(metadataRequestBodyLimit, http.HandlerFunc(s.handleFiles))))
 	mux.Handle("/api/v1/files/around", authMiddleware(s.cfg, s.auth, requestBodyLimitMiddleware(metadataRequestBodyLimit, http.HandlerFunc(s.handleFilesAround))))
 	mux.Handle("/api/v1/files/search", authMiddleware(s.cfg, s.auth, requestBodyLimitMiddleware(metadataRequestBodyLimit, http.HandlerFunc(s.handleFileSearch))))
@@ -178,6 +188,7 @@ func (s *Server) requireAdmin(w http.ResponseWriter, r *http.Request) bool {
 
 func (s *Server) ListenAndServe(ctx context.Context) error {
 	removeLeftoverURLImports(s.cfg.Uploads.Targets)
+	s.recoverFileReplacements()
 	server := s.HTTPServer()
 	errCh := make(chan error, 1)
 	go func() {
@@ -267,7 +278,7 @@ func requestReadTimeoutMiddleware(timeout time.Duration, next http.Handler) http
 		// so it can expire while a large upload body is still arriving and
 		// prevent the handler from returning its small JSON response. Uploads
 		// are already bounded by an idle read deadline and optional size limit.
-		if r.URL.Path == "/api/v1/uploads" {
+		if r.URL.Path == "/api/v1/uploads" || isFileContentReplacement(r) {
 			_ = controller.SetWriteDeadline(time.Time{})
 		}
 		if r.Body == nil || r.Body == http.NoBody || controller.SetReadDeadline(time.Time{}) != nil {
