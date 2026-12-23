@@ -1,8 +1,7 @@
 <script lang="ts">
   import { matchesShortcut, matchesShortcutModifiers } from '$lib/utils/keyboard';
   import { flushSync, onMount, type Snippet } from 'svelte';
-  import Icon from './Icon.svelte';
-  import TagAutocompleteInput from './TagAutocompleteInput.svelte';
+  import TagListInput from './TagListInput.svelte';
   import { parseTags } from '$lib/utils/format';
   import { placeModalInFullscreenViewer } from '$lib/utils/modal';
   import type { TagCandidate } from '$lib/utils/tagSuggestions';
@@ -58,10 +57,6 @@
   function commitTagInput(raw: string) {
     syncTagValue([...committedTags, ...parseTags(raw)]);
     tagDraft = '';
-  }
-
-  function removeTag(tag: string) {
-    syncTagValue(committedTags.filter((candidate) => candidate !== tag));
   }
 
   function isEditableTarget(target: EventTarget | null) {
@@ -152,30 +147,8 @@
       <label>
         <span>{label}</span>
         {#if tagInput}
-          <div class="dialog-tag-input">
-            {#each committedTags as tag}
-              <span class="g-tag">
-                {#if tag.includes(':')}
-                  <span class="g-tag-ns">{tag.slice(0, tag.indexOf(':'))}:</span><span>{tag.slice(tag.indexOf(':') + 1)}</span>
-                {:else}
-                  <span>{tag}</span>
-                {/if}
-                <button class="g-tag-x" type="button" disabled={busy} aria-label={`Remove ${tag}`} onclick={() => removeTag(tag)}>
-                  <Icon name="close" size={11} />
-                </button>
-              </span>
-            {/each}
-            <TagAutocompleteInput
-              value={tagDraft}
-              tags={tagCandidates}
-              existing={committedTags}
-              placeholder="add tag"
-              readOnly={busy}
-              ariaLabel={label ?? 'Tags'}
-              onInput={(next) => (tagDraft = next)}
-              onCommit={commitTagInput}
-              onRemoveLast={removeTag}
-            />
+          <div class="dialog-tags">
+            <TagListInput label={label ?? 'Tags'} tags={committedTags} bind:draft={tagDraft} candidates={tagCandidates} {busy} onChange={syncTagValue} />
           </div>
         {:else if multiline}
           <textarea
@@ -205,25 +178,7 @@
 </div>
 
 <style>
-  .dialog-tag-input {
-    min-height: 38px;
-    display: flex;
-    align-items: center;
-    flex-wrap: wrap;
-    gap: 5px;
-    padding: 6px 9px;
-    border: 1px solid var(--border);
-    border-radius: var(--r-3);
-    background: var(--surface);
-  }
-
-  .dialog-tag-input:focus-within {
-    border-color: var(--accent-line);
-    background: var(--bg-2);
-    box-shadow: 0 0 0 3px var(--accent-soft);
-  }
-
-  .dialog-tag-input :global(.tag-autocomplete-list) {
+  .dialog-tags :global(.tag-autocomplete-list) {
     top: auto;
     bottom: calc(100% + 6px);
   }

@@ -3,7 +3,7 @@
   import ActionDialog from './ActionDialog.svelte';
   import Icon from './Icon.svelte';
   import PageNav from './PageNav.svelte';
-  import TagAutocompleteInput from './TagAutocompleteInput.svelte';
+  import TagListInput from './TagListInput.svelte';
   import UploadTargetPicker from './UploadTargetPicker.svelte';
   import UploadItemTags from './UploadItemTags.svelte';
   import UploadMediaPreview from './UploadMediaPreview.svelte';
@@ -206,15 +206,6 @@
     input.value = '';
   }
 
-  function commitInitialTag(tagInput: string) {
-    onTagsInput(Array.from(new Set([...initialTags, ...parseTags(tagInput)])).join(' '));
-    tagDraft = '';
-  }
-
-  function removeInitialTag(tag: string) {
-    onTagsInput(initialTags.filter((candidate) => candidate !== tag).join(' '));
-  }
-
   function openStagedTagDialog(mode: 'add' | 'remove') {
     if (stagedRows.length === 0) return;
     stagedTagDialogValue = '';
@@ -347,33 +338,15 @@
           <span>Initial tags</span>
           <div class="field-control upload-initial-tags-field">
             <div class="upload-initial-tags-row">
-              <div class="upload-tags-control">
-                {#each initialTags as tag}
-                  {@const separator = tag.indexOf(':')}
-                  <span class="g-tag">
-                    {#if separator > 0}
-                      <span class="g-tag-ns">{tag.slice(0, separator)}:</span><span>{tag.slice(separator + 1)}</span>
-                    {:else}
-                      <span>{tag}</span>
-                    {/if}
-                    <button class="g-tag-x" type="button" aria-label={`Remove ${tag}`} onclick={() => removeInitialTag(tag)}>
-                      <Icon name="close" size={11} />
-                    </button>
-                  </span>
-                {/each}
-
-                <TagAutocompleteInput
-                  value={tagDraft}
-                  tags={completionTags}
-                  stagedCandidates={stagedTagCandidates}
-                  existing={initialTags}
-                  placeholder="add tag — e.g. subject:portrait"
-                  ariaLabel="Initial tags"
-                  onInput={(value) => (tagDraft = value)}
-                  onCommit={commitInitialTag}
-                  onRemoveLast={removeInitialTag}
-                />
-              </div>
+              <TagListInput
+                label="Initial tags"
+                tags={initialTags}
+                bind:draft={tagDraft}
+                candidates={completionTags}
+                stagedCandidates={stagedTagCandidates}
+                placeholder="add tag — e.g. subject:portrait"
+                onChange={(tags) => onTagsInput(tags.join(' '))}
+              />
               <div class="upload-initial-tag-actions" aria-label="Edit tags on staged files">
                 <button class="g-btn g-btn-sm upload-initial-tag-symbol" type="button" disabled={stagedRows.length === 0} aria-label="Add tags to staged files" title="Add tags to staged files" onclick={() => openStagedTagDialog('add')}>
                   <Icon name="plus" size={14} />
@@ -728,7 +701,7 @@
     min-width: 0;
   }
 
-  .upload-initial-tags-row > .upload-tags-control {
+  .upload-initial-tags-row > :global(.upload-tags-control) {
     flex: 1 1 auto;
     min-width: 0;
   }

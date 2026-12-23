@@ -136,3 +136,24 @@ test('keeps focus when the theme changes the layout', async ({ page }) => {
   await expect(page.getByRole('button', { name: 'Booru dark' })).toHaveAttribute('aria-pressed', 'true');
   await expect(page.getByRole('button', { name: 'Booru dark' })).toBeFocused();
 });
+
+test('tag fields complete tags', async ({ page }) => {
+  const patches = await mockSettings(page);
+  await page.route('**/api/v1/search/suggestions?**', (route) => route.fulfill({
+    contentType: 'application/json',
+    body: JSON.stringify({ items: [{ name: 'artist:alice', namespace: 'artist', value: 'alice', count: 3 }] })
+  }));
+
+  const hidden = page.getByLabel('Add to ui.hidden_tags', { exact: true });
+  await hidden.fill('alice');
+  await page.getByRole('option', { name: /artist:alice/ }).click();
+  await expect(row(page, 'ui.hidden_tags').getByRole('button', { name: 'Remove artist:alice' })).toBeVisible();
+  expect(patches.at(-1)).toEqual([{ name: 'ui.hidden_tags', value: ['artist:alice'] }]);
+
+  await page.getByRole('button', { name: 'Edit Main' }).click();
+  await page.getByLabel('Add default tag', { exact: true }).fill('alice');
+  await expect(page.getByRole('option', { name: /artist:alice/ })).toBeVisible();
+  await page.keyboard.press('Enter');
+  await page.getByRole('button', { name: 'Save', exact: true }).click();
+  await expect.poll(() => patches.at(-1)?.[0]).toMatchObject({ name: 'uploads.targets', value: [{ default_tags: ['artist:alice'] }] });
+});
