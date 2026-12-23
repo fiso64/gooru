@@ -10,7 +10,7 @@ export type ViewerPreloadResult = {
 /** A picture that is decoded at the size of the screen, so that it can be drawn at once. */
 export type ViewerFrame = {
   bitmap: ImageBitmap;
-  /** The downloaded picture itself. Browsers do not cache every file, and none that is protected. */
+  /** The downloaded picture itself. Browsers do not cache every file, and none that is protected. Empty for a video. */
   url: string;
   /** Size of the picture itself. */
   width: number;
@@ -169,7 +169,7 @@ async function decodeFrame(blob: Blob, box: { width: number; height: number }): 
 function closeFrame(frame: ViewerFrame | undefined): void {
   if (!frame) return;
   frame.bitmap.close();
-  URL.revokeObjectURL(frame.url);
+  if (frame.url) URL.revokeObjectURL(frame.url);
 }
 
 function preloadFrame(source: string, box: { width: number; height: number }, { still, current }: ViewerPreloadOptions): PreloadEntry {
@@ -216,13 +216,40 @@ function preloadFrame(source: string, box: { width: number; height: number }, { 
   return entry;
 }
 
-function preloadMedia(source: string, kind: 'video' | 'audio'): PreloadEntry {
+function whenIdle(): Promise<void> {
+  return new Promise((resolve) => {
+    if (typeof requestIdleCallback === 'function') requestIdleCallback(() => resolve(), { timeout: 200 });
+    else setTimeout(resolve, 50);
+  });
+}
+
+/** The first frame of a video, which it starts with when it is shown. */
+async function firstFrame(video: HTMLVideoElement, box: { width: number; height: number }): Promise<ViewerFrame | undefined> {
+  const width = video.videoWidth;
+  const height = video.videoHeight;
+  if (width <= 0 || height <= 0) return undefined;
+  const scale = Math.min(1, box.width / width, box.height / height);
+  const bitmap = await createImageBitmap(video, {
+    resizeWidth: Math.max(1, Math.round(width * scale)),
+    resizeHeight: Math.max(1, Math.round(height * scale))
+  });
+  return { bitmap, url: '', width, height, bytes: 0 };
+}
+
+function preloadMedia(source: string, kind: 'video' | 'audio', box?: { width: number; height: number }): PreloadEntry {
   const media = document.createElement(kind);
+  let disposed = false;
   const promise = new Promise<ViewerPreloadResult>((resolve, reject) => {
     const loaded = () => {
       media.removeEventListener('loadeddata', loaded);
       media.removeEventListener('error', failed);
-      resolve({});
+      if (box && media instanceof HTMLVideoElement && typeof createImageBitmap === 'function') {
+        // The video on the screen has just started, and goes first.
+        void whenIdle().then(() => disposed ? undefined : firstFrame(media, box)).then((frame) => {
+          if (disposed) closeFrame(frame);
+          else entry.frame = frame;
+        }).catch(() => undefined).then(() => resolve({}));
+      } else resolve({});
     };
     const failed = () => {
       media.removeEventListener('loadeddata', loaded);
@@ -235,13 +262,17 @@ function preloadMedia(source: string, kind: 'video' | 'audio'): PreloadEntry {
     media.src = source;
     media.load();
   });
-  return {
+  const entry: PreloadEntry = {
     promise,
     dispose: () => {
+      disposed = true;
+      closeFrame(entry.frame);
+      entry.frame = undefined;
       media.removeAttribute('src');
       media.load();
     }
   };
+  return entry;
 }
 
 function preloadKey(fileID: string, source: string): string {
@@ -261,7 +292,7 @@ export function retainViewerPreloads(keep: ViewerPreloadTarget[]): void {
   let seenBytes = 0;
   for (const [key, entry] of [...preloadCache].reverse()) {
     if (kept.has(key)) continue;
-    if (entry.frame && seenFrames < maxSeenFrames && seenBytes + entry.frame.bytes <= maxSeenBytes) {
+    if (entry.frame?.url && seenFrames < maxSeenFrames && seenBytes + entry.frame.bytes <= maxSeenBytes) {
       seenFrames += 1;
       seenBytes += entry.frame.bytes;
       continue;
@@ -296,7 +327,7 @@ export function preloadViewerMediaSource(file: PreloadableViewerMedia, source: s
     ? 'video'
     : (file.media_kind === 'audio' || file.media_type.startsWith('audio/') ? 'audio' : 'image');
   const entry = kind !== 'image'
-    ? preloadMedia(source, kind)
+    ? preloadMedia(source, kind, options.frameBox)
     : options.frameBox && typeof createImageBitmap === 'function'
       ? preloadFrame(source, options.frameBox, options)
       : preloadImage(source);

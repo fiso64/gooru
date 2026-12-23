@@ -11,12 +11,14 @@
 
 - `d` focuses the search bar when no file is selected or focused, and `p` opens the settings.
 - Opening files in the viewer and moving between them, or between comic pages, is much faster, above all for large files and on slow connections.
+- When the connection to the server drops, the viewer keeps showing the thumbnail and loads the file once the server answers again.
 - Typing `-` before a tag or group that is already in the search bar excludes it.
 - The Jobs page shows what background jobs are doing and how far they are. Canceled ones stay stopped until you start them again.
 - Importing a Danbooru or Gelbooru post tags it with `source:danbooru` or `source:gelbooru`, and its link is now a `url:` tag instead of a `source:` tag. Links already saved as `source:` tags are not changed.
 
 ### Fixed
 
+- Thumbnails of photos taken with a turned camera are no longer sideways.
 - Excluded tags, such as `-cat`, are completed like other tags.
 - Mistakes in a search are reported right away instead of after several seconds.
 - Background jobs no longer hang after a quick restart of the server.

@@ -100,5 +100,5 @@ test('image to video navigation mounts the real player without waiting for specu
   // clearly rather than the old, ambiguous "Loading latest" wording.
   await page.waitForTimeout(250);
   await expect(page.getByText('Loading latest…')).toHaveCount(0);
-  await expect(page.getByText('Loading media…')).toBeVisible();
+  await expect(page.getByText('Loading…')).toBeVisible();
 });

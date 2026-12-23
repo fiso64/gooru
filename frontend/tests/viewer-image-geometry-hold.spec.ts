@@ -51,7 +51,8 @@ async function mockApp(page: Page) {
   await page.route('**/api/v1/search/suggestions?**', async (route) => route.fulfill({ contentType: 'application/json', body: JSON.stringify({ items: [] }) }));
   await mockFileAround(page, () => files);
   await page.route('**/api/v1/files?**', async (route) => route.fulfill({ contentType: 'application/json', body: JSON.stringify({ files, total_count: files.length, library_count: files.length, facets: { kind: [] } }) }));
-  await page.route('**/api/v1/files/*/thumbnail', async (route) => route.fulfill({ contentType: 'image/svg+xml', body: '<svg xmlns="http://www.w3.org/2000/svg" width="32" height="32"><rect width="32" height="32"/></svg>' }));
+  // Without a thumbnail to show, the previous file stays until the next one is ready.
+  await page.route('**/api/v1/files/*/thumbnail', async (route) => route.fulfill({ status: 404, body: '' }));
   await page.route('**/api/v1/files/*/preview', async (route) => {
     if (route.request().url().includes('/text/')) {
       unsupportedMediaRequests += 1;

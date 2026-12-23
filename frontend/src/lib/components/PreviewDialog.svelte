@@ -259,12 +259,6 @@
     const generation = ++primeGeneration;
     const ahead = filesAhead();
     retainViewerPreloads(keptTargets());
-    if (!comicEntered) {
-      for (const neighbor of ahead) {
-        const source = placeholderSource(neighbor);
-        if (source) void preloadViewerMediaSource(neighbor, source, { still: true, frameBox: stage?.frameBox() }).catch(() => undefined);
-      }
-    }
     const queue = comicEntered ? pagesAhead() : [...(ahead[0] ? preloadsFor(ahead[0], true) : []), ...pagesAhead(), ...(ahead[1] ? preloadsFor(ahead[1], false) : [])];
     // One after the other: what comes next gets the whole connection.
     for (const preload of queue) {
@@ -272,6 +266,16 @@
       if (generation !== primeGeneration) return;
     }
   }
+
+  // Stills are small. They come before anything else, so that quick steps and slow
+  // connections have something to show.
+  $effect(() => {
+    if (comicEntered) return;
+    for (const neighbor of filesAhead()) {
+      const source = placeholderSource(neighbor);
+      if (source) void untrack(() => preloadViewerMediaSource(neighbor, source, { still: true, frameBox: stage?.frameBox() })).catch(() => undefined);
+    }
+  });
 
   // On a cold viewer open the server can resolve the neighbor after the media
   // is already visible. Prime it then as well, without waiting for a second

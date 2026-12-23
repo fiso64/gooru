@@ -103,3 +103,16 @@ export function viewerMediaStyle(geometry: ViewerGeometry, transform: ViewerMedi
     'transform-origin:center center'
   ].join(';');
 }
+
+/**
+ * The size to lay a file out with while only a small still of it is there. The still tells
+ * the shape: stored sizes can miss that a photo or a video is turned.
+ */
+export function stillGeometry(stored: { width: number; height: number }, still: { width: number; height: number }): { width: number; height: number } {
+  if (still.width <= 0 || still.height <= 0) return stored;
+  if (stored.width <= 0 || stored.height <= 0) return still;
+  const matches = (width: number, height: number) => Math.abs(Math.log((width / height) / (still.width / still.height))) < 0.04;
+  if (matches(stored.width, stored.height)) return stored;
+  if (matches(stored.height, stored.width)) return { width: stored.height, height: stored.width };
+  return { width: stored.width, height: Math.max(1, Math.round(stored.width * still.height / still.width)) };
+}
