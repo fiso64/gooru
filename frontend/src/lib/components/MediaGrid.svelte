@@ -18,7 +18,7 @@
     searchActive, selectedCount, bulkDownloadBusy = false, bulkDownloadError = '', isSelected, hasNextPage, isFetchingNextPage, hasPreviousPage,
     isFetchingPreviousPage, pagedMode = false, deferPreviousLoad = false, pageNumber = 1, pageCount = 1,
     loadMoreSentinel = $bindable<HTMLDivElement | undefined>(), onOpen, onFindSimilar,
-    onToggleSelect, onExtendSelection, onSelectAll, onClearSelection, onBulkDownload, onBulkTag, onBulkUntag, onSelectionSimilar, onBulkUntrack,
+    onToggleSelect, onExtendSelection, onSelectAll, onClearSelection, onBulkDownload, onBulkTag, onBulkUntag, onBulkUntrack,
     onBulkDelete, onLoadMore, onLoadPrevious, onPage, actions
   } = $props<{
     sessionActive: boolean; isLoading: boolean; isError: boolean; error: unknown; files: FileItem[];
@@ -31,7 +31,7 @@
     onFindSimilar?: (file: FileItem) => void;
     onToggleSelect: (file: FileItem, files: FileItem[], range: boolean) => void;
     onExtendSelection: (current: FileItem, target: FileItem, files: FileItem[]) => void; onSelectAll: () => void;
-    onClearSelection: () => void; onBulkDownload: () => void | Promise<void>; onBulkTag: () => void; onBulkUntag: () => void; onSelectionSimilar?: () => void;
+    onClearSelection: () => void; onBulkDownload: () => void | Promise<void>; onBulkTag: () => void; onBulkUntag: () => void;
     onBulkUntrack: () => void; onBulkDelete: () => void; onLoadMore: () => void | Promise<void>;
     onLoadPrevious: () => void | Promise<void>; onPage: (pageIndex: number) => void; actions?: Snippet;
   }>();
@@ -210,7 +210,6 @@
         <button class="g-btn g-btn-sm" type="button" disabled={bulkDownloadBusy} title="Download selected files" onclick={onBulkDownload}><Icon name="download" size={13} /> <u>D</u>ownload{bulkDownloadBusy ? '…' : ''}</button>
         <button class="g-btn g-btn-sm" type="button" onclick={onBulkTag}><Icon name="tag" size={13} /> <u>T</u>ag…</button>
         <button class="g-btn g-btn-sm" type="button" onclick={onBulkUntag}><Icon name="tag_remove" size={13} /> <u>U</u>ntag…</button>
-        {#if onSelectionSimilar}<button class="g-btn g-btn-sm" type="button" title="Find files that look like what these have in common" onclick={onSelectionSimilar}><Icon name="similar" size={13} /> Find similar</button>{/if}
         <button class="g-btn g-btn-sm" type="button" onclick={onBulkUntrack}><Icon name="untrack" size={13} /> Untrack</button>
         <button class="g-btn g-btn-sm" type="button" onclick={onBulkDelete}><Icon name="trash" size={13} /> Delete</button>
         <button class="g-btn g-btn-sm g-btn-icon" type="button" title="Clear" aria-label="Clear selection" onclick={onClearSelection}><Icon name="close" size={13} /></button>

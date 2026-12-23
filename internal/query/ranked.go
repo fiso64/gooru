@@ -78,12 +78,7 @@ func hasRankedFactor(f *Factor) bool {
 		return hasRanked(f.SubExpr)
 	}
 	name, _, _ := strings.Cut(strings.ToLower(*f.Tag), ":")
-	return strings.HasPrefix(name, "@") && IsRankedMetaTag(name[1:])
-}
-
-// IsRankedMetaTag reports whether a meta-tag sorts files by what they show.
-func IsRankedMetaTag(name string) bool {
-	return name == MetaTagSmart || name == MetaTagSimilarTo || name == MetaTagSimilarToSearch
+	return name == "@"+MetaTagSmart || name == "@"+MetaTagSimilarTo
 }
 
 // Locations is an expression that matches exactly these locations.

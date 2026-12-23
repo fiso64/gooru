@@ -72,7 +72,7 @@ func (s *Server) metaTags() []query.MetaTagDefinition {
 		return definitions
 	}
 	return slices.DeleteFunc(definitions, func(definition query.MetaTagDefinition) bool {
-		return query.IsRankedMetaTag(definition.Name)
+		return definition.Name == query.MetaTagSmart || definition.Name == query.MetaTagSimilarTo
 	})
 }
 

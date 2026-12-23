@@ -104,14 +104,7 @@ With [smart search](CONFIG.md#smart_search) turned on, the web interface can fin
 type:video "@smart:people dancing"
 ```
 
-`@similar_to:` finds files that look like another one, given by its ID. **Find similar** in the viewer writes it. With several IDs, separated by commas, it finds files that look like what these have in common.
-
-`@similar_to_search:` does the same for all results of a search. **Find similar** above the results writes it, and excludes the results themselves:
-
-```text
-@similar_to_search:car -car
-"@similar_to_search:cat (night | snow)" -(cat (night | snow))
-```
+`@similar_to:` finds files that look like another one, given by its ID. **Find similar** in the viewer writes it.
 
 Results are ordered by how well they fit instead of the chosen sort order. Every file fits to some degree, so the best 300 are shown. The other terms of the query decide which files are considered. With `-` in front, as in `-@smart:cat`, the files that fit least come first. Smart search terms cannot be combined with `|`, be part of an excluded group, or used more than once in a query, and are not available in the command line interface.
 

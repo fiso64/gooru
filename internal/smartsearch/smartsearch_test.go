@@ -7,8 +7,6 @@ import (
 	"crypto/tls"
 	"encoding/hex"
 	"errors"
-	"math"
-	"math/rand/v2"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -214,98 +212,5 @@ func TestIndexRanksAndReplaces(t *testing.T) {
 	load(3, "b", vector(0, 0))
 	if b, _ := x.Scores(vector(0, 0))("b"); b < 0.99 {
 		t.Fatalf("replaced score = %v", b)
-	}
-}
-
-func TestSimilarToLeavesOutWhatAllShare(t *testing.T) {
-	random := rand.New(rand.NewPCG(1, 2))
-	common := make([]float64, VectorLen)
-	for i := range common {
-		common[i] = random.NormFloat64()
-	}
-	vectors := make([][]float64, 40)
-	var x Index
-	if err := x.Refresh(func(_ int64, add func(int64, string, []byte)) error {
-		for n := range vectors {
-			v, stored := make([]float64, VectorLen), make([]float32, VectorLen)
-			for i := range v {
-				v[i] = common[i] + random.NormFloat64()
-				stored[i] = float32(v[i])
-			}
-			add(int64(n+1), strconv.Itoa(n), Quantize(stored))
-			vectors[n] = v
-		}
-		return nil
-	}); err != nil {
-		t.Fatal(err)
-	}
-	unit := func(v []float64) []float64 {
-		var sum float64
-		for _, n := range v {
-			sum += n * n
-		}
-		out := make([]float64, len(v))
-		for i := range v {
-			out[i] = v[i] / math.Sqrt(sum)
-		}
-		return out
-	}
-	mean := make([]float64, VectorLen)
-	for _, v := range vectors {
-		for i, n := range unit(v) {
-			mean[i] += n / float64(len(vectors))
-		}
-	}
-	centered := func(n int) []float64 {
-		v := unit(vectors[n])
-		for i := range v {
-			v[i] -= mean[i]
-		}
-		return unit(v)
-	}
-	both := make([]float64, VectorLen)
-	for i := range both {
-		both[i] = centered(3)[i] + centered(7)[i]
-	}
-	both = unit(both)
-	score, ok := x.SimilarTo([]string{"3", "unknown", "7"})
-	if !ok {
-		t.Fatal("no scores")
-	}
-	for n := range vectors {
-		var want float64
-		for i, v := range centered(n) {
-			want += v * both[i]
-		}
-		if got, _ := score(strconv.Itoa(n)); math.Abs(float64(got)-want) > 0.02 {
-			t.Errorf("%d: %v instead of %v", n, got, want)
-		}
-	}
-	if _, ok := x.SimilarTo([]string{"unknown"}); ok {
-		t.Error("scores without anything to compare with")
-	}
-}
-
-func BenchmarkSimilarTo(b *testing.B) {
-	random := rand.New(rand.NewPCG(1, 2))
-	var x Index
-	hashes := make([]string, 100_000)
-	_ = x.Refresh(func(_ int64, add func(int64, string, []byte)) error {
-		v := make([]byte, VectorLen)
-		for n := range hashes {
-			for i := range v {
-				v[i] = byte(random.Uint32())
-			}
-			hashes[n] = strconv.Itoa(n)
-			add(int64(n+1), hashes[n], v)
-		}
-		return nil
-	})
-	for _, n := range []int{5, 10_000} {
-		b.Run(strconv.Itoa(n), func(b *testing.B) {
-			for b.Loop() {
-				x.SimilarTo(hashes[:n])
-			}
-		})
 	}
 }

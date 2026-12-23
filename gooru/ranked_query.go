@@ -14,11 +14,11 @@ import (
 // Every file is similar to some degree, so a ranked search has to end somewhere.
 const maxRankedFiles = 300
 
-// Ranker returns how well contents fit the value of a meta-tag that ranks files.
-// The scores are false for contents it does not know.
-type Ranker func(metaTag, value string) (func(hash string) (float32, bool), error)
+// Ranker returns how well contents fit a description, or the file with a public
+// ID if similar is set. The scores are false for contents it does not know.
+type Ranker func(value string, similar bool) (func(hash string) (float32, bool), error)
 
-// SetRanker makes the terms that rank files work, such as @smart. It must be called
+// SetRanker makes the @smart and @similar_to terms work. It must be called
 // before the client runs queries.
 func (c *Client) SetRanker(ranker Ranker) { c.ranker = ranker }
 
@@ -35,7 +35,7 @@ func (c *Client) rankLocations(ast *query.Expression) ([]int64, bool, error) {
 	if c.ranker == nil {
 		return nil, false, fmt.Errorf("%w: smart search is not available here", ErrInvalidQuery)
 	}
-	score, err := c.ranker(term.Definition.Name, strings.TrimSpace(term.Value))
+	score, err := c.ranker(strings.TrimSpace(term.Value), term.Definition.Name == query.MetaTagSimilarTo)
 	if err != nil {
 		return nil, false, err
 	}
@@ -69,31 +69,6 @@ func (c *Client) rankLocations(ast *query.Expression) ([]int64, bool, error) {
 		ids[i] = matches[i].id
 	}
 	return ids, true, nil
-}
-
-// ContentHashesByQuery returns what the files that match an expression contain,
-// each content once. The expression cannot rank files itself.
-func (c *Client) ContentHashesByQuery(expression string) ([]string, error) {
-	ast, err := parseAndValidateQuery(expression)
-	if err != nil {
-		return nil, err
-	}
-	if term, _, _, err := query.SplitRanked(ast); err != nil || term != nil {
-		return nil, fmt.Errorf("%w: a smart search cannot be based on another one", ErrInvalidQuery)
-	}
-	sqlQuery, args, err := c.buildQueryASTWith(ast, query.BuildAllLocations)
-	if err != nil {
-		return nil, err
-	}
-	var hashes []string
-	seen := map[string]struct{}{}
-	err = c.store.ReadLocationContents(sqlQuery, args, func(_ int64, hash string) {
-		if _, ok := seen[hash]; !ok {
-			seen[hash] = struct{}{}
-			hashes = append(hashes, hash)
-		}
-	})
-	return hashes, err
 }
 
 func (c *Client) rankLocationsByQuery(expression string) ([]int64, bool, error) {

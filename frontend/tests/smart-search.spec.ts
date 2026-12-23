@@ -244,24 +244,6 @@ test('a file in the grid finds similar ones, but not while selecting', async ({ 
   await expect(page.locator('.lightbox-rail')).toHaveCount(0);
 });
 
-test('a selection and a search find files like all of theirs', async ({ page }) => {
-  await openApp(page, '/');
-  const similar = page.getByRole('button', { name: 'Find similar', exact: true });
-  await expect(page.getByRole('checkbox', { name: 'Select wave.png' })).toBeVisible();
-  await expect(similar).toHaveCount(0);
-  await page.getByRole('checkbox', { name: 'Select wave.png' }).click();
-  await similar.click();
-  await expect.poll(() => query(page)).toBe('@similar_to:file_one');
-  await expect(page.getByText('1 selected')).toHaveCount(0);
-
-  await page.goto('/?q=animal+cat');
-  await similar.click();
-  await expect.poll(() => query(page)).toBe('"@similar_to_search:animal cat" -(animal cat)');
-  await expect(page.getByText('Best matches first')).toBeVisible();
-  await expect(page.locator('.searchbar-similar-query')).toHaveText('animal cat');
-  await expect(similar).toHaveCount(0);
-});
-
 test('without smart search there is no sign of it', async ({ page }) => {
   await openApp(page, '/', { capabilities: [] });
   await page.getByRole('button', { name: 'Preview wave.png' }).click();

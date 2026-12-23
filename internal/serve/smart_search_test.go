@@ -5,7 +5,6 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
-	"fmt"
 	"image"
 	"image/color"
 	_ "image/jpeg"
@@ -171,21 +170,6 @@ func testSmartSearch(t *testing.T, encrypted bool) {
 		t.Fatalf("similar = %v", names)
 	}
 
-	// Several files, and all results of a search, are compared by what they share.
-	orange, _ := client.GetFileInfoByPath(filepath.Join(uploads, "orange.png"))
-	for query, want := range map[string][]string{
-		fmt.Sprintf(`"@similar_to:%s,%s,gone"`, red.ID, orange.PublicID):          {"orange.png", "red.png", "blue.png"},
-		`@similar_to_search:kind:warm`:                                            {"orange.png", "red.png", "blue.png"},
-		`@similar_to_search:kind:warm -kind:warm`:                                 {"blue.png"},
-		`"@similar_to_search:(kind:warm | nothing) -\"@filename_contains:blue\""`: {"orange.png", "red.png", "blue.png"},
-	} {
-		names, _ = searchNames(t, server, query, 10, "")
-		slices.Sort(names[:max(0, len(names)-1)]) // which of the two is closer does not matter
-		if !slices.Equal(names, want) {
-			t.Fatalf("%s = %v", query, names)
-		}
-	}
-
 	// Excluding it starts with the least similar ones.
 	for _, query := range []string{"-@similar_to:" + red.ID, "-(@similar_to:" + red.ID + ")"} {
 		if names, _ = searchNames(t, server, query, 10, ""); !slices.Equal(names, []string{"blue.png", "orange.png", "red.png"}) {
@@ -227,9 +211,6 @@ func testSmartSearch(t *testing.T, encrypted bool) {
 		`-(kind:warm "@smart:a red thing")`:          "invalid_query",
 		`"@smart:a red thing" "@smart:a blue thing"`: "invalid_query",
 		`@similar_to:nothing`:                        "invalid_query",
-		`"@similar_to:nothing,gone"`:                 "invalid_query",
-		`@similar_to_search:nothing`:                 "invalid_query",
-		`@similar_to_search:@smart:red`:              "invalid_query",
 		`"@smart:something secret"`:                  "smart_search_unavailable",
 	} {
 		rec := httptest.NewRecorder()

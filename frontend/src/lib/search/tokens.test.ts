@@ -15,10 +15,7 @@ import {
   searchItemsToQuery,
   searchTokenToString,
   hasSmartTerm,
-  canFindSimilarToSearch,
   similarTo,
-  similarToFiles,
-  similarToSearch,
   smartDescription,
   withSmartDescription,
   topLevelTerms,
@@ -230,17 +227,6 @@ describe('smart search terms', () => {
     expect(searchItemsToQuery(parseSearchQuery('a "@smart:-red car"'))).toBe('a -"@smart:red car"');
     expect(smartDescription('-@smart:-car')).toBe('car');
     expect([smartOrder('@smart:cat'), smartOrder('-@smart:cat'), smartOrder('cat')]).toEqual(['best', 'least', null]);
-  });
-
-  it('compares with several files or with the results of a query', () => {
-    expect(similarToFiles(['a', 'b'])).toBe('"@similar_to:a,b"');
-    const many = similarToFiles(Array.from({ length: 120 }, (_, index) => `f${index}`)).slice(1, -1).split(':')[1].split(',');
-    expect([many.length, new Set(many).size, many[0], many.at(-1)]).toEqual([50, 50, 'f0', 'f117']);
-    expect(similarToSearch('car')).toBe('@similar_to_search:car -car');
-    expect(similarToSearch('-car')).toBe('@similar_to_search:-car car');
-    expect(similarToSearch('car "@saved:my cars"')).toBe('"@similar_to_search:car \\"@saved:my cars\\"" -(car "@saved:my cars")');
-    expect(smartOrder(similarToSearch('a | b'))).toBe('best');
-    expect(['', '*', '@smart:cat', 'car'].map(canFindSimilarToSearch)).toEqual([false, false, false, true]);
   });
 
   it('recognizes ranked queries', () => {

@@ -1074,10 +1074,7 @@
   {#if item.kind === 'term'}
     <span class:neg={item.token.neg} class:is-selected={isSelected(index)} class="searchbar-pill" data-item-index={index}>
       {#if item.token.neg}<span class="neg-symbol">−</span>{/if}
-      {#if item.token.ns.toLowerCase() === '@similar_to'}
-        {@const ids = item.token.val.split(',')}
-        {#each ids.slice(0, 3) as id}<img src={`/api/v1/files/${encodeURIComponent(id)}/thumbnail`} alt="" />{/each}<span class="searchbar-similar">{ids.length > 1 ? `similar to ${ids.length} files` : 'similar files'}</span>
-      {:else if item.token.ns.toLowerCase() === '@similar_to_search'}<span class="searchbar-similar">similar to</span><span class="searchbar-similar-query">{item.token.val}</span>
+      {#if item.token.ns.toLowerCase() === '@similar_to'}<img src={`/api/v1/files/${encodeURIComponent(item.token.val)}/thumbnail`} alt="" /><span class="searchbar-similar">similar files</span>
       {:else if smartAvailable && isSmartToken(item.token)}<button class="searchbar-pill-text" type="button" title="Edit description" onclick={(event) => { event.stopPropagation(); if (!suppressClick) editDescriptionPill(); }}><Icon name="imageSearch" size={12} />{item.token.val}</button>
       {:else}{#if item.token.ns}<span class="ns">{item.token.ns}:</span>{/if}<span>{item.token.val}</span>{/if}
       <button class="x" type="button" aria-label={`Remove ${searchTokenToString(item.token)}`} onclick={(event) => { event.stopPropagation(); if (!suppressClick) removeItem(index); }}>
@@ -1342,16 +1339,6 @@
   .searchbar-similar {
     font-family: var(--font-ui);
     font-weight: 400;
-  }
-
-  .searchbar-pill img + img {
-    margin-left: 0;
-  }
-
-  .searchbar-similar-query {
-    overflow: hidden;
-    max-width: min(40vw, 320px);
-    text-overflow: ellipsis;
   }
 
   .searchbar-pill-text {

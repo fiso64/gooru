@@ -121,30 +121,3 @@ func TestRenameSavedSearch(t *testing.T) {
 		}
 	}
 }
-
-func TestExpandSavedSearchesInsideASimilarSearch(t *testing.T) {
-	expand := func(raw string) (string, error) {
-		ast, err := Parse(raw)
-		if err != nil {
-			t.Fatal(err)
-		}
-		err = ExpandSavedSearches(ast, func(name string) (string, error) {
-			return map[string]string{"cars": "car | bus", "loop": "@similar_to_search:@saved:loop"}[name], nil
-		})
-		return Format(ast), err
-	}
-	got, err := expand(`"@similar_to_search:@saved:cars red" -x`)
-	if err != nil {
-		t.Fatal(err)
-	}
-	ast, err := Parse(got)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if value := *ast.Or[0].And[0].Factor.Tag; value != `@similar_to_search:("car" | "bus") "red"` {
-		t.Fatalf("expanded to %s", value)
-	}
-	if _, err := expand("@saved:loop"); err == nil {
-		t.Fatal("a saved search may not be based on itself")
-	}
-}
