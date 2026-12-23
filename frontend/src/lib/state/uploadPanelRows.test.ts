@@ -103,10 +103,13 @@ describe('upload panel rows', () => {
     const items = itemsFromJob(source, job);
     const [batch] = groupUploadQueueRows(items.map((item, index) => ({ item, index })));
 
-    expect(items.map((item) => [item.progress, item.operationProgress])).toEqual([
-      [100, 25],
-      [100, 25]
+    expect(items.map((item) => [item.progress, item.status])).toEqual([
+      [100, 'importing'],
+      [100, 'importing']
     ]);
+    // An update without news leaves the items alone.
+    const again = itemsFromJob(items, { ...job, progress: 0.5 });
+    expect(again.every((item, index) => item === items[index])).toBe(true);
     expect(summarizeUploadQueueBatch(batch!).progress).toBe(100);
   });
 
@@ -117,7 +120,6 @@ describe('upload panel rows', () => {
     const queued = uploadRow(1, 6);
     queued.item.status = 'queued';
     queued.item.progress = 100;
-    queued.item.operationProgress = 0;
     const [batch] = groupUploadQueueRows([uploading, queued]);
 
     expect(summarizeUploadQueueBatch(batch!).progress).toBe(75);
@@ -128,7 +130,6 @@ describe('upload panel rows', () => {
       const row = uploadRow(index, 8);
       row.item.status = 'importing';
       row.item.progress = 100;
-      row.item.operationProgress = index === 149_999 ? 23 : 57;
       return row;
     });
     const [batch] = groupUploadQueueRows(rows);

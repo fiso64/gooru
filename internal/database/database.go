@@ -8,6 +8,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"time"
 
 	"gooru.local/types"
 	_ "gosqlite.org"
@@ -68,6 +69,7 @@ func NewStore(dataSourceName string, verbose bool) (*Store, error) {
 		return nil, err
 	}
 
+	keepConnections(db)
 	if err = db.Ping(); err != nil {
 		db.Close()
 		return nil, err
@@ -86,6 +88,14 @@ func NewStore(dataSourceName string, verbose bool) (*Store, error) {
 	logger := log.New(logOutput, "SQL: ", log.Ltime|log.Lmicroseconds)
 
 	return &Store{DB: db, dataSourceName: dataSourceName, logger: logger}, nil
+}
+
+// keepConnections holds on to connections between requests. Go keeps two by
+// default, and each new one reads the whole schema, so a grid that asks for many
+// thumbnails at once spent most of its time there.
+func keepConnections(db *sql.DB) {
+	db.SetMaxIdleConns(16)
+	db.SetConnMaxIdleTime(time.Minute)
 }
 
 // SecureDBFiles constrains the SQLite database and sidecar files to owner-only access.
@@ -1160,14 +1170,9 @@ func (s *Store) ListTagValueSuggestions(namespace string, valuePrefix string, li
 
 func (s *Store) ListTagNamespaces() ([]string, error) {
 	rows, err := s.Query(`
-		SELECT tk.key
-		FROM tag_key_counts tk
-		WHERE EXISTS (
-			SELECT 1
-			FROM tags t
-			WHERE t.key = tk.key AND t.value != ''
-		)
-		ORDER BY tk.key
+		SELECT key
+		FROM tag_namespace_counts
+		ORDER BY key
 	`)
 	if err != nil {
 		return nil, err
@@ -1193,13 +1198,12 @@ func (s *Store) KindFacets() ([]types.TagWithCount, error) {
 func (s *Store) KindFacetsByLocationQuery(query string, args []interface{}) ([]types.TagWithCount, error) {
 	finalQuery := fmt.Sprintf(`
 		WITH result_locations(id) AS (%s)
-		SELECT %s AS kind, COUNT(*)
+		SELECT l.sort_kind AS kind, COUNT(*)
 		FROM locations l
 		JOIN result_locations rl ON l.id = rl.id
-		LEFT JOIN media_metadata mm ON mm.content_hash = l.content_hash
 		GROUP BY kind
 		ORDER BY COUNT(*) DESC, kind ASC
-	`, query, fileKindExpression())
+	`, query)
 	rows, err := s.Query(finalQuery, args...)
 	if err != nil {
 		return nil, err

@@ -43,6 +43,7 @@ func NewEncryptedStore(dataSourceName string, verbose bool, key []byte) (*Store,
 	if err != nil {
 		return nil, fmt.Errorf("open encrypted database: %w", err)
 	}
+	keepConnections(db.DB)
 	if err := db.Ping(); err != nil {
 		_ = db.Close()
 		return nil, fmt.Errorf("ping encrypted database: %w", err)

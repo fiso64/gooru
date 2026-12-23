@@ -61,11 +61,20 @@
 
   $effect(() => {
     void tags;
-    measure();
+    // Once the effects of all rows have run, so that they share one page layout.
+    let current = true;
+    queueMicrotask(() => { if (current) measure(); });
+    return () => { current = false; };
   });
 
   $effect(() => {
-    const observer = new ResizeObserver(measure);
+    let width = control.clientWidth;
+    const observer = new ResizeObserver(() => {
+      // It also reports the size it starts with, and heights, which do not matter.
+      if (control.clientWidth === width) return;
+      width = control.clientWidth;
+      measure();
+    });
     observer.observe(control);
     return () => observer.disconnect();
   });

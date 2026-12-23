@@ -17,6 +17,8 @@
 
 ### Changed
 
+- Large libraries are faster: searches with several tags, `type:` or exclusions, deleting files, renaming tags, the Tags page, and uploads with many files or tags. The database is updated once at the next start.
+- The server sends the web interface compressed.
 - Audio and other files without a preview show an icon in the library instead of a broken picture.
 - The sidebar lists text files and other files under **Kinds** when the library has any, like comics.
 - In fullscreen, the seekbar of videos and comics and the **Read comic** button turn with the picture when it is rotated.

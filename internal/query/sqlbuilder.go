@@ -15,6 +15,9 @@ type SQLBuilder struct {
 	aliasCounter int
 	tagCounts    map[string]int
 	target       string
+	// collected is set inside parts whose result is needed in full before the
+	// first file is listed: unions and the lists behind IN and NOT IN.
+	collected bool
 }
 
 func (b *SQLBuilder) newAlias() string {
@@ -37,6 +40,17 @@ func BuildLocations(expr *Expression, tagCounts map[string]int) (string, []inter
 		return "", nil
 	}
 	b := &SQLBuilder{tagCounts: tagCounts, target: "id"}
+	b.buildExpression(expr)
+	return b.query.String(), b.args
+}
+
+// BuildAllLocations is BuildLocations for callers that read every match, for
+// example to count them.
+func BuildAllLocations(expr *Expression, tagCounts map[string]int) (string, []interface{}) {
+	if expr == nil || len(expr.Or) == 0 {
+		return "", nil
+	}
+	b := &SQLBuilder{tagCounts: tagCounts, target: "id", collected: true}
 	b.buildExpression(expr)
 	return b.query.String(), b.args
 }
@@ -66,6 +80,8 @@ func (b *SQLBuilder) buildExpression(expr *Expression) {
 	isCompound := len(expr.Or) > 1
 	if isCompound {
 		b.query.WriteString("SELECT " + b.column() + " FROM (")
+		defer func(collected bool) { b.collected = collected }(b.collected)
+		b.collected = true
 	}
 	for i, andTerm := range expr.Or {
 		if i > 0 {
@@ -112,7 +128,7 @@ func (b *SQLBuilder) buildAndTerm(andTerm *AndTerm) {
 		b.query.WriteString(b.allLocationsQuery() + " WHERE 1=1")
 		for _, term := range negativeTerms {
 			b.query.WriteString(" AND " + b.locationColumn() + " NOT IN (")
-			b.buildFactor(term.Factor)
+			b.buildListFactor(term.Factor)
 			b.query.WriteString(")")
 		}
 		return
@@ -121,14 +137,19 @@ func (b *SQLBuilder) buildAndTerm(andTerm *AndTerm) {
 	b.query.WriteString("SELECT " + b.column() + " FROM (")
 	b.buildFactor(positiveTerms[0].Factor)
 	b.query.WriteString(fmt.Sprintf(") AS %s WHERE 1=1", b.newAlias()))
+	filtered := b.column()
+	if getTermSelectivity(positiveTerms[0]) != math.MaxInt32 {
+		// The plus keeps SQLite from starting with one of the longer lists.
+		filtered = "+" + filtered
+	}
 	for i := 1; i < len(positiveTerms); i++ {
-		b.query.WriteString(" AND " + b.column() + " IN (")
-		b.buildFactor(positiveTerms[i].Factor)
+		b.query.WriteString(" AND " + filtered + " IN (")
+		b.buildListFactor(positiveTerms[i].Factor)
 		b.query.WriteString(")")
 	}
 	for _, term := range negativeTerms {
 		b.query.WriteString(" AND " + b.column() + " NOT IN (")
-		b.buildFactor(term.Factor)
+		b.buildListFactor(term.Factor)
 		b.query.WriteString(")")
 	}
 }
@@ -136,11 +157,18 @@ func (b *SQLBuilder) buildAndTerm(andTerm *AndTerm) {
 func (b *SQLBuilder) buildTerm(term *Term) {
 	if term.Not {
 		b.query.WriteString(b.allLocationsQuery() + " WHERE " + b.locationColumn() + " NOT IN (")
-		b.buildFactor(term.Factor)
+		b.buildListFactor(term.Factor)
 		b.query.WriteString(")")
 	} else {
 		b.buildFactor(term.Factor)
 	}
+}
+
+// buildListFactor builds a factor for use inside IN or NOT IN.
+func (b *SQLBuilder) buildListFactor(factor *Factor) {
+	defer func(collected bool) { b.collected = collected }(b.collected)
+	b.collected = true
+	b.buildFactor(factor)
 }
 
 func (b *SQLBuilder) buildFactor(factor *Factor) {
@@ -151,62 +179,32 @@ func (b *SQLBuilder) buildFactor(factor *Factor) {
 	}
 }
 
-func mediaTypeExpression() string {
-	return `CASE
-		WHEN lower(l.extension) = '.cbz' THEN 'comic'
-		ELSE coalesce(mm.media_kind, CASE
-			WHEN lower(l.extension) = '.gif' THEN 'gif'
-			WHEN lower(l.extension) IN ('.jpg', '.jpeg', '.png', '.webp', '.bmp', '.tif', '.tiff', '.heic', '.heif') THEN 'photo'
-			WHEN lower(l.extension) IN ('.mp4', '.mov', '.avi', '.mkv', '.webm', '.flv', '.wmv', '.mpeg', '.mpg') THEN 'video'
-			WHEN lower(l.extension) IN ('.txt', '.text', '.log', '.nfo', '.md', '.markdown', '.csv', '.tsv', '.json', '.xml', '.yaml', '.yml', '.toml', '.ini', '.srt', '.vtt', '.html', '.htm', '.css', '.js') THEN 'text'
-			ELSE 'other'
-		END)
-	END`
-}
+// AllFiles is the key of the number of all files in the counts given to Build.
+// Counts for single kinds have keys like "type:photo".
+const AllFiles = "type:"
 
-func fallbackMediaTypeCondition(value string) string {
-	switch strings.ToLower(value) {
-	case "comic":
-		return `lower(l.extension) = '.cbz'`
-	case "gif":
-		return `lower(l.extension) = '.gif'`
-	case "photo":
-		return `lower(l.extension) IN ('.jpg', '.jpeg', '.png', '.webp', '.bmp', '.tif', '.tiff', '.heic', '.heif')`
-	case "video":
-		return `lower(l.extension) IN ('.mp4', '.mov', '.avi', '.mkv', '.webm', '.flv', '.wmv', '.mpeg', '.mpg')`
-	case "text":
-		return `lower(l.extension) IN ('.txt', '.text', '.log', '.nfo', '.md', '.markdown', '.csv', '.tsv', '.json', '.xml', '.yaml', '.yml', '.toml', '.ini', '.srt', '.vtt', '.html', '.htm', '.css', '.js')`
-	case "other":
-		return `lower(l.extension) NOT IN ('.txt', '.text', '.log', '.nfo', '.md', '.markdown', '.csv', '.tsv', '.json', '.xml', '.yaml', '.yml', '.toml', '.ini', '.srt', '.vtt', '.html', '.htm', '.css', '.js', '.cbz', '.gif', '.jpg', '.jpeg', '.png', '.webp', '.bmp', '.tif', '.tiff', '.heic', '.heif', '.mp4', '.mov', '.avi', '.mkv', '.webm', '.flv', '.wmv', '.mpeg', '.mpg')`
-	default:
-		return ""
-	}
-}
-
+// buildMediaTypeQuery reads the kind that triggers keep for every location.
+// That is the kind of its metadata, or else the one its extension stands for.
 func (b *SQLBuilder) buildMediaTypeQuery(value string) {
-	// Metadata-backed kinds and extension-derived fallback kinds are mutually
-	// exclusive for a location. Split them so SQLite can use the media-kind and
-	// extension indexes instead of evaluating a COALESCE/CASE over every row.
-	selectColumn := `l.content_hash as hash`
-	union := ` UNION `
+	column := "l.sort_kind"
+	if b.fillsPagesSoon(AllFiles + strings.ToLower(value)) {
+		// Kept from using the index on kinds, SQLite reads the listing in its order and
+		// stops when the page is full, instead of sorting all files of the kind.
+		column = "+l.sort_kind"
+	}
+	selected := "DISTINCT l.content_hash as hash"
 	if b.target == "id" {
-		selectColumn = `l.id as id`
-		union = ` UNION ALL `
+		selected = "l.id as id"
 	}
-
-	b.query.WriteString(`SELECT ` + selectColumn + ` FROM media_metadata mm JOIN locations l ON l.content_hash = mm.content_hash WHERE lower(l.extension) <> '.cbz' AND lower(mm.media_kind) = lower(?)`)
+	b.query.WriteString(`SELECT ` + selected + ` FROM locations l WHERE ` + column + ` = lower(?)`)
 	b.args = append(b.args, value)
+}
 
-	if strings.EqualFold(value, "comic") {
-		b.query.WriteString(union + `SELECT ` + selectColumn + ` FROM locations l WHERE lower(l.extension) = '.cbz'`)
-		return
-	}
-
-	fallback := fallbackMediaTypeCondition(value)
-	if fallback == "" {
-		return
-	}
-	b.query.WriteString(union + `SELECT ` + selectColumn + ` FROM locations l WHERE ` + fallback + ` AND NOT EXISTS (SELECT 1 FROM media_metadata mm WHERE mm.content_hash = l.content_hash)`)
+// fillsPagesSoon reports whether reading the files in the order of the listing,
+// up to the end of the page, takes less than collecting and sorting all matches.
+// That needs a tag or kind that a good part of the files have.
+func (b *SQLBuilder) fillsPagesSoon(key string) bool {
+	return !b.collected && b.tagCounts[key]*10 > b.tagCounts[AllFiles]
 }
 
 func quoteFTS5Phrase(value string) string {
@@ -312,15 +310,12 @@ func (b *SQLBuilder) buildTagQuery(tagStr string) {
 			return
 		}
 
-		// Bare key-wide location queries are frequently high-cardinality (for
-		// example the UI's `hidden` filter). Keep driving populated keys from
-		// locations so the outer browse query can preserve ordering and stop at
-		// the page limit. For a key known to be empty, drive from tag associations
-		// instead so the exclusion subquery proves emptiness without scanning every
-		// location. Cardinality only selects a plan; both queries read live tables
-		// and remain semantically equivalent if the summary changes concurrently.
+		// Reading the files in order and checking each for the key lets the outer
+		// browse query stop at the page limit. When that would not end soon, start
+		// from the tags instead. The counts only select a plan; both queries read
+		// live tables.
 		if b.target == "id" && parsed.Value == "" && !strings.HasSuffix(tagStr, ":") {
-			if count, ok := b.tagCounts[tagStr]; ok && count == 0 {
+			if _, counted := b.tagCounts[tagStr]; counted && !b.fillsPagesSoon(tagStr) {
 				b.query.WriteString(`SELECT DISTINCT l.id as id FROM tags t JOIN content_tags ct ON ct.tag_id = t.id JOIN locations l ON l.content_hash = ct.content_hash WHERE t.key = ?`)
 			} else {
 				b.query.WriteString(`SELECT l.id as id FROM locations l WHERE EXISTS (SELECT 1 FROM content_tags ct JOIN tags t ON ct.tag_id = t.id WHERE ct.content_hash = l.content_hash AND t.key = ?)`)
