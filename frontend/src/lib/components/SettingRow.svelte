@@ -3,6 +3,7 @@
   import { bytesToMebibytes, choiceLabel, mebibytesToBytes, parseInteger, readableSetting } from '$lib/utils/settings';
   import CustomLinksEditor from './CustomLinksEditor.svelte';
   import SettingListInput from './SettingListInput.svelte';
+  import TagListInput from './TagListInput.svelte';
   import ThemePicker from './ThemePicker.svelte';
   import UploadFoldersEditor from './UploadFoldersEditor.svelte';
 
@@ -101,7 +102,9 @@
       </div>
     {:else if setting.type === 'upload_targets'}
       <UploadFoldersEditor folders={setting.value as UploadFolder[]} disabled={busy} onSave={onStore} />
-    {:else if setting.type === 'tags' || setting.type === 'strings' || setting.type === 'ints'}
+    {:else if setting.type === 'tags'}
+      <TagListInput label={`Add to ${setting.label.toLowerCase()}`} tags={list} {busy} onChange={storeList} />
+    {:else if setting.type === 'strings' || setting.type === 'ints'}
       <SettingListInput label={`Add to ${setting.label.toLowerCase()}`} items={list} disabled={busy} numeric={setting.type === 'ints'} onChange={storeList} />
     {:else}
       <div class="setting-number">

@@ -734,6 +734,11 @@
   width: 96px;
 }
 
+.setting-control > .upload-tags-control {
+  width: 360px;
+  max-width: 100%;
+}
+
 .setting-chip {
   cursor: default;
 }

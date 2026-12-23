@@ -2,7 +2,7 @@
   import type { UploadFolder } from '$lib/api/types';
   import { uploadFolderID } from '$lib/utils/settings';
   import Icon from './Icon.svelte';
-  import SettingListInput from './SettingListInput.svelte';
+  import TagListInput from './TagListInput.svelte';
 
   let { folders, disabled = false, onSave } = $props<{
     folders: UploadFolder[];
@@ -45,7 +45,7 @@
     <label class="field-row"><span>Name</span><input class="g-input" bind:value={value.name} required autocomplete="off" {disabled} /></label>
     <label class="field-row"><span>Folder</span><input class="g-input settings-mono" bind:value={value.path} required placeholder="/path/on/the/server" autocomplete="off" spellcheck="false" {disabled} /></label>
     <div class="field-row"><span>Default tags</span>
-      <SettingListInput label="Add default tag" items={value.default_tags} {disabled} onChange={(tags) => (value.default_tags = tags)} />
+      <TagListInput label="Add default tag" tags={value.default_tags} busy={disabled} onChange={(tags) => (value.default_tags = tags)} />
     </div>
     <div class="field-row"><span>Added time</span>
       <div><div class="seg" role="group" aria-label="Added time">

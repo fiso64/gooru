@@ -13,6 +13,7 @@ A new page must look like it was always part of Gooru. Working is not enough: a 
 - Content sits in one column inside `.page`. The app has one sidebar; do not add a second menu.
 - Related rows share one `.g-card` with a border between them. Do not give each its own card.
 - Two to five fixed choices: `.seg`, not a dropdown. On/off: a switch. A bounded size: a slider with a number field.
+- An input that takes tags has completions. Use `TagListInput` for a list of tags and `TagAutocompleteInput` for a single input; both get suggestions from `utils/tagSuggestions.ts`. If they cannot do what you need, extend them instead of writing a plain input or a second version. The one exception is a name that must not exist yet, as when renaming a tag.
 - One `.g-btn-primary` per view at most. The accent color marks what is selected or primary, nothing else.
 - Controls in a list share their right edge; labels share their left edge.
 
