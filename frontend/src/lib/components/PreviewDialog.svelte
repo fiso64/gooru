@@ -21,13 +21,14 @@
   import { hasBlockingModal } from '$lib/utils/modal';
   import { isEmptyViewerTagShortcut } from '$lib/utils/viewerTagKeyRouting';
   import { isTextMedia, canUseOriginalInViewer, viewerImageSource } from '$lib/utils/media';
-  import { clearViewerPreloadCache, preloadViewerMediaSource, retainViewerPreloads, type ViewerPreloadTarget } from '$lib/utils/viewerPreload';
+  import { clearViewerPreloadCache, preloadViewerMediaSource, retainViewerPreloads, type ViewerPreloadOptions, type ViewerPreloadTarget } from '$lib/utils/viewerPreload';
   import type { ComicManifest, FileItem } from '$lib/api/types';
 
   let {
     file,
     preloadPrev,
     preloadNext,
+    preloadAhead = [],
     moveDirection = 1,
     navigationError = '',
     tagDraft,
@@ -49,6 +50,8 @@
     file: FileItem;
     preloadPrev?: FileItem;
     preloadNext?: FileItem;
+    /** The files that follow in the direction of travel, nearest first. */
+    preloadAhead?: FileItem[];
     moveDirection?: -1 | 1;
     navigationError?: string;
     tagDraft: string;
@@ -90,7 +93,10 @@
   let comicController: AbortController | undefined;
   let navigationDirection: -1 | 1 = 1;
   let presentedSource = $state('');
-  let primedNeighborID = '';
+  let primedNeighbors = '';
+  let primeGeneration = 0;
+  let stage = $state<ViewerStage | undefined>();
+  let manifestRequest: { fileID: string; promise: Promise<ComicManifest> } | undefined;
   let replaceDialog = $state<ReplaceFileDialog | undefined>();
   let editing = $state(false);
   let unsavedText = $state(false);
@@ -141,6 +147,7 @@
     untrack(() => {
       comicController?.abort();
       comicController = undefined;
+      manifestRequest = undefined;
       comicManifest = null;
       comicPageIndex = 0;
       comicEntered = false;
@@ -169,6 +176,33 @@
     return { fileID: file.id, source: comicEntered && currentComicPage ? currentComicPage.url : presentationSource(file) };
   }
 
+  /** The still picture that the viewer shows until a file is ready. */
+  function placeholderSource(target: FileItem) {
+    if (!['photo', 'gif', 'video', 'comic'].includes(target.media_kind) || !target.media_urls.thumbnail) return '';
+    const size = $runtimeConfig.thumbnailSizes[0];
+    if (!size) return target.media_urls.thumbnail;
+    // The address that the grid uses for small cards, so that it is often loaded already.
+    return `${target.media_urls.thumbnail}${target.media_urls.thumbnail.includes('?') ? '&' : '?'}size=${size}`;
+  }
+
+  type Preload = { file: FileItem; source: string; options: ViewerPreloadOptions };
+
+  function preloadsFor(target: FileItem, bytes: boolean): Preload[] {
+    const frameBox = stage?.frameBox();
+    const preloads: Preload[] = [];
+    if (target.media_kind === 'video' && previewAvailable) preloads.push({ file: target, source: target.media_urls.preview, options: { still: true, frameBox } });
+    const source = presentationSource(target);
+    // Another video or song is only worth its size when it comes next.
+    if (source && (bytes || !isPlayable(target))) preloads.push({ file: target, source, options: pictureOptions() });
+    return preloads;
+  }
+
+  function pictureOptions(): ViewerPreloadOptions {
+    return { frameBox: stage?.frameBox() };
+  }
+
+  const targetOf = (preload: Preload): ViewerPreloadTarget => ({ fileID: preload.file.id, source: preload.source });
+
   $effect(() => {
     // Any requested source change invalidates speculative work immediately (latest wins),
     // except work for the newly requested target itself: that is usually the neighbor
@@ -179,28 +213,64 @@
     comicEntered;
     comicPageIndex;
     presentedSource = '';
-    primedNeighborID = '';
-    // Also keep the neighbor still ahead in the direction of travel, if one is already
-    // loading for it. Nothing new starts until presentation.
-    untrack(() => retainViewerPreloads([
-      currentPreloadTarget(),
-      ...(comicEntered ? [] : upcomingNeighbors().map((neighbor) => ({ fileID: neighbor.id, source: presentationSource(neighbor) })))
-    ]));
+    primedNeighbors = '';
+    // Also keep what is already loading for the files or pages around. Nothing new
+    // starts until presentation.
+    untrack(() => {
+      primeGeneration++;
+      retainViewerPreloads(keptTargets());
+    });
   });
 
-  function upcomingNeighbors(): FileItem[] {
+  function filesAhead(): FileItem[] {
     // File steps come from the library workflow (keyboard navigation never passes
     // through stagePrev/stageNext); navigationDirection only tracks comic pages.
     const neighbor = moveDirection < 0 ? preloadPrev : preloadNext;
-    return neighbor && neighbor.id !== file.id ? [neighbor] : [];
+    const ahead: FileItem[] = preloadAhead.length ? preloadAhead : neighbor ? [neighbor] : [];
+    return ahead.filter((candidate) => candidate.id !== file.id);
   }
 
-  function primeNeighbors(neighbors: FileItem[]) {
-    retainViewerPreloads([
-      currentPreloadTarget(),
-      ...neighbors.map((neighbor) => ({ fileID: neighbor.id, source: presentationSource(neighbor) }))
-    ]);
-    for (const neighbor of neighbors) void preloadViewerMediaSource(neighbor, presentationSource(neighbor)).catch(() => undefined);
+  function pagesAhead(): Preload[] {
+    const pages = comicEntered
+      ? [comicPageIndex + navigationDirection, comicPageIndex + navigationDirection * 2]
+      : [0];
+    return pages.flatMap((index) => {
+      const page = comicPageAt(comicManifest, index);
+      return page ? [{ file, source: page.url, options: pictureOptions() }] : [];
+    });
+  }
+
+  function keptTargets(): ViewerPreloadTarget[] {
+    const current = currentPreloadTarget();
+    const back = comicPageAt(comicManifest, comicPageIndex - navigationDirection);
+    const targets = [current, ...pagesAhead().map(targetOf), ...(comicEntered && back ? [{ fileID: file.id, source: back.url }] : [])];
+    const behind = moveDirection < 0 ? preloadNext : preloadPrev;
+    const ahead = filesAhead();
+    for (const [index, neighbor] of [file, behind, ...ahead].entries()) {
+      if (!neighbor) continue;
+      targets.push({ fileID: neighbor.id, source: placeholderSource(neighbor) });
+      // The current file, the one behind and the next two.
+      if (index < 4) targets.push(...preloadsFor(neighbor, neighbor.id === ahead[0]?.id).map(targetOf));
+    }
+    return targets;
+  }
+
+  async function prime() {
+    const generation = ++primeGeneration;
+    const ahead = filesAhead();
+    retainViewerPreloads(keptTargets());
+    if (!comicEntered) {
+      for (const neighbor of ahead) {
+        const source = placeholderSource(neighbor);
+        if (source) void preloadViewerMediaSource(neighbor, source, { still: true, frameBox: stage?.frameBox() }).catch(() => undefined);
+      }
+    }
+    const queue = comicEntered ? pagesAhead() : [...(ahead[0] ? preloadsFor(ahead[0], true) : []), ...pagesAhead(), ...(ahead[1] ? preloadsFor(ahead[1], false) : [])];
+    // One after the other: what comes next gets the whole connection.
+    for (const preload of queue) {
+      await preloadViewerMediaSource(preload.file, preload.source, preload.options).catch(() => undefined);
+      if (generation !== primeGeneration) return;
+    }
   }
 
   // On a cold viewer open the server can resolve the neighbor after the media
@@ -208,34 +278,32 @@
   // presentation event. Do not repeatedly cancel an unchanged completed preload.
   $effect(() => {
     const source = presentedSource;
-    const neighbors = upcomingNeighbors();
-    const id = neighbors.map((neighbor) => neighbor.id).join('|');
-    if (!source || source !== imageSource || !neighbors.length || comicEntered || id === primedNeighborID) return;
-    primedNeighborID = id;
-    untrack(() => primeNeighbors(neighbors));
+    const wanted = [...filesAhead().map((neighbor) => neighbor.id), comicManifest ? 'pages' : ''].join('|');
+    if (!source || source !== imageSource || wanted === primedNeighbors) return;
+    primedNeighbors = wanted;
+    untrack(() => void prime());
   });
 
   function primeAfterPresentation(source: string) {
     if (source !== imageSource) return;
     presentedSource = source;
-    primedNeighborID = '';
-
-    if (comicEntered && comicManifest) {
-      const targetIndex = comicPageIndex + navigationDirection;
-      const page = comicPageAt(comicManifest, targetIndex);
-      retainViewerPreloads([currentPreloadTarget(), ...(page ? [{ fileID: file.id, source: page.url }] : [])]);
-      if (page) void preloadViewerMediaSource(file, page.url).catch(() => undefined);
-      return;
+    // Reading a comic starts with its list of pages.
+    if (comicAvailable && !comicManifest) {
+      const fileID = file.id;
+      void loadComicManifest().then((manifest) => { if (file.id === fileID) comicManifest = manifest; }).catch(() => undefined);
     }
+  }
 
-    // The reactive scheduler also handles neighbors arriving after presentation.
-    const neighbors = upcomingNeighbors();
-    if (!neighbors.length) {
-      retainViewerPreloads([currentPreloadTarget()]);
-      return;
-    }
-    primedNeighborID = neighbors.map((neighbor) => neighbor.id).join('|');
-    primeNeighbors(neighbors);
+  function loadComicManifest() {
+    if (manifestRequest && manifestRequest.fileID === file.id) return manifestRequest.promise;
+    comicController?.abort();
+    const controller = new AbortController();
+    comicController = controller;
+    const promise = new ApiClient().getComicManifest(file.id, controller.signal);
+    manifestRequest = { fileID: file.id, promise };
+    // A failed attempt must not stand in the way of the next one.
+    promise.catch(() => { if (manifestRequest?.promise === promise) manifestRequest = undefined; });
+    return promise;
   }
 
   function focusTagInput(mode: 'add' | 'remove' = 'add') {
@@ -359,24 +427,18 @@
     }
 
     if (!comicManifest) {
-      comicController?.abort();
-      const controller = new AbortController();
-      comicController = controller;
       comicLoading = true;
       comicError = '';
       const fileID = file.id;
       try {
-        const manifest = await new ApiClient().getComicManifest(fileID, controller.signal);
-        if (controller.signal.aborted || file.id !== fileID) return;
+        const manifest = await loadComicManifest();
+        if (file.id !== fileID) return;
         comicManifest = manifest;
       } catch (error) {
-        if (!controller.signal.aborted && file.id === fileID) comicError = errorMessage(error);
+        if (file.id === fileID) comicError = errorMessage(error);
         return;
       } finally {
-        if (comicController === controller) {
-          comicController = undefined;
-          comicLoading = false;
-        }
+        if (file.id === fileID) comicLoading = false;
       }
     }
 
@@ -456,8 +518,10 @@
   />
 
   <ViewerStage
+    bind:this={stage}
     {file}
     {imageSource}
+    placeholderSource={comicEntered ? '' : placeholderSource(file)}
     initialFitMode={$runtimeConfig.viewerFitMode}
     boundActualSizeToFit={$runtimeConfig.viewerActualSizeFitCap}
     initialScaling={$runtimeConfig.viewerScaling}

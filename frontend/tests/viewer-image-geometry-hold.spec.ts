@@ -108,7 +108,7 @@ test('different-aspect source handoff is covered by exact old pixels until targe
   await page.getByLabel('Next file').click();
   await expect(page.getByRole('dialog', { name: 'landscape.jpg' })).toBeVisible();
 
-  await expect(media).toHaveAttribute('src', /\/landscape\/preview/);
+  await expect(media).toHaveAttribute('data-source', /\/landscape\/preview/);
   await expect.poll(async () => {
     const box = await media.boundingBox();
     return box ? box.width / box.height : 0;

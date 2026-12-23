@@ -642,6 +642,11 @@ export function createLibraryWorkflow(
     get activeFile() { return activeFile; },
     get pendingPreviewID() { return pendingPreviewID; },
     get preloadPrev() { return navigationWindow && navigationWindow.anchor === activeFile?.id ? navigationWindow.before[0] : undefined; },
+    /** The files that follow in the direction of travel, nearest first. */
+    get preloadAhead() {
+      if (!navigationWindow || navigationWindow.anchor !== activeFile?.id) return [];
+      return moveDirection < 0 ? navigationWindow.before : navigationWindow.after;
+    },
     get moveDirection() { return moveDirection; },
     get preloadNext() { return navigationWindow && navigationWindow.anchor === activeFile?.id ? navigationWindow.after[0] : undefined; },
     get navigationError() { return navigationError; },

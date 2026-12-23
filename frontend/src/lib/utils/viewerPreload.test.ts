@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { clearViewerPreloadCache, preloadViewerMediaSource, retainViewerPreloads, viewerPreloadSource, type PreloadableViewerMedia } from './viewerPreload';
+import { clearViewerPreloadCache, pendingViewerFetch, preloadViewerMediaSource, preparedViewerFrame, retainViewerPreloads, viewerPreloadSource, type PreloadableViewerMedia } from './viewerPreload';
 
 function media(overrides: Partial<PreloadableViewerMedia> = {}): PreloadableViewerMedia {
   return {
@@ -105,5 +105,50 @@ describe('viewer preload source policy', () => {
     expect(preloadViewerMediaSource(media({ id: 'next' }), '/image/next')).toBe(next);
     expect(assigned).toHaveLength(3);
     next.catch(() => undefined);
+  });
+
+  function stubFrames(size: { width: number; height: number }) {
+    const bitmap = { close: vi.fn() };
+    const createImageBitmap = vi.fn(async () => bitmap);
+    class DecodedImage {
+      onload: (() => void) | null = null;
+      naturalWidth = size.width;
+      naturalHeight = size.height;
+      set src(_value: string) { queueMicrotask(() => this.onload?.()); }
+    }
+    vi.stubGlobal('window', {});
+    vi.stubGlobal('Image', DecodedImage);
+    vi.stubGlobal('createImageBitmap', createImageBitmap);
+    return { bitmap, createImageBitmap };
+  }
+
+  it('prepares a frame that fits the screen and gives it up with the preload', async () => {
+    const { bitmap, createImageBitmap } = stubFrames({ width: 6000, height: 3000 });
+    const fetched = vi.fn(async () => new Response('bytes'));
+    vi.stubGlobal('fetch', fetched);
+    const revoke = vi.spyOn(URL, 'revokeObjectURL');
+
+    const loading = preloadViewerMediaSource(media({ id: 'big' }), '/big', { frameBox: { width: 1000, height: 1000 } });
+    expect(pendingViewerFetch('big', '/big')).toBeDefined();
+    expect(preparedViewerFrame('big', '/big')).toBeUndefined();
+    await loading;
+
+    expect(createImageBitmap).toHaveBeenCalledWith(expect.anything(), expect.objectContaining({ resizeWidth: 1000, resizeHeight: 500 }));
+    const frame = preparedViewerFrame('big', '/big');
+    expect(frame).toMatchObject({ width: 6000, height: 3000 });
+    expect(pendingViewerFetch('big', '/big')).toBeUndefined();
+    expect(fetched).toHaveBeenCalledTimes(1);
+
+    clearViewerPreloadCache();
+    expect(bitmap.close).toHaveBeenCalledTimes(1);
+    expect(revoke).toHaveBeenCalledWith(frame!.url);
+    revoke.mockRestore();
+  });
+
+  it('does not enlarge small pictures', async () => {
+    const { createImageBitmap } = stubFrames({ width: 300, height: 200 });
+    vi.stubGlobal('fetch', vi.fn(async () => new Response('bytes')));
+    await preloadViewerMediaSource(media({ id: 'small' }), '/small', { frameBox: { width: 1000, height: 1000 } });
+    expect(createImageBitmap).toHaveBeenCalledWith(expect.anything(), expect.objectContaining({ resizeWidth: 300, resizeHeight: 200 }));
   });
 });

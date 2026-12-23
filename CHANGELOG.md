@@ -10,6 +10,7 @@
 ### Changed
 
 - `d` focuses the search bar when no file is selected or focused, and `p` opens the settings.
+- Opening files in the viewer and moving between them, or between comic pages, is much faster, above all for large files and on slow connections.
 - Typing `-` before a tag or group that is already in the search bar excludes it.
 - The Jobs page shows what background jobs are doing and how far they are. Canceled ones stay stopped until you start them again.
 - Importing a Danbooru or Gelbooru post tags it with `source:danbooru` or `source:gelbooru`, and its link is now a `url:` tag instead of a `source:` tag. Links already saved as `source:` tags are not changed.

@@ -1102,6 +1102,7 @@
       file={library.activeFile}
       preloadPrev={library.preloadPrev}
       preloadNext={library.preloadNext}
+      preloadAhead={library.preloadAhead}
       moveDirection={library.moveDirection}
       navigationError={library.navigationError}
       tagDraft={tagWorkflow.drafts[library.activeFile.id] ?? ''}

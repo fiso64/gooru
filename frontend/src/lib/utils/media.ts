@@ -14,6 +14,8 @@ export type ViewerStageMedia = ViewerMedia & {
   metadata?: {
     image_width?: number;
     image_height?: number;
+    video_width?: number;
+    video_height?: number;
     video_duration?: number;
     audio_duration?: number;
   };

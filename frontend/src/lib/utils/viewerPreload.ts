@@ -7,15 +7,35 @@ export type ViewerPreloadResult = {
   height?: number;
 };
 
+/** A picture that is decoded at the size of the screen, so that it can be drawn at once. */
+export type ViewerFrame = {
+  bitmap: ImageBitmap;
+  /** The downloaded picture itself. Browsers do not cache every file, and none that is protected. */
+  url: string;
+  /** Size of the picture itself. */
+  width: number;
+  height: number;
+};
+
+export type ViewerPreloadOptions = {
+  /** Also prepares a frame that fits this many device pixels. */
+  frameBox?: { width: number; height: number };
+  /** The source is a small still picture of the file, whatever kind the file is. */
+  still?: boolean;
+};
+
 type PreloadEntry = {
   promise: Promise<ViewerPreloadResult>;
+  frame?: ViewerFrame;
+  /** Its download is still running. */
+  fetching?: boolean;
   dispose: () => void;
 };
 
 type SlotRelease = () => void;
 
 const preloadCache = new Map<string, PreloadEntry>();
-const maxCachedPreloads = 6;
+const maxCachedPreloads = 16;
 const maxConcurrentImageDecodes = 2;
 let activeImageDecodes = 0;
 const imageDecodeWaiters: Array<(release: SlotRelease) => void> = [];
@@ -112,6 +132,78 @@ function preloadImage(source: string): PreloadEntry {
   };
 }
 
+async function decodeFrame(blob: Blob, box: { width: number; height: number }): Promise<ViewerFrame> {
+  // Reading the size only needs the header of the picture.
+  const url = URL.createObjectURL(blob);
+  const probe = new Image();
+  try {
+    await new Promise<void>((resolve, reject) => {
+      probe.onload = () => resolve();
+      probe.onerror = () => reject(new Error('Unable to read the picture'));
+      probe.src = url;
+    });
+    const width = probe.naturalWidth;
+    const height = probe.naturalHeight;
+    const scale = Math.min(1, box.width / width, box.height / height);
+    // From a blob, browsers decode and scale outside of the main thread.
+    const bitmap = await createImageBitmap(blob, {
+      resizeWidth: Math.max(1, Math.round(width * scale)),
+      resizeHeight: Math.max(1, Math.round(height * scale)),
+      resizeQuality: 'high'
+    });
+    return { bitmap, url, width, height };
+  } catch (error) {
+    URL.revokeObjectURL(url);
+    throw error;
+  }
+}
+
+function closeFrame(frame: ViewerFrame | undefined): void {
+  if (!frame) return;
+  frame.bitmap.close();
+  URL.revokeObjectURL(frame.url);
+}
+
+function preloadFrame(source: string, box: { width: number; height: number }, still: boolean): PreloadEntry {
+  const controller = new AbortController();
+  let fallback: PreloadEntry | undefined;
+  const entry: PreloadEntry = {
+    promise: Promise.resolve({}),
+    fetching: true,
+    dispose: () => {
+      controller.abort();
+      fallback?.dispose();
+      closeFrame(entry.frame);
+      entry.frame = undefined;
+    }
+  };
+  entry.promise = (async () => {
+    // Small stills must not wait behind large originals.
+    const release = still ? undefined : await acquireImageDecodeSlot();
+    try {
+      controller.signal.throwIfAborted();
+      const response = await fetch(source, { signal: controller.signal });
+      if (!response.ok) throw new Error(`Unable to preload image ${source}`);
+      const frame = await decodeFrame(await response.blob(), box);
+      if (controller.signal.aborted) {
+        closeFrame(frame);
+        controller.signal.throwIfAborted();
+      }
+      entry.frame = frame;
+      return { width: frame.width, height: frame.height };
+    } catch (error) {
+      if (controller.signal.aborted || still) throw error;
+    } finally {
+      entry.fetching = false;
+      release?.();
+    }
+    // Formats that only an image element can decode, such as SVG.
+    fallback = preloadImage(source);
+    return fallback.promise;
+  })();
+  return entry;
+}
+
 function preloadMedia(source: string, kind: 'video' | 'audio'): PreloadEntry {
   const media = document.createElement(kind);
   const promise = new Promise<ViewerPreloadResult>((resolve, reject) => {
@@ -160,16 +252,31 @@ export function retainViewerPreloads(keep: ViewerPreloadTarget[]): void {
   }
 }
 
-export function preloadViewerMediaSource(file: PreloadableViewerMedia, source: string): Promise<ViewerPreloadResult> {
+/** The frame prepared for this source, if it is ready. It stays owned by the preloader. */
+export function preparedViewerFrame(fileID: string, source: string): ViewerFrame | undefined {
+  return source ? preloadCache.get(preloadKey(fileID, source))?.frame : undefined;
+}
+
+/** Settles once a download that runs for this source is over; undefined if there is none. */
+export function pendingViewerFetch(fileID: string, source: string): Promise<unknown> | undefined {
+  const entry = source ? preloadCache.get(preloadKey(fileID, source)) : undefined;
+  return entry?.fetching ? entry.promise : undefined;
+}
+
+export function preloadViewerMediaSource(file: PreloadableViewerMedia, source: string, options: ViewerPreloadOptions = {}): Promise<ViewerPreloadResult> {
   if (typeof window === 'undefined' || !source) return Promise.resolve({});
   const key = preloadKey(file.id, source);
   const cached = preloadCache.get(key);
   if (cached) return cached.promise;
 
-  const kind = file.media_kind === 'video'
+  const kind = options.still ? 'image' : file.media_kind === 'video'
     ? 'video'
     : (file.media_kind === 'audio' || file.media_type.startsWith('audio/') ? 'audio' : 'image');
-  const entry = kind === 'image' ? preloadImage(source) : preloadMedia(source, kind);
+  const entry = kind !== 'image'
+    ? preloadMedia(source, kind)
+    : options.frameBox && typeof createImageBitmap === 'function'
+      ? preloadFrame(source, options.frameBox, Boolean(options.still))
+      : preloadImage(source);
   entry.promise = entry.promise.catch((error) => {
     const current = preloadCache.get(key);
     if (current === entry) preloadCache.delete(key);
