@@ -1116,12 +1116,15 @@
     class="searchbar-field"
     class:searchbar-field-highlighted={textMode && !smart}
     class:searchbar-field-smart={smart}
+    class:searchbar-field-excluded={smart && smartMinus}
+    class:is-selected={minusSelected && selectedText[1] - selectedText[0] === draft.length}
     class:searchbar-field-inline={!textMode && !smart && cursor < items.length}
     class:searchbar-field-selecting={selection !== null}
     style:--draft-chars={Math.max(draft.length, 1)}
   >
     {#if smart && smartMinus}
-      <button class="searchbar-op neg" type="button" class:is-selected={minusSelected} data-minus aria-label="Remove minus" title="Least similar first. Click to remove." onclick={(event) => { event.stopPropagation(); if (!suppressClick) removeMinus(); }}>−</button>
+      <span class="searchbar-size" aria-hidden="true">{draft || 'Describe what to find'}</span>
+      <button class="searchbar-minus" type="button" class:is-selected={minusSelected} data-minus aria-label="Remove minus" title="Least similar first. Click to remove." onclick={(event) => { event.stopPropagation(); if (!suppressClick) removeMinus(); }}>−</button>
     {/if}
     {#if textMode && !smart}
       <span class="searchbar-highlight" aria-hidden="true"
@@ -1240,15 +1243,83 @@
     color: var(--accent);
   }
 
-  .searchbar-field-smart .searchbar-op {
-    flex: none;
-    margin-right: 5px;
-  }
-
   .searchbar-field-smart {
     align-items: center;
     min-width: min(100%, 220px);
     font-family: var(--font-ui);
+  }
+
+  /* An excluded description looks like an excluded pill, and is as wide as its text. */
+  .searchbar-field-excluded {
+    display: inline-grid;
+    grid-template-columns: auto minmax(0, 1fr);
+    flex: 0 1 auto;
+    min-width: 0;
+    /* Leaves room for the buttons on the same line. */
+    max-width: calc(100% - 130px);
+    box-sizing: border-box;
+    height: 24px;
+    padding-right: 7px;
+    border: 1px solid oklch(0.70 0.18 25 / 0.4);
+    border-radius: 4px;
+    background: oklch(0.70 0.18 25 / 0.12);
+    color: var(--danger);
+  }
+
+  .searchbar-field-excluded.is-selected {
+    background: color-mix(in oklab, var(--danger) 45%, transparent);
+  }
+
+  .searchbar-field-excluded.is-selected .searchbar-minus,
+  .searchbar-field-excluded.is-selected .searchbar-input::selection {
+    background: transparent;
+    color: var(--text);
+  }
+
+  .searchbar-size,
+  .searchbar-field-excluded .searchbar-input {
+    grid-area: 1 / 2;
+  }
+
+  .searchbar-size {
+    overflow: hidden;
+    padding-right: 2px;
+    visibility: hidden;
+    white-space: pre;
+  }
+
+  .searchbar-field-excluded .searchbar-input {
+    width: 0;
+    min-width: 100%;
+    color: inherit;
+  }
+
+  .searchbar-field-excluded:not(.is-selected) .searchbar-input::selection {
+    background: color-mix(in oklab, var(--danger) 45%, transparent);
+    color: var(--text);
+  }
+
+  .searchbar-minus {
+    grid-area: 1 / 1;
+    align-self: stretch;
+    padding: 0 4px 0 7px;
+    border: 0;
+    background: none;
+    color: inherit;
+    font: inherit;
+    font-family: var(--font-mono);
+    line-height: 1;
+    cursor: pointer;
+  }
+
+  .is-selected .searchbar-minus,
+  .searchbar-minus:hover {
+    color: var(--text);
+  }
+
+  .searchbar-field-excluded:not(.is-selected) .searchbar-minus.is-selected {
+    background: color-mix(in oklab, var(--danger) 45%, transparent);
+    color: var(--text);
   }
 
   .searchbar-pill img {
@@ -1300,6 +1371,11 @@
     min-width: 100px;
   }
 
+  :global(.gooru-theme-booru-style) .searchbar-field-excluded {
+    max-width: calc(100% - 82px);
+    border-radius: 0;
+  }
+
   :global(.gooru-theme-booru-style) .searchbar-smart {
     margin-right: -4px;
     padding: 1px 4px;
@@ -1315,6 +1391,10 @@
   }
 
   @media (max-width: 700px) {
+    .searchbar-field-excluded {
+      max-width: calc(100% - 90px);
+    }
+
     .searchbar-smart span {
       display: none;
     }
