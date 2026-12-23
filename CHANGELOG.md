@@ -4,29 +4,20 @@
 
 ### Added
 
-- Smart search finds photos, GIFs, videos and comics by a description such as "red car at night", and **Find similar** on a file in the library or in the viewer finds files that look like it. Alt+S in the search bar switches between tags and a description. The search bar asks once whether to turn it on, and it can be changed under Settings, in **Library**. It runs entirely on the server. Turning it on downloads a 1.4 GB model once; after turning it off, the settings offer to delete the model and the index.
-
-- Namespaces can be left out of completions and the Tags page with **Unlisted namespaces** under Settings, in **Library** (`ui.unlisted_namespaces`). It starts with `url`, so links do not crowd out other tags. The Tags page can still show them, and searching for them works as before.
+- Smart search finds photos, GIFs, videos and comics by a description such as "red car at night", and **Find similar** finds files that look like the one you picked. It runs entirely on your server and needs a 1.4 GB download once. Turn it on from the search bar or under Settings, in **Library**.
+- **Unlisted namespaces** under Settings, in **Library**, keeps tags such as links out of completions and the Tags page. Searching for them still works. It starts with `url`.
 
 ### Changed
 
 - Typing `-` before a tag or group that is already in the search bar excludes it.
-- `(`, `)` and `|` are boxed in the search bar, so `|` no longer looks like the text cursor.
-- Jobs show what they are doing, such as "Indexing: 120 of 262 files", and how many files they went through once they are done.
-- Reading metadata and indexing new files after an upload only appear among the jobs if they take more than a few seconds or fail.
-- Canceling one of these jobs ends it at once and keeps it stopped. It no longer starts again with the next upload, but waits until it is started with **Run job** on the Jobs page, or with **Continue** in the settings of smart search.
+- The Jobs page shows what background jobs are doing and how far they are. Canceled ones stay stopped until you start them again.
 - Importing a Danbooru or Gelbooru post tags it with `source:danbooru` or `source:gelbooru`, and its link is now a `url:` tag instead of a `source:` tag. Links already saved as `source:` tags are not changed.
-- Building Gooru needs Go 1.27.
 
 ### Fixed
 
-- The text cursor in the search bar stays visible while it moves between tags.
-- Completions also work for excluded tags, such as `-cat`. They only knew the most common tags.
-- Selected excluded tags are highlighted in the search bar.
-- Background jobs continue after a quick restart of the server. They could hang until the next restart.
-- Dots are readable with the comic font.
-- `gooru count` and `gooru exists` no longer find nothing for a whole namespace, such as `artist:*`.
-- The checksum files of a release work with `sha256sum -c` next to the downloaded package.
+- Excluded tags, such as `-cat`, are completed like other tags.
+- Background jobs no longer hang after a quick restart of the server.
+- `gooru count` and `gooru exists` work with a whole namespace, such as `artist:*`.
 
 ## [0.2.0]
 
