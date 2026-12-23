@@ -5,7 +5,7 @@ import { libraryKeys } from './library';
 import { jobKeys } from './jobs';
 import { offsetPageToken } from '$lib/utils/pagination';
 import { applyTagOperation } from '$lib/utils/tags';
-import type { FileListResponse, FileRemovalRequest, FileRemovalResponse, TagMutationOperation, TagMutationRequest, TagMutationResponse } from '$lib/api/types';
+import type { FileItem, FileListResponse, FileRemovalRequest, FileRemovalResponse, TagMutationOperation, TagMutationRequest, TagMutationResponse } from '$lib/api/types';
 import type { QueryClient } from '@tanstack/query-core';
 import type { InfiniteData, QueryFunctionContext } from '@tanstack/query-core';
 
@@ -161,26 +161,52 @@ export function reconcileExplicitTagMutationCache(
   queryClient.setQueriesData<InfiniteData<FileListResponse, string>>(
     {
       queryKey: ['files', 'pages'],
-      predicate: (query) => isUnfilteredFilePagesQueryKey(query.queryKey)
     },
-    (data) => {
-      if (!data) return data;
-      return {
-        ...data,
-        pages: data.pages.map((page) => ({
-          ...page,
-          files: page.files.map((file) => {
-            if (!targetIDs.has(file.id)) return file;
-            const nextTags = variables.operation === 'remove' && tags.length === 0
-              ? []
-              : applyTagOperation(file.tags, variables.operation, tags);
-            return { ...file, tags: nextTags };
-          })
-        }))
-      };
-    }
+    (data) => updateLoadedFiles(data, targetIDs, (file) => ({
+      ...file,
+      tags: variables.operation === 'remove' && tags.length === 0
+        ? []
+        : applyTagOperation(file.tags, variables.operation, tags)
+    }))
   );
   return true;
+}
+
+function updateLoadedFiles(
+  data: InfiniteData<FileListResponse, string> | undefined,
+  ids: Set<string>,
+  update: (file: FileItem) => FileItem
+) {
+  if (!data) return data;
+  return {
+    ...data,
+    pages: data.pages.map((page) => (
+      page.files.some((file) => ids.has(file.id))
+        ? { ...page, files: page.files.map((file) => (ids.has(file.id) ? update(file) : file)) }
+        : page
+    ))
+  };
+}
+
+function isFilePagesQueryKey(queryKey: readonly unknown[]) {
+  return queryKey[0] === 'files' && queryKey[1] === 'pages';
+}
+
+const searchRefreshDelay = 800;
+const searchRefreshTimers = new WeakMap<QueryClient, ReturnType<typeof setTimeout>>();
+
+/**
+ * An edit can add files to a search or drop them from it. Finding out loads all
+ * of its pages again, so edits in quick succession do that once.
+ */
+function refreshSearchesSoon(queryClient: QueryClient) {
+  clearTimeout(searchRefreshTimers.get(queryClient));
+  searchRefreshTimers.set(queryClient, setTimeout(() => {
+    void queryClient.invalidateQueries({
+      queryKey: ['files', 'pages'],
+      predicate: (query) => !isUnfilteredFilePagesQueryKey(query.queryKey)
+    }).catch(() => undefined);
+  }, searchRefreshDelay));
 }
 
 export function createTagMutation(getCSRFToken: () => string, queryClient: QueryClient) {
@@ -188,17 +214,47 @@ export function createTagMutation(getCSRFToken: () => string, queryClient: Query
     mutationFn: ({ operation, body }) => new ApiClient(getCSRFToken()).mutateTags(operation, body),
     onSuccess: (response, variables) => {
       invalidateNavigationAfterMutation();
-      const reconciledUnfilteredPages = reconcileExplicitTagMutationCache(queryClient, variables, response);
-      const fileRefresh = reconciledUnfilteredPages
+      const reconciledPages = reconcileExplicitTagMutationCache(queryClient, variables, response);
+      if (reconciledPages) refreshSearchesSoon(queryClient);
+      const fileRefresh = reconciledPages
         ? queryClient.invalidateQueries({
             queryKey: fileKeys.all,
-            predicate: (query) => !isUnfilteredFilePagesQueryKey(query.queryKey)
+            predicate: (query) => !isFilePagesQueryKey(query.queryKey)
           })
         : queryClient.invalidateQueries({ queryKey: fileKeys.all });
       void Promise.all([
         fileRefresh,
         queryClient.invalidateQueries({ queryKey: libraryKeys.tagsRoot }),
         queryClient.invalidateQueries({ queryKey: libraryKeys.suggestionsRoot })
+      ]).catch(() => undefined);
+    }
+  }));
+}
+
+export interface FileContentVariables {
+  file: FileItem;
+  content: Blob;
+  extension?: string;
+  allowDuplicate?: boolean;
+}
+
+export function createFileContentMutation(getCSRFToken: () => string, queryClient: QueryClient) {
+  return createMutation<FileItem, Error, FileContentVariables>(() => ({
+    mutationFn: ({ file, content, ...options }) => new ApiClient(getCSRFToken()).replaceFileContent(file, content, options),
+    onSuccess: (replaced) => {
+      invalidateNavigationAfterMutation();
+      queryClient.setQueriesData<InfiniteData<FileListResponse, string>>(
+        { queryKey: ['files', 'pages'] },
+        (data) => updateLoadedFiles(data, new Set([replaced.id]), () => replaced)
+      );
+      refreshSearchesSoon(queryClient);
+      void Promise.all([
+        // Only the order by date added is sure to be the same.
+        queryClient.invalidateQueries({
+          queryKey: fileKeys.all,
+          predicate: ({ queryKey }) => !isFilePagesQueryKey(queryKey) || (isUnfilteredFilePagesQueryKey(queryKey) && queryKey[5] !== 'added')
+        }),
+        queryClient.invalidateQueries({ queryKey: libraryKeys.tagsRoot })
       ]).catch(() => undefined);
     }
   }));

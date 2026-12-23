@@ -32,6 +32,9 @@ func TestServeStorageArchitectureBoundaries(t *testing.T) {
 		"file_delete.go": {
 			"stageFileDeletion": true,
 		},
+		"file_replace.go": {
+			"(*Server).stageFileReplacement": true,
+		},
 		"file_removal_staging_safety.go": {
 			"ensureDeletionStagingDirectory": true,
 		},
@@ -49,6 +52,10 @@ func TestServeStorageArchitectureBoundaries(t *testing.T) {
 			"(*Server).stageMultipartUpload": true,
 			"(*Server).streamUploadPart":     true,
 			"moveStreamedUploadIntoDir":      true,
+		},
+		"url_imports.go": {
+			"prepareURLImportDir":          true,
+			"(*Server).downloadURLImport": true,
 		},
 		"uploads.go": {
 			"(*Server).saveUploadedFiles": true,

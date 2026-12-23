@@ -15,6 +15,7 @@ import {
 } from '$lib/utils/appRoute';
 import { isEditableShortcutTarget, matchesShortcut } from '$lib/utils/keyboard';
 import { replaceSidebarKind } from '$lib/utils/sidebarKinds';
+import { appendQueryTerm } from '$lib/search/tokens';
 import { advanceViewerWindow, windowNeighbor, type ViewerWindow } from '$lib/utils/viewerWindow';
 import { onNavigationInvalidated } from '$lib/utils/navigationInvalidation';
 import { clearViewerPreloadCache } from '$lib/utils/viewerPreload';
@@ -57,7 +58,6 @@ export function createLibraryWorkflow(
   let submittedQuery = $state(initialQuery);
   let route: AppRoute = $state(initialRoute);
   let activeKind = $state('');
-  let activeSavedSearch = $state('');
   let sort: FileSort = $state(initialLibraryState.sort);
   let order: SortOrder = $state(initialLibraryState.order);
   let page = $state(initialLibraryState.page);
@@ -69,6 +69,9 @@ export function createLibraryWorkflow(
   let activeFile = $state<FileItem | null>(null);
   let pendingPreviewID = $state(initialLibraryState.fileID);
   let navigationWindow = $state<ViewerWindow<FileItem> | null>(null);
+  // Direction of the latest file-to-file step, whatever input caused it (the
+  // global arrow-key handler bypasses the viewer's own controls).
+  let moveDirection = $state<-1 | 1>(1);
   let navigationError = $state('');
   let recoveryCandidate: FileItem | null = null;
   let navigationGeneration = 0;
@@ -187,7 +190,6 @@ export function createLibraryWorkflow(
     restoredStateKey = stateKey({ ...nextLibraryState, page: paginationEnabled || nextLibraryState.fileID ? normalizePage(nextLibraryState.page) : 1 });
     const restoredQuery = nextLibraryState.kind ? replaceSidebarKind(nextLibraryState.query, `type:${nextLibraryState.kind}`) : nextLibraryState.query;
     activeKind = '';
-    activeSavedSearch = '';
     sort = nextLibraryState.sort;
     order = nextLibraryState.order;
     page = normalizePage(nextLibraryState.page);
@@ -375,9 +377,11 @@ export function createLibraryWorkflow(
     route = 'library';
   }
 
-  function runSavedSearch(query: string, name: string) {
+  function runSavedSearch(saved: { query: string; sort: FileSort; order: SortOrder }) {
+    const { query } = saved;
+    sort = saved.sort;
+    order = saved.order;
     activeKind = '';
-    activeSavedSearch = name;
     searchDraft.set(query);
     suggestionSearch.set(query);
     setSubmittedSearch(query);
@@ -388,7 +392,7 @@ export function createLibraryWorkflow(
   }
 
   function applySuggestion(value: string) {
-    const next = [get(searchDraft).trim(), value].filter(Boolean).join(' ');
+    const next = appendQueryTerm(get(searchDraft), value);
     searchDraft.set(next);
     suggestionSearch.set(next);
     setSubmittedSearch(next);
@@ -477,9 +481,14 @@ export function createLibraryWorkflow(
     if (localIndex >= 0) page = Math.floor((Math.max(0, retainedStartIndex) + localIndex) / Math.max(1, pageSize)) + 1;
     clearViewerPreloadCache();
     invalidateNavigation();
+    moveDirection = 1;
     activeFile = file;
     pendingPreviewID = file.id;
     route = 'library';
+  }
+
+  function updatePreview(file: FileItem) {
+    if (activeFile?.id === file.id) activeFile = file;
   }
 
   function closePreview() {
@@ -548,8 +557,10 @@ export function createLibraryWorkflow(
         if (generation !== navigationGeneration || activeFile?.id !== file.id || navigationContext() !== context) return;
         const next = windowNeighbor(window, delta);
         if (!next) return; // singleton listing
-        clearViewerPreloadCache();
+        // PreviewDialog owns speculative preload lifetime: the next file's preload
+        // is usually already in flight and must survive this step.
         navigationWindow = advanceViewerWindow(window, file, delta);
+        moveDirection = delta < 0 ? -1 : 1;
         activeFile = next;
         pendingPreviewID = next.id;
         navigationError = '';
@@ -616,7 +627,6 @@ export function createLibraryWorkflow(
     get route() { return route; },
     set route(value: AppRoute) { route = value; },
     get activeKind() { return activeKind; },
-    get activeSavedSearch() { return activeSavedSearch; },
     get sort() { return sort; },
     set sort(value: FileSort) { sort = value; resetPage(); },
     get order() { return order; },
@@ -632,6 +642,7 @@ export function createLibraryWorkflow(
     get activeFile() { return activeFile; },
     get pendingPreviewID() { return pendingPreviewID; },
     get preloadPrev() { return navigationWindow && navigationWindow.anchor === activeFile?.id ? navigationWindow.before[0] : undefined; },
+    get moveDirection() { return moveDirection; },
     get preloadNext() { return navigationWindow && navigationWindow.anchor === activeFile?.id ? navigationWindow.after[0] : undefined; },
     get navigationError() { return navigationError; },
     invalidateNavigation,
@@ -662,6 +673,7 @@ export function createLibraryWorkflow(
     isSelected,
     selectedCount,
     openPreview,
+    updatePreview,
     closePreview,
     movePreview,
     handleKeydown,

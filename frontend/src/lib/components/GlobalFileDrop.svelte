@@ -1,8 +1,10 @@
 <script lang="ts">
   import Icon from './Icon.svelte';
+  import { isEditableShortcutTarget } from '$lib/utils/keyboard';
+  import { pastedURLs } from '$lib/utils/pastedURLs';
   import { clipboardMediaFiles, hasDraggedFiles } from '$lib/utils/fileDrop';
 
-  let { onFiles } = $props<{ onFiles: (files: FileList | File[]) => void }>();
+  let { onFiles, onURLs } = $props<{ onFiles: (files: FileList | File[]) => void; onURLs: (urls: string[]) => void }>();
 
   let dragDepth = $state(0);
   const active = $derived(dragDepth > 0);
@@ -48,12 +50,19 @@
 
   function handlePaste(event: ClipboardEvent) {
     const files = clipboardMediaFiles(event.clipboardData);
-    if (!files.length) return;
-
-    // Only consume the paste when the clipboard actually contains media files.
-    // Plain text and other clipboard data continue to the focused control.
+    // Only consume the paste when the clipboard actually contains media files
+    // or links. Other clipboard data continues to the focused control, and so
+    // do links while typing in a text field.
+    if (files.length) {
+      event.preventDefault();
+      onFiles(files);
+      return;
+    }
+    if (event.defaultPrevented || isEditableShortcutTarget(event.target)) return;
+    const urls = pastedURLs(event.clipboardData?.getData('text/plain'));
+    if (!urls.length) return;
     event.preventDefault();
-    onFiles(files);
+    onURLs(urls);
   }
 </script>
 

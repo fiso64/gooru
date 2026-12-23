@@ -42,7 +42,7 @@ func newSavedSearchCmd(client func() savedSearchClient) *cobra.Command {
 			return nil
 		},
 	}
-	createCmd.Flags().StringVar(&sort, "sort", "name", "Saved result sort: name, modified, size, or kind")
+	createCmd.Flags().StringVar(&sort, "sort", "name", "Saved result sort: name, added, modified, size, or kind")
 	createCmd.Flags().StringVar(&order, "order", "asc", "Saved result order: asc or desc")
 
 	listCmd := &cobra.Command{

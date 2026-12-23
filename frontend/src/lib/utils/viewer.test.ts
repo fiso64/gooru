@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { normalizeViewerRotation, rotateViewer, viewerGeometry, viewerMediaStyle } from './viewer';
+import { normalizeViewerRotation, pointOnRotated, rotateViewer, viewerGeometry, viewerMediaStyle } from './viewer';
 
 describe('viewer geometry policy', () => {
   it('normalizes geometry while preserving continuous visual rotation', () => {
@@ -7,6 +7,16 @@ describe('viewer geometry policy', () => {
     expect(rotateViewer(0, 'left')).toBe(-90);
     expect(rotateViewer(270, 'right')).toBe(360);
     expect(rotateViewer(-270, 'left')).toBe(-360);
+  });
+
+  it('finds a point on a rotated element', () => {
+    const rect = { left: 100, top: 200, width: 200, height: 400 };
+    // A quarter from the left, and near the top.
+    const at = (rotation: number) => pointOnRotated(rect, 150, 240, rotation);
+    expect(at(0)).toEqual({ x: 0.25, y: 0.1 });
+    expect(at(90)).toEqual({ x: 0.1, y: 0.75 });
+    expect(at(-180)).toEqual({ x: 0.75, y: 0.9 });
+    expect(at(-90)).toEqual({ x: 0.9, y: 0.25 });
   });
 
   it('fits unrotated media maximally inside the usable viewport', () => {

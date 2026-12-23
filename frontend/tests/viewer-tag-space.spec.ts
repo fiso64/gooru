@@ -103,3 +103,45 @@ test('empty video tag input delegates Space to play and pause', async ({ page })
   await expect(input).toHaveValue('');
   await expect.poll(() => video.evaluate((node) => (node as HTMLVideoElement).paused)).toBe(true);
 });
+
+test('the read button turns with the cover in fullscreen only', async ({ page }) => {
+  await openViewer(page, 'comic');
+  const read = page.getByRole('button', { name: 'Read comic' });
+  const cover = page.locator('img.viewer-visual-media');
+  await expect(read).toBeVisible();
+  await expect(read).toHaveCSS('font-weight', '700');
+  await cover.click({ position: { x: 5, y: 5 } });
+  await page.keyboard.press('r');
+  await expect(cover).toHaveCSS('transform', /matrix\(0, 1, -1, 0/);
+  const upright = (await read.boundingBox())!;
+  expect(upright.width).toBeGreaterThan(upright.height);
+
+  await page.keyboard.press('f');
+  await expect.poll(async () => {
+    const box = (await read.boundingBox())!;
+    return box.height > box.width;
+  }).toBe(true);
+  // The top right corner of the cover is at the bottom right now.
+  const box = (await read.boundingBox())!;
+  const coverBox = (await cover.boundingBox())!;
+  expect(coverBox.x + coverBox.width - (box.x + box.width)).toBeCloseTo(12, 0);
+  expect(coverBox.y + coverBox.height - (box.y + box.height)).toBeCloseTo(12, 0);
+  await read.click();
+  await expect(page.locator('.viewer-stage')).toHaveClass(/comic-reading/);
+});
+
+test('a picture search uses the comic page that is open', async ({ page }) => {
+  await page.route('**/api/v1/external-links', (route) => route.fulfill({
+    contentType: 'application/json', body: JSON.stringify({ search_engines: [{ id: 'saucenao', name: 'SauceNAO' }], custom_links: [] })
+  }));
+  await openViewer(page, 'comic');
+  const menu = page.getByRole('button', { name: 'Search elsewhere' });
+  const engine = page.getByRole('menuitem', { name: 'SauceNAO' });
+  await menu.click();
+  await expect(engine).toHaveAttribute('href', /\/search\/saucenao$/);
+  await menu.click();
+  await page.getByRole('button', { name: 'Read comic' }).click();
+  await expect(page.locator('.viewer-stage')).toHaveClass(/comic-reading/);
+  await menu.click();
+  await expect(engine).toHaveAttribute('href', /\/search\/saucenao\?page=0$/);
+});

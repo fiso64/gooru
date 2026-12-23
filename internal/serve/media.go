@@ -1,6 +1,7 @@
 package serve
 
 import (
+	"context"
 	"crypto/sha256"
 	"encoding/hex"
 	"errors"
@@ -13,9 +14,11 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 
 	_ "image/gif"
 
@@ -94,6 +97,7 @@ func (GoImageThumbnailer) ThumbnailSourceQuality(name string, src io.ReadSeeker,
 
 type MediaService struct {
 	cfg                        Config
+	live                       atomic.Pointer[MediaConfig]
 	thumbnailer                Thumbnailer
 	thumbnailGeneration        thumbnailGenerationPolicy
 	thumbnailQualityGeneration thumbnailQualityGenerationPolicy
@@ -101,9 +105,20 @@ type MediaService struct {
 	sourceResolverErr          error
 	derivatives                derivativeStore
 	derivativeStoreErr         error
-	comicMu                    sync.Mutex
-	comicCache                 map[string]*cachedComicArchive
-	comicTick                  uint64
+	// generationSlots bounds concurrent on-demand derivative generation. Nil
+	// means unbounded (hand-built services in tests).
+	generationSlots *generationSlots
+	comicMu         sync.Mutex
+	comicCache      map[string]*cachedComicArchive
+	comicTick       uint64
+}
+
+// mediaConfig is the media configuration in effect now.
+func (m *MediaService) mediaConfig() MediaConfig {
+	if live := m.live.Load(); live != nil {
+		return *live
+	}
+	return m.cfg.Media
 }
 
 func NewMediaService(cfg Config) *MediaService {
@@ -187,7 +202,7 @@ func isInlineOriginalMedia(contentType string) bool {
 }
 
 func (m *MediaService) ServeDerivative(w http.ResponseWriter, r *http.Request, file types.FileInfo, kind string) {
-	if kind == "preview" && !m.cfg.Media.PreviewEnabled {
+	if kind == "preview" && !m.mediaConfig().PreviewEnabled {
 		m.ServeContent(w, r, file)
 		return
 	}
@@ -201,7 +216,7 @@ func (m *MediaService) ServeDerivative(w http.ResponseWriter, r *http.Request, f
 		writeError(w, http.StatusBadRequest, "invalid_request", err.Error(), nil)
 		return
 	}
-	format := strings.ToLower(strings.TrimSpace(m.cfg.Media.ThumbnailFormat))
+	format := strings.ToLower(strings.TrimSpace(m.mediaConfig().ThumbnailFormat))
 	if format == "" {
 		format = "jpeg"
 	}
@@ -211,6 +226,14 @@ func (m *MediaService) ServeDerivative(w http.ResponseWriter, r *http.Request, f
 	}
 	relativePath := m.derivativeRelativePath(file, kind, size, format)
 	artifact, err := m.derivatives.GetOrGenerate(relativePath, func(dst io.Writer) error {
+		// Rapid viewer navigation aborts most preview requests. Only a request
+		// whose client is still waiting may start a full-resolution decode;
+		// generation that has started still completes and warms the cache.
+		release, err := m.acquireGenerationSlot(r.Context())
+		if err != nil {
+			return err
+		}
+		defer release()
 		return m.generateDerivative(file, dst, size, format, kind)
 	})
 	if err != nil {
@@ -228,7 +251,27 @@ func (m *MediaService) ServeDerivative(w http.ResponseWriter, r *http.Request, f
 	http.ServeContent(w, r, artifact.Name, artifact.ModTime, artifact.Reader)
 }
 
+// derivativeGenerationLimit caps simultaneous image decodes at the CPU count:
+// generation is CPU-bound, so more parallelism adds no throughput, only
+// full-resolution bitmaps in memory (one per file skipped in the viewer). A
+// floor of two keeps one interactive request moving beside background work.
+func derivativeGenerationLimit() int {
+	return max(2, runtime.GOMAXPROCS(0))
+}
+
+func (m *MediaService) acquireGenerationSlot(ctx context.Context) (func(), error) {
+	if m.generationSlots == nil {
+		return func() {}, nil
+	}
+	return m.generationSlots.acquire(ctx)
+}
+
 func (m *MediaService) writeThumbnailGenerationError(w http.ResponseWriter, err error) {
+	if errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded) {
+		// The client gave up before generation started; nobody reads this.
+		writeError(w, http.StatusServiceUnavailable, "request_cancelled", "request cancelled before thumbnail generation started", nil)
+		return
+	}
 	var unsupported *UnsupportedMediaError
 	if errors.As(err, &unsupported) {
 		writeError(w, http.StatusUnsupportedMediaType, "unsupported_media", "thumbnail generation is unavailable for this file", unsupported.Details())
@@ -242,10 +285,10 @@ func (m *MediaService) writeThumbnailGenerationError(w http.ResponseWriter, err 
 }
 
 func (m *MediaService) generateDerivative(file types.FileInfo, dst io.Writer, size int, format string, kind string) error {
-	if kind == "preview" && format == "jpeg" && m.cfg.Media.PreviewJPEGQuality != derivativeJPEGQuality {
+	if kind == "preview" && format == "jpeg" && m.mediaConfig().PreviewJPEGQuality != derivativeJPEGQuality {
 		mediaKind := mediaKindForType(mediaTypeForPath(file.Path))
 		if (mediaKind == "photo" || mediaKind == "gif") && m.thumbnailQualityGeneration != nil {
-			handled, err := m.thumbnailQualityGeneration(m, file, dst, size, format, m.cfg.Media.PreviewJPEGQuality)
+			handled, err := m.thumbnailQualityGeneration(m, file, dst, size, format, m.mediaConfig().PreviewJPEGQuality)
 			if handled {
 				return err
 			}
@@ -266,25 +309,25 @@ func (m *MediaService) generateThumbnail(file types.FileInfo, dst io.Writer, siz
 
 func (m *MediaService) derivativeSize(r *http.Request, kind string) (int, error) {
 	if kind == "preview" {
-		return m.cfg.Media.PreviewSize, nil
+		return m.mediaConfig().PreviewSize, nil
 	}
 	raw := r.URL.Query().Get("size")
 	if raw == "" {
-		if len(m.cfg.Media.ThumbnailSizes) == 0 {
+		if len(m.mediaConfig().ThumbnailSizes) == 0 {
 			return 0, fmt.Errorf("no thumbnail sizes are configured")
 		}
-		return m.cfg.Media.ThumbnailSizes[0], nil
+		return m.mediaConfig().ThumbnailSizes[0], nil
 	}
 	size, err := strconv.Atoi(raw)
 	if err != nil {
 		return 0, fmt.Errorf("size must be an allowed integer")
 	}
-	for _, allowed := range m.cfg.Media.ThumbnailSizes {
+	for _, allowed := range m.mediaConfig().ThumbnailSizes {
 		if size == allowed {
 			return size, nil
 		}
 	}
-	return 0, fmt.Errorf("size must be one of: %s", intList(m.cfg.Media.ThumbnailSizes))
+	return 0, fmt.Errorf("size must be one of: %s", intList(m.mediaConfig().ThumbnailSizes))
 }
 
 func (m *MediaService) derivativeRelativePath(file types.FileInfo, kind string, size int, format string) string {
@@ -294,7 +337,7 @@ func (m *MediaService) derivativeRelativePath(file types.FileInfo, kind string, 
 	}
 	qualityKey := ""
 	if kind == "preview" && format == "jpeg" {
-		qualityKey = strconv.Itoa(m.cfg.Media.PreviewJPEGQuality)
+		qualityKey = strconv.Itoa(m.mediaConfig().PreviewJPEGQuality)
 	}
 	key := strings.Join([]string{
 		file.Hash,

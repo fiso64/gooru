@@ -12,7 +12,7 @@ type ReservedFieldDefinition struct {
 }
 
 var reservedFieldDefinitions = []ReservedFieldDefinition{
-	{Name: "type", Syntax: "type:", Hint: "media type", Values: []string{"photo", "video", "gif", "audio", "other"}},
+	{Name: "type", Syntax: "type:", Hint: "media type", Values: []string{"photo", "video", "gif", "audio", "comic", "text", "other"}},
 	{Name: "ext", Syntax: "ext:", Hint: "file extension", Values: []string{"jpg", "jpeg", "png", "gif", "webp", "avif", "heic", "heif", "mp4", "webm", "mov", "mkv", "mp3", "flac", "ogg", "wav", "cbz"}},
 }
 

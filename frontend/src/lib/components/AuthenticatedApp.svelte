@@ -2,9 +2,12 @@
   import { tick, untrack } from 'svelte';
   import AppShell from '$lib/components/AppShell.svelte';
   import ActionDialog from '$lib/components/ActionDialog.svelte';
+  import SavedSearchDialog, { type SavedSearchFields } from '$lib/components/SavedSearchDialog.svelte';
+  import { fileSortOptions, sortOrderLabel } from '$lib/utils/fileSort';
   import FileTagDialog from '$lib/components/FileTagDialog.svelte';
   import GlobalFileDrop from '$lib/components/GlobalFileDrop.svelte';
   import Icon from '$lib/components/Icon.svelte';
+  import GridViewMenu from '$lib/components/GridViewMenu.svelte';
   import JobsView from '$lib/components/JobsView.svelte';
   import MediaGrid from '$lib/components/MediaGrid.svelte';
   import PreviewDialog from '$lib/components/PreviewDialog.svelte';
@@ -16,7 +19,7 @@
   import { createFileDownload, type FileDownloadSelector } from '$lib/api/fileDownloads';
   import { createFileSelection, deleteFileSelection, fileSelectionMembers } from '$lib/api/fileSelections';
   import { authState } from '$lib/stores/auth';
-  import { runtimeConfig, type PaginationMode } from '$lib/stores/runtimeConfig';
+  import { runtimeConfig } from '$lib/stores/runtimeConfig';
   import { createFileCountQuery, createFileFacetsQuery, createFilesQuery, createFileRemovalMutation, createFilesRemovalMutation, createTagMutation, pageTokenOffset, type FileSort } from '$lib/queries/files';
   import { createCancelJobMutation, createJobQuery, createJobsQuery } from '$lib/queries/jobs';
   import {
@@ -34,23 +37,19 @@
   import { selectionRequest } from '$lib/state/selection';
   import { createTagWorkflow } from '$lib/state/tagWorkflow.svelte';
   import { createUploadWorkflow } from '$lib/state/uploadWorkflow.svelte';
-  import { createUploadTagReconciliationWave } from '$lib/state/uploadTagReconciliation';
-  import { browserPersistenceRegistry, readBrowserPreference, writeBrowserPreference } from '$lib/utils/browserStorage';
+  import { createLibraryCheck, lookUpHashes } from '$lib/state/libraryCheck';
+  import { createURLDownloads } from '$lib/state/urlDownloads.svelte';
+  import { heldURLImportID, type UploadItem } from '$lib/state/uploadItems';
+  import { downloadURL, releaseURLImports, type URLImport } from '$lib/api/urlImports';
+  import { createUploadTagReconciliationWave, groupPendingTagSyncs, type UploadTagSyncGroup } from '$lib/state/uploadTagReconciliation';
   import { errorMessage } from '$lib/utils/format';
   import { matchesShortcut, matchesShortcutCode, isEditableShortcutTarget, libraryShortcutAction } from '$lib/utils/keyboard';
   import { queryWithoutSidebarKind } from '$lib/utils/sidebarKinds';
-  import { tagEditDelta } from '$lib/utils/tagEdit';
   import { useQueryClient } from '@tanstack/svelte-query';
-  import type { FileItem, Job, SavedSearchRequest } from '$lib/api/types';
+  import type { FileItem, Job, SavedSearch } from '$lib/api/types';
 
-  const paginationPreferenceKey = browserPersistenceRegistry.libraryPaginationMode.key;
-  const uploadMetadataRefreshIntervalMs = 700;
-  const isPaginationMode = (value: unknown): value is PaginationMode => value === 'infinite' || value === 'paged';
-  let paginationModeOverride = $state<PaginationMode | undefined>(
-    readBrowserPreference<PaginationMode | undefined>(paginationPreferenceKey, undefined, isPaginationMode)
-  );
-  const effectivePaginationMode = $derived(paginationModeOverride ?? $runtimeConfig.paginationMode);
-  const pagedMode = $derived(effectivePaginationMode === 'paged');
+  const uploadMetadataRefreshIntervalMs = 2000;
+  const pagedMode = $derived($runtimeConfig.paginationMode === 'paged');
 
   const queryClient = useQueryClient();
   const library = createLibraryWorkflow(undefined, untrack(() => pagedMode));
@@ -58,7 +57,25 @@
   const submittedSearch = library.submittedSearch;
   const suggestionSearch = library.suggestionSearch;
   const tagWorkflow = createTagWorkflow();
-  const upload = createUploadWorkflow();
+  const upload = createUploadWorkflow({
+    // Files that are uploaded at once are compared by the upload itself.
+    onStagedChange: (staged) => libraryCheck.sync(upload.autoUpload ? [] : staged)
+  });
+  let checkingFiles = $state(0);
+  const matchUploads = (body: { sizes?: number[]; hashes?: string[] }) => new ApiClient($authState.csrfToken).matchUploads(body);
+  const lookUpStaged = (hashes: string[]) => lookUpHashes(matchUploads, hashes);
+  const libraryCheck = createLibraryCheck({
+    match: matchUploads,
+    onResults: (results) => upload.applyLibraryCheck(results),
+    onRemaining: (count) => (checkingFiles = count)
+  });
+  const urlDownloads = createURLDownloads({
+    download: (url, onProgress, signal) => downloadURL($authState.csrfToken, url, onProgress, signal),
+    release: (ids) => releaseURLImports($authState.csrfToken, ids),
+    onDownloaded: stageURLImports
+  });
+  // Downloads the server keeps for rows in the upload list.
+  const heldURLImports = new Set<string>();
 
   let authScope = $state(0);
   let observedCSRF = $state($authState.csrfToken);
@@ -70,6 +87,7 @@
   let bulkDownloadURL = $state('');
   let nestedPreviewNavigation = $state(false);
   let observedItemsPerPage = $state($runtimeConfig.itemsPerPage);
+  let observedPagedMode = $state(untrack(() => pagedMode));
   let trackUploadResults = $state(false);
   let uploadResultsFloor = $state(0);
   let observedUploadResultQueryKey = $state('');
@@ -86,15 +104,15 @@
     facets?: { kind?: Array<{ value: string; count: number }> };
   } | null>(null);
   let actionDialog = $state<{
-    kind: 'none' | 'save-create' | 'save-update' | 'save-delete' | 'bulk-selected' | 'bulk-remove-selected' | 'bulk-untrack-selected' | 'bulk-delete-selected' | 'bulk-delete-or-untrack-selected' | 'untrack-file' | 'delete-file';
+    kind: 'none' | 'save-delete' | 'bulk-selected' | 'bulk-remove-selected' | 'bulk-untrack-selected' | 'bulk-delete-selected' | 'bulk-delete-or-untrack-selected' | 'untrack-file' | 'delete-file';
     value: string;
     error: string;
     busy: boolean;
     id: string;
     name: string;
-    previousQuery: string;
-  }>({ kind: 'none', value: '', error: '', busy: false, id: '', name: '', previousQuery: '' });
-  let fileTagDialog = $state<{ file: FileItem | null; mode: 'add' | 'remove'; fromSelection: boolean; busy: boolean; error: string }>({ file: null, mode: 'add', fromSelection: false, busy: false, error: '' });
+  }>({ kind: 'none', value: '', error: '', busy: false, id: '', name: '' });
+  let savedSearchDialog = $state<{ saved?: SavedSearch } | null>(null);
+  let fileTagDialog = $state<{ file: FileItem | null; mode: 'add' | 'remove'; fromSelection: boolean; initialTags: string }>({ file: null, mode: 'add', fromSelection: false, initialTags: '' });
 
   const filesQuery = createFilesQuery(
     () => Boolean($authState.user),
@@ -130,7 +148,7 @@
   const loadedFiles = $derived(filesQuery.data?.pages.flatMap((page) => page.files) ?? []);
   const retainedStartIndex = $derived(pagedMode ? 0 : pageTokenOffset(String(filesQuery.data?.pageParams[0] ?? '')));
   const activeJobs = $derived((jobsQuery.data?.items ?? []).filter((job) => job.status === 'pending' || job.status === 'running'));
-  const fileMetadataKey = $derived(`${authScope}|${$submittedSearch}|${library.sort}|${library.order}|${effectivePaginationMode}`);
+  const fileMetadataKey = $derived(`${authScope}|${$submittedSearch}|${library.sort}|${library.order}|${$runtimeConfig.paginationMode}`);
   const uploadResultQueryKey = $derived(`${authScope}|${$submittedSearch}`);
   // Keep the grid snapshot separate from server-refreshed counts. Upload-time metadata can
   // update visible counts without changing the rows/virtual geometry until Refresh results.
@@ -146,10 +164,8 @@
   const sidebarKindCounts = $derived(
     sidebarBaseQuery !== $submittedSearch
       ? (kindFacetsQuery.data?.facets?.kind ?? [])
-      : (fileMetadata?.facets?.kind ?? [])
+      : (fileMetadata?.facets?.kind ?? tagsQuery.data?.facets?.kind ?? [])
   );
-  const comicCount = $derived(sidebarKindCounts.find((item) => item.value === 'comic')?.count ?? 0);
-  const comicAvailable = $derived((tagsQuery.data?.facets?.kind ?? []).some((item) => item.value === 'comic' && item.count > 0));
 
   $effect(() => {
     const targets = uploadTargetsQuery.data?.items ?? [];
@@ -167,6 +183,7 @@
     library.reset();
     tagWorkflow.reset();
     upload.reset();
+    urlDownloads.clear();
     fileMetadata = null;
     trackUploadResults = false;
     uploadResultsFloor = 0;
@@ -177,6 +194,7 @@
     bulkDownloadURL = '';
     stopUploadMetadataRefresh();
     closeActionDialog();
+    closeSavedSearchDialog();
     closeFileTagDialog();
   });
 
@@ -196,8 +214,9 @@
   $effect(() => {
     library.setPaginationEnabled(pagedMode);
     const itemsPerPage = $runtimeConfig.itemsPerPage;
-    if (itemsPerPage === observedItemsPerPage) return;
+    if (itemsPerPage === observedItemsPerPage && pagedMode === observedPagedMode) return;
     observedItemsPerPage = itemsPerPage;
+    observedPagedMode = pagedMode;
     library.page = 1;
   });
 
@@ -266,17 +285,6 @@
     });
   });
 
-  function savedSearchContext() {
-    return {
-      query: library.filterQuery(),
-      sort: library.sort,
-      order: library.order,
-      create: (body: SavedSearchRequest) => createSavedSearchMutation.mutateAsync(body),
-      update: (id: string, body: SavedSearchRequest) => updateSavedSearchMutation.mutateAsync({ id, body }),
-      remove: (id: string) => deleteSavedSearchMutation.mutateAsync(id)
-    };
-  }
-
   function libraryCursorFile(target: EventTarget | null) {
     if (!(target instanceof Element)) return null;
     const fileID = target.closest<HTMLElement>('.thumb-open[data-file-id]')?.dataset.fileId;
@@ -295,13 +303,17 @@
   }
 
   function openFileTagDialog(file: FileItem, mode: 'add' | 'remove', fromSelection: boolean) {
-    fileTagDialog = { file, mode, fromSelection, busy: false, error: '' };
+    fileTagDialog = { file, mode, fromSelection, initialTags: file.tags.join(' ') };
   }
 
   function closeFileTagDialog() {
-    const fileID = fileTagDialog.file?.id;
-    fileTagDialog = { file: null, mode: 'add', fromSelection: false, busy: false, error: '' };
-    if (!fileID) return;
+    const { file, fromSelection, initialTags } = fileTagDialog;
+    fileTagDialog = { file: null, mode: 'add', fromSelection: false, initialTags: '' };
+    if (!file) return;
+    const fileID = file.id;
+    // Drafts are shared with the viewer; an abandoned one must not turn up there.
+    tagWorkflow.updateDraft(fileID, '');
+    if (fromSelection && file.tags.join(' ') !== initialTags) library.clearSelection();
     void tick().then(() => {
       const target = Array.from(document.querySelectorAll<HTMLElement>('.thumb-open[data-file-id]'))
         .find((element) => element.dataset.fileId === fileID);
@@ -339,32 +351,6 @@
     else bulkUntagSelected();
   }
 
-  async function submitFileTagDialog(tags: string[], initialTags: string[]) {
-    const { file, fromSelection } = fileTagDialog;
-    if (!file || fileTagDialog.busy) return;
-    const { add: tagsToAdd, remove: tagsToRemove } = tagEditDelta(initialTags, tags);
-    if (!tagsToAdd.length && !tagsToRemove.length) {
-      closeFileTagDialog();
-      return;
-    }
-    fileTagDialog = { ...fileTagDialog, busy: true, error: '' };
-    try {
-      if (tagsToAdd.length) {
-        await tagMutation.mutateAsync({ operation: 'add', body: { file_ids: [file.id], tags: tagsToAdd } });
-        file.tags = Array.from(new Set([...file.tags, ...tagsToAdd]));
-      }
-      if (tagsToRemove.length) {
-        await tagMutation.mutateAsync({ operation: 'remove', body: { file_ids: [file.id], tags: tagsToRemove } });
-        const removedTags = new Set(tagsToRemove);
-        file.tags = file.tags.filter((tag) => !removedTags.has(tag));
-      }
-      if (fromSelection) library.clearSelection();
-      closeFileTagDialog();
-    } catch (error) {
-      fileTagDialog = { ...fileTagDialog, busy: false, error: errorMessage(error) };
-    }
-  }
-
   function handleKeydown(event: KeyboardEvent) {
     if (event.defaultPrevented) return;
     const editable = isEditableShortcutTarget(event.target);
@@ -376,7 +362,7 @@
       return;
     }
 
-    if (!editable && library.route === 'library' && !library.activeFile && actionDialog.kind === 'none' && !fileTagDialog.file) {
+    if (!editable && library.route === 'library' && !library.activeFile && actionDialog.kind === 'none' && !savedSearchDialog && !fileTagDialog.file) {
       const action = libraryShortcutAction(event.key, {
         selectedCount,
         cursorAvailable: Boolean(cursorFile),
@@ -478,51 +464,64 @@
   }
 
   function closeActionDialog() {
-    actionDialog = { kind: 'none', value: '', error: '', busy: false, id: '', name: '', previousQuery: '' };
+    actionDialog = { kind: 'none', value: '', error: '', busy: false, id: '', name: '' };
+  }
+
+  function closeSavedSearchDialog() {
+    savedSearchDialog = null;
   }
 
   function createSavedSearch() {
-    actionDialog = {
-      kind: 'save-create',
-      value: library.activeSavedSearch || library.filterQuery(),
-      error: library.filterQuery() ? '' : 'Search or choose a kind before saving.',
-      busy: false,
-      id: '',
-      name: '',
-      previousQuery: ''
-    };
+    savedSearchDialog = {};
   }
 
-  function updateSavedSearch(id: string, name: string, previousQuery: string) {
-    actionDialog = { kind: 'save-update', value: name, error: '', busy: false, id, name, previousQuery };
+  function editSavedSearch(id: string) {
+    const saved = savedSearchesQuery.data?.items.find((item) => item.id === id);
+    if (saved) savedSearchDialog = { saved };
+  }
+
+  async function saveSavedSearch(id: string | undefined, body: SavedSearchFields) {
+    if (!id) {
+      await createSavedSearchMutation.mutateAsync(body);
+      return;
+    }
+    // Renaming one also changes the searches that refer to it, so the one shown
+    // in the library need not be the edited one.
+    const matching = library.route === 'library'
+      ? (savedSearchesQuery.data?.items ?? []).filter((item) => item.query === library.filterQuery())
+      : [];
+    const shown = matching.find((item) => item.id === id) ?? matching[0];
+    await updateSavedSearchMutation.mutateAsync({ id, body });
+    const now = shown && savedSearchesQuery.data?.items.find((item) => item.id === shown.id);
+    if (now && (now.query !== shown.query || now.sort !== shown.sort || now.order !== shown.order)) library.runSavedSearch(now);
   }
 
   function deleteSavedSearch(id: string, name: string) {
-    actionDialog = { kind: 'save-delete', value: '', error: '', busy: false, id, name, previousQuery: '' };
+    actionDialog = { kind: 'save-delete', value: '', error: '', busy: false, id, name };
   }
 
   function untrackPreview(file: { id: string; name: string }) {
-    actionDialog = { kind: 'untrack-file', value: '', error: '', busy: false, id: file.id, name: file.name, previousQuery: '' };
+    actionDialog = { kind: 'untrack-file', value: '', error: '', busy: false, id: file.id, name: file.name };
   }
 
   function deletePreview(file: { id: string; name: string }) {
-    actionDialog = { kind: 'delete-file', value: '', error: '', busy: false, id: file.id, name: file.name, previousQuery: '' };
+    actionDialog = { kind: 'delete-file', value: '', error: '', busy: false, id: file.id, name: file.name };
   }
 
   function bulkTagSelected() {
-    actionDialog = { kind: 'bulk-selected', value: '', error: '', busy: false, id: '', name: '', previousQuery: '' };
+    actionDialog = { kind: 'bulk-selected', value: '', error: '', busy: false, id: '', name: '' };
   }
 
   function bulkUntagSelected() {
-    actionDialog = { kind: 'bulk-remove-selected', value: '', error: '', busy: false, id: '', name: '', previousQuery: '' };
+    actionDialog = { kind: 'bulk-remove-selected', value: '', error: '', busy: false, id: '', name: '' };
   }
 
   function bulkUntrackSelected() {
-    actionDialog = { kind: 'bulk-untrack-selected', value: '', error: '', busy: false, id: '', name: '', previousQuery: '' };
+    actionDialog = { kind: 'bulk-untrack-selected', value: '', error: '', busy: false, id: '', name: '' };
   }
 
   function bulkDeleteSelected() {
-    actionDialog = { kind: 'bulk-delete-selected', value: '', error: '', busy: false, id: '', name: '', previousQuery: '' };
+    actionDialog = { kind: 'bulk-delete-selected', value: '', error: '', busy: false, id: '', name: '' };
   }
 
   async function requestFileDownload(selector: FileDownloadSelector) {
@@ -566,21 +565,15 @@
 
   async function submitActionDialog() {
     if (actionDialog.busy || actionDialog.kind === 'none') return;
-    const ctx = savedSearchContext();
     const value = actionDialog.value.trim();
-    if ((actionDialog.kind === 'save-create' || actionDialog.kind === 'save-update' || isBulkTagDialog()) && !value) {
-      actionDialog = { ...actionDialog, error: isBulkTagDialog() ? 'Enter at least one tag.' : 'Enter a name.' };
+    if (isBulkTagDialog() && !value) {
+      actionDialog = { ...actionDialog, error: 'Enter at least one tag.' };
       return;
     }
     actionDialog = { ...actionDialog, busy: true, error: '' };
     try {
-      if (actionDialog.kind === 'save-create') {
-        if (!ctx.query) throw new Error('Search or choose a kind before saving.');
-        await ctx.create({ name: value, query: ctx.query, sort: ctx.sort, order: ctx.order });
-      } else if (actionDialog.kind === 'save-update') {
-        await ctx.update(actionDialog.id, { name: value, query: ctx.query || actionDialog.previousQuery, sort: ctx.sort, order: ctx.order });
-      } else if (actionDialog.kind === 'save-delete') {
-        await ctx.remove(actionDialog.id);
+      if (actionDialog.kind === 'save-delete') {
+        await deleteSavedSearchMutation.mutateAsync(actionDialog.id);
       } else if (actionDialog.kind === 'bulk-selected') {
         const selector = await ensureSelectionReady();
         const changed = await tagWorkflow.bulkSelected(selector, value, 'add', (variables) => tagMutation.mutateAsync(variables));
@@ -649,9 +642,10 @@
       let currentViewTotal: number | undefined;
       const requests: Promise<unknown>[] = [
         tagsQuery.refetch(),
-        kindFacetsQuery.refetch(),
         jobsQuery.refetch()
       ];
+      // Fetching ignores that a query is off; without data nothing shows it.
+      if (kindFacetsQuery.data) requests.push(kindFacetsQuery.refetch());
       if (trackUploadResults) {
         requests.push(uploadResultsCountQuery.refetch().then((result) => {
           currentViewTotal = result.data?.total_count;
@@ -691,14 +685,48 @@
   }
 
   function reconcilePendingUploadItemTags() {
-    upload.items.forEach((item, index) => {
-      if (item.tagSyncPending && item.remoteFileID) void reconcileUploadItemTags(index);
+    const pending = upload.items.filter((item) => !tagSyncGroupItems.has(item) && !uploadTagReconciliation.isRunning(item));
+    for (const group of groupPendingTagSyncs(pending)) {
+      if (group.items.length === 1) reconcileUploadItemTags(upload.items.indexOf(group.items[0]));
+      else void reconcileTagSyncGroup(group);
+    }
+  }
+
+  const tagSyncGroupItems = new Set<UploadItem>();
+
+  function reconcileTagSyncGroup({ delta, items }: UploadTagSyncGroup) {
+    // Rows may come and go during the requests.
+    const forEachItem = (update: (index: number) => void) => {
+      const members = new Set(items);
+      upload.items.forEach((item, index) => { if (members.has(item)) update(index); });
+    };
+    for (const item of items) tagSyncGroupItems.add(item);
+    const ids = [...new Set(items.flatMap((item) => item.remoteFileID ?? []))];
+    return uploadTagReconciliation.run(items, async () => {
+      try {
+        for (const operation of ['add', 'remove'] as const) {
+          const changedTags = delta[operation];
+          if (!changedTags.length) continue;
+          await new ApiClient($authState.csrfToken).mutateTags(operation, { file_ids: ids, tags: changedTags });
+          forEachItem((index) => upload.markItemTagSyncApplied(index, operation, changedTags));
+        }
+      } catch (error) {
+        // One file that is gone fails the whole request, so try them one by one.
+        if (!(error instanceof ApiError && error.status === 404)) {
+          forEachItem((index) => upload.markItemTagSyncError(index, errorMessage(error)));
+        }
+      } finally {
+        for (const item of items) tagSyncGroupItems.delete(item);
+      }
+      // Also picks up tags edited in the meantime.
+      forEachItem(reconcileUploadItemTags);
+      return false;
     });
   }
 
   function reconcileUploadItemTags(index: number) {
     const item = upload.items[index];
-    if (!item?.tagSyncPending || !item.remoteFileID) return;
+    if (!item?.tagSyncPending || !item.remoteFileID || tagSyncGroupItems.has(item)) return;
 
     void uploadTagReconciliation.run(item, async () => {
       const currentIndex = upload.items[index] === item ? index : upload.items.indexOf(item);
@@ -742,7 +770,10 @@
     cancelRequestedJobID = '';
     startUploadMetadataRefresh();
     try {
-      const result = await upload.submit((variables) => uploadMutation.mutateAsync(variables));
+      const result = await upload.submit((variables) => uploadMutation.mutateAsync(variables), {
+        lookUp: lookUpStaged,
+        onFound: reconcilePendingUploadItemTags
+      });
       reconcilePendingUploadItemTags();
       if (result.changedFiles) beginTrackingUploadResults();
       if (result.queued) void jobsQuery.refetch();
@@ -770,6 +801,44 @@
     }
   }
 
+  // The library may have changed while another page was open.
+  $effect(() => {
+    if (library.route !== 'upload') return;
+    untrack(() => void upload.refreshLibraryMatches(lookUpStaged).catch(() => undefined));
+  });
+
+  let urlImportUploadTimer: number | undefined;
+
+  function stageURLImports(imports: URLImport[]) {
+    for (const item of imports) heldURLImports.add(item.id);
+    upload.selectURLImports(imports);
+    if (!upload.autoUpload) return;
+    // Links finish one by one. Those that finish together become one upload.
+    clearTimeout(urlImportUploadTimer);
+    urlImportUploadTimer = window.setTimeout(() => void submitUpload(), 1000);
+  }
+
+  // A download is kept for as long as a row needs it: until the row is removed,
+  // or its file is in the library.
+  $effect(() => {
+    const items = upload.items;
+    if (!heldURLImports.size) return;
+    const needed = new Set(items.map(heldURLImportID));
+    releaseHeldURLImports([...heldURLImports].filter((id) => !needed.has(id)));
+  });
+
+  function releaseHeldURLImports(ids: string[]) {
+    for (const id of ids) heldURLImports.delete(id);
+    releaseURLImports($authState.csrfToken, ids);
+  }
+
+  function handlePageHide(event: PageTransitionEvent) {
+    // A page kept for the Back button still shows its rows when it returns.
+    if (event.persisted) return;
+    urlDownloads.clear();
+    releaseHeldURLImports([...heldURLImports]);
+  }
+
   async function cancelUploadJob(jobID = upload.activeJobID) {
     cancelRequestedJobID = jobID;
     const result = await upload.cancel((id) => cancelJobMutation.mutateAsync(id), jobID);
@@ -786,8 +855,6 @@
 
   function actionDialogTitle() {
     switch (actionDialog.kind) {
-      case 'save-create': return 'Save search';
-      case 'save-update': return 'Update saved search';
       case 'save-delete': return 'Delete saved search';
       case 'bulk-selected': return 'Tag selected files';
       case 'bulk-remove-selected': return 'Untag selected files';
@@ -802,8 +869,6 @@
 
   function actionDialogDescription() {
     switch (actionDialog.kind) {
-      case 'save-create': return 'Name the current search so it stays available in the sidebar.';
-      case 'save-update': return `Update "${actionDialog.name}" with the current search and sort.`;
       case 'save-delete': return `Delete "${actionDialog.name}" from saved searches.`;
       case 'bulk-selected': return `Add tags to ${selectedCount} selected file${selectedCount === 1 ? '' : 's'}.`;
       case 'bulk-remove-selected': return `Remove tags from ${selectedCount} selected file${selectedCount === 1 ? '' : 's'}.`;
@@ -814,10 +879,6 @@
       case 'delete-file': return `Permanently delete \"${actionDialog.name}\" from disk and remove it from the library.`;
       default: return '';
     }
-  }
-
-  function actionDialogLabel() {
-    return isBulkTagDialog() ? 'Tags' : 'Name';
   }
 
   function actionDialogConfirmText() {
@@ -854,14 +915,9 @@
     library.page = Math.min(Math.max(0, pageIndex), Math.max(0, pagedPageCount - 1)) + 1;
   }
 
-  function setPaginationMode(mode: PaginationMode) {
-    if (mode === effectivePaginationMode) return;
-    paginationModeOverride = mode;
-    writeBrowserPreference(paginationPreferenceKey, mode);
-    library.page = 1;
-  }
-
   async function logout() {
+    urlDownloads.clear();
+    releaseHeldURLImports([...heldURLImports]);
     try {
       await new ApiClient($authState.csrfToken).logout();
     } finally {
@@ -870,7 +926,7 @@
   }
 </script>
 
-<svelte:window onkeydown={handleKeydown} />
+<svelte:window onkeydown={handleKeydown} onpagehide={handlePageHide} />
 
 {#if $authState.user}
   {@const files = loadedFiles}
@@ -881,19 +937,24 @@
       setRoute('upload');
       selectUploadFiles(files);
     }}
+    onURLs={(urls) => {
+      library.closePreview();
+      setRoute('upload');
+      urlDownloads.add(urls);
+    }}
   />
   <AppShell
     username={$authState.user.username}
     route={library.route}
     libraryCount={liveLibraryCount}
-    tagCount={tagsQuery.data?.tags.length ?? 0}
+    tagCount={tagsQuery.data?.total ?? tagsQuery.data?.tags.length ?? 0}
     jobsActiveCount={jobsQuery.data?.active_count ?? activeJobs.length}
     jobs={(jobsQuery.data?.items ?? []).slice(0, 20)}
     jobsTotalCount={jobsQuery.data?.total_count ?? (jobsQuery.data?.items.length ?? 0)}
     jobsDrawerOpen={jobsDrawerOpen}
     kindCounts={kindFacetsQuery.data?.facets?.kind ?? tagsQuery.data?.facets?.kind ?? page?.facets?.kind ?? []}
-    comicCount={comicCount}
-    comicAvailable={comicAvailable}
+    resultKindCounts={sidebarKindCounts}
+    libraryKindCounts={tagsQuery.data?.facets?.kind ?? []}
     savedSearches={savedSearchesQuery.data?.items ?? []}
     suggestions={suggestionsQuery.data?.items ?? []}
     metaTags={suggestionsQuery.data?.meta_tags ?? []}
@@ -902,7 +963,7 @@
     onRoute={setRoute}
     onSavedSearch={library.runSavedSearch}
     onCreateSavedSearch={createSavedSearch}
-    onUpdateSavedSearch={updateSavedSearch}
+    onEditSavedSearch={editSavedSearch}
     onDeleteSavedSearch={deleteSavedSearch}
     onSearchDraft={library.setSearchDraft}
     onSearchCommit={library.commitSearch}
@@ -912,10 +973,10 @@
   >
     {#if library.route === 'upload'}
       <UploadPanel
-        uploadFiles={upload.files}
         uploadItems={upload.items}
         uploadTags={upload.tags}
         uploadBusy={upload.busy}
+        {checkingFiles}
         cancelBusy={upload.cancelBusy}
         cancelRequested={Boolean(cancelRequestedJobID)}
         uploadStatus={upload.status}
@@ -928,6 +989,10 @@
         stagedTagCandidates={upload.stagedTagCandidates}
         onTargetInput={selectUploadTarget}
         onFiles={selectUploadFiles}
+        urlDownloads={urlDownloads.items}
+        onURLs={urlDownloads.add}
+        onURLRemove={urlDownloads.remove}
+        onURLRetry={urlDownloads.retry}
         onTagsInput={(value) => (upload.tags = value)}
         onItemTagsInput={setUploadItemTags}
         onItemRemoteTagsLoaded={rebaseUploadItemTagsFromRemote}
@@ -940,6 +1005,7 @@
         onCancel={cancelUploadJob}
         onClear={upload.clear}
         onRemove={upload.removeAt}
+        onRemoveDuplicates={upload.removeStagedDuplicates}
       />
     {:else if library.route === 'jobs'}
       <JobsView jobs={jobsQuery.data?.items ?? []} {authScope} onCancel={cancelJob} />
@@ -999,32 +1065,21 @@
                 {newUploadResultCount.toLocaleString()} new item{newUploadResultCount === 1 ? '' : 's'} · Refresh results
               </button>
             {/if}
-            <div class="seg" aria-label="Library display mode">
-              {#each [{ value: 'infinite', label: 'Infinite' }, { value: 'paged', label: 'Paged' }] as option}
-                <button
-                  class:active={effectivePaginationMode === option.value}
-                  type="button"
-                  aria-pressed={effectivePaginationMode === option.value}
-                  onclick={() => setPaginationMode(option.value as PaginationMode)}
-                >
-                  {option.label}
-                </button>
-              {/each}
-            </div>
             <div class="seg" aria-label="Sort field">
-              {#each [{ value: 'added', label: 'Added' }, { value: 'name', label: 'Name' }, { value: 'size', label: 'Size' }] as option}
+              {#each fileSortOptions as option}
                 <button
                   class:active={library.sort === option.value}
                   type="button"
-                  onclick={() => (library.sort = option.value as FileSort)}
+                  onclick={() => (library.sort = option.value)}
                 >
                   {option.label}
                 </button>
               {/each}
             </div>
             <button class="g-btn g-btn-sm" type="button" title="Sort direction" onclick={() => (library.order = library.order === 'desc' ? 'asc' : 'desc')}>
-              <Icon name="sort" size={14} /> {library.order === 'desc' ? 'Newest' : 'Oldest'}
+              <Icon name="sort" size={14} /> {sortOrderLabel(library.sort, library.order)}
             </button>
+            <GridViewMenu />
           </div>
         {/snippet}
       </MediaGrid>
@@ -1040,6 +1095,7 @@
       file={library.activeFile}
       preloadPrev={library.preloadPrev}
       preloadNext={library.preloadNext}
+      moveDirection={library.moveDirection}
       navigationError={library.navigationError}
       tagDraft={tagWorkflow.drafts[library.activeFile.id] ?? ''}
       tagBusy={Boolean(tagWorkflow.busy[library.activeFile.id])}
@@ -1057,18 +1113,35 @@
       onTagSearch={library.runTagSearch}
       onUntrack={untrackPreview}
       onDelete={deletePreview}
+      onContentReplaced={library.updatePreview}
     />
   {/if}
 
   {#if fileTagDialog.file}
+    {@const file = fileTagDialog.file}
     <FileTagDialog
-      file={fileTagDialog.file}
+      {file}
       tagCandidates={tagsQuery.data?.tags ?? []}
       initialMode={fileTagDialog.mode}
-      busy={fileTagDialog.busy}
-      error={fileTagDialog.error}
-      onCancel={closeFileTagDialog}
-      onConfirm={submitFileTagDialog}
+      draft={tagWorkflow.drafts[file.id] ?? ''}
+      busy={Boolean(tagWorkflow.busy[file.id])}
+      error={tagWorkflow.errors[file.id] ?? ''}
+      onInput={(value) => tagWorkflow.updateDraft(file.id, value)}
+      onMutate={(operation, tags) => tagWorkflow.mutateFileTags(file, operation, tags, (variables) => tagMutation.mutateAsync(variables))}
+      onRemoveTag={(tag) => tagWorkflow.removeTag(file, tag, (variables) => tagMutation.mutateAsync(variables))}
+      onClose={closeFileTagDialog}
+    />
+  {/if}
+
+  {#if savedSearchDialog}
+    {@const saved = savedSearchDialog.saved}
+    <SavedSearchDialog
+      {saved}
+      {authScope}
+      current={{ query: library.filterQuery(), sort: library.sort, order: library.order }}
+      others={(savedSearchesQuery.data?.items ?? []).filter((item) => item.id !== saved?.id)}
+      onSave={(body) => saveSavedSearch(saved?.id, body)}
+      onClose={closeSavedSearchDialog}
     />
   {/if}
 
@@ -1076,7 +1149,7 @@
     <ActionDialog
       title={actionDialogTitle()}
       description={actionDialogDescription()}
-      label={actionDialogLabel()}
+      label="Tags"
       value={actionDialog.value}
       confirmText={actionDialogConfirmText()}
       destructive={actionDialog.kind === 'save-delete' || actionDialog.kind === 'bulk-untrack-selected' || actionDialog.kind === 'bulk-delete-selected' || actionDialog.kind === 'bulk-delete-or-untrack-selected' || actionDialog.kind === 'untrack-file' || actionDialog.kind === 'delete-file'}

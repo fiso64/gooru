@@ -8,6 +8,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"time"
 
 	"gooru.local/types"
 	_ "gosqlite.org"
@@ -68,6 +69,7 @@ func NewStore(dataSourceName string, verbose bool) (*Store, error) {
 		return nil, err
 	}
 
+	keepConnections(db)
 	if err = db.Ping(); err != nil {
 		db.Close()
 		return nil, err
@@ -86,6 +88,14 @@ func NewStore(dataSourceName string, verbose bool) (*Store, error) {
 	logger := log.New(logOutput, "SQL: ", log.Ltime|log.Lmicroseconds)
 
 	return &Store{DB: db, dataSourceName: dataSourceName, logger: logger}, nil
+}
+
+// keepConnections holds on to connections between requests. Go keeps two by
+// default, and each new one reads the whole schema, so a grid that asks for many
+// thumbnails at once spent most of its time there.
+func keepConnections(db *sql.DB) {
+	db.SetMaxIdleConns(16)
+	db.SetConnMaxIdleTime(time.Minute)
 }
 
 // SecureDBFiles constrains the SQLite database and sidecar files to owner-only access.
@@ -1004,6 +1014,31 @@ func (s *Store) GetTagsWithCounts(limit int) ([]types.TagWithCount, error) {
 	return scanTagWithCounts(rows)
 }
 
+// CountTagsWithCounts returns the number of rows GetTagsWithCounts would
+// return without a limit, so bounded tag lists can still report the total.
+func (s *Store) CountTagsWithCounts() (int, error) {
+	var total int
+	err := s.QueryRow(`
+		SELECT
+			(SELECT COUNT(*) FROM tag_key_counts WHERE files_count > 0) +
+			(SELECT COUNT(*) FROM tags WHERE value != '' AND files_count > 0)
+	`).Scan(&total)
+	return total, err
+}
+
+// CountTags returns the number of rows GetTags would return without a limit.
+func (s *Store) CountTags() (int, error) {
+	var total int
+	err := s.QueryRow(`
+		SELECT COUNT(*) FROM (
+			SELECT key, value FROM tags
+			UNION
+			SELECT DISTINCT key, '' AS value FROM tags
+		)
+	`).Scan(&total)
+	return total, err
+}
+
 func (s *Store) ListTagSuggestions(prefix string, limit int) ([]types.TagWithCount, error) {
 	if limit <= 0 || limit > 100 {
 		limit = 20
@@ -1028,21 +1063,28 @@ func (s *Store) ListTagSuggestions(prefix string, limit int) ([]types.TagWithCou
 				  AND NOT EXISTS (SELECT 1 FROM tag_key_counts k WHERE k.key = t.key AND k.files_count > 0)
 				UNION ALL
 				SELECT key || ':' || value AS tag_str, files_count FROM tags
-				WHERE value != '' AND key || ':' || value LIKE ?
+				WHERE value != '' AND key LIKE ? AND key || ':' || value LIKE ?
 			)
 			ORDER BY files_count DESC, tag_str ASC
 			LIMIT ?
-		`, like, like, like, limit)
+		`, like, like, wildcardKeyPrefix(prefix)+"%", like, limit)
 	case strings.Contains(prefix, ":"):
 		namespace, valuePrefix, _ := strings.Cut(prefix, ":")
+		namespace, valuePrefix = strings.TrimSpace(namespace), strings.TrimSpace(valuePrefix)
+		if tags, ok, err := s.popularTagValueSuggestions(namespace, valuePrefix, false, limit); err != nil || ok {
+			return tags, err
+		}
 		rows, err = s.Query(`
 			SELECT key || ':' || value AS tag_str, files_count
 			FROM tags
 			WHERE value != '' AND key = ? AND value LIKE ?
 			ORDER BY files_count DESC, tag_str ASC
 			LIMIT ?
-		`, strings.TrimSpace(namespace), strings.TrimSpace(valuePrefix)+"%", limit)
+		`, namespace, valuePrefix+"%", limit)
 	default:
+		if tags, ok, err := s.popularTagSuggestions(prefix, limit); err != nil || ok {
+			return tags, err
+		}
 		rows, err = s.Query(`
 			SELECT tag_str, files_count FROM (
 				SELECT key AS tag_str, files_count FROM tag_key_counts
@@ -1103,9 +1145,13 @@ func (s *Store) ListTagValueSuggestions(namespace string, valuePrefix string, li
 	namespace = strings.TrimSpace(namespace)
 	valuePrefix = strings.TrimSpace(valuePrefix)
 	like := valuePrefix + "%"
+	wildcard := strings.ContainsAny(valuePrefix, "%_")
+	if tags, ok, err := s.popularTagValueSuggestions(namespace, valuePrefix, !wildcard, limit); err != nil || ok {
+		return tags, err
+	}
 	var rows *sql.Rows
 	var err error
-	if strings.ContainsAny(valuePrefix, "%_") {
+	if wildcard {
 		// Preserve the established raw-LIKE wildcard behavior.
 		rows, err = s.Query(`
 			SELECT key || ':' || value AS tag_str, files_count FROM tags
@@ -1135,14 +1181,9 @@ func (s *Store) ListTagValueSuggestions(namespace string, valuePrefix string, li
 
 func (s *Store) ListTagNamespaces() ([]string, error) {
 	rows, err := s.Query(`
-		SELECT tk.key
-		FROM tag_key_counts tk
-		WHERE EXISTS (
-			SELECT 1
-			FROM tags t
-			WHERE t.key = tk.key AND t.value != ''
-		)
-		ORDER BY tk.key
+		SELECT key
+		FROM tag_namespace_counts
+		ORDER BY key
 	`)
 	if err != nil {
 		return nil, err
@@ -1168,13 +1209,12 @@ func (s *Store) KindFacets() ([]types.TagWithCount, error) {
 func (s *Store) KindFacetsByLocationQuery(query string, args []interface{}) ([]types.TagWithCount, error) {
 	finalQuery := fmt.Sprintf(`
 		WITH result_locations(id) AS (%s)
-		SELECT %s AS kind, COUNT(*)
+		SELECT l.sort_kind AS kind, COUNT(*)
 		FROM locations l
 		JOIN result_locations rl ON l.id = rl.id
-		LEFT JOIN media_metadata mm ON mm.content_hash = l.content_hash
 		GROUP BY kind
 		ORDER BY COUNT(*) DESC, kind ASC
-	`, query, fileKindExpression())
+	`, query)
 	rows, err := s.Query(finalQuery, args...)
 	if err != nil {
 		return nil, err
@@ -1564,8 +1604,40 @@ func (s *Store) CreateSavedSearch(item types.SavedSearch) (types.SavedSearch, er
 	return s.GetSavedSearch(item.UserID, item.ID)
 }
 
-func (s *Store) UpdateSavedSearch(item types.SavedSearch) (types.SavedSearch, error) {
-	res, err := s.Exec(`
+// UpdateSavedSearch saves the item. When its name changes, renameIn rewrites the
+// queries of the user's other searches, which may refer to it by name.
+func (s *Store) UpdateSavedSearch(item types.SavedSearch, renameIn func(query, oldName, newName string) string) (types.SavedSearch, error) {
+	tx, err := s.Begin()
+	if err != nil {
+		return types.SavedSearch{}, err
+	}
+	defer tx.Rollback()
+
+	rows, err := tx.Query(`SELECT id, name, query FROM saved_searches WHERE user_id = ?`, item.UserID)
+	if err != nil {
+		return types.SavedSearch{}, err
+	}
+	oldName := item.Name
+	others := make(map[string]string)
+	for rows.Next() {
+		var id, name, query string
+		if err := rows.Scan(&id, &name, &query); err != nil {
+			rows.Close()
+			return types.SavedSearch{}, err
+		}
+		if id == item.ID {
+			oldName = name
+		} else {
+			others[id] = query
+		}
+	}
+	err = rows.Err()
+	rows.Close()
+	if err != nil {
+		return types.SavedSearch{}, err
+	}
+
+	res, err := tx.Exec(`
 		UPDATE saved_searches
 		SET name = ?, query = ?, sort = ?, "order" = ?, updated_at = CURRENT_TIMESTAMP
 		WHERE user_id = ? AND id = ?
@@ -1579,6 +1651,20 @@ func (s *Store) UpdateSavedSearch(item types.SavedSearch) (types.SavedSearch, er
 	}
 	if affected == 0 {
 		return types.SavedSearch{}, sql.ErrNoRows
+	}
+	if oldName != item.Name {
+		for id, query := range others {
+			renamed := renameIn(query, oldName, item.Name)
+			if renamed == query {
+				continue
+			}
+			if _, err := tx.Exec(`UPDATE saved_searches SET query = ? WHERE user_id = ? AND id = ?`, renamed, item.UserID, id); err != nil {
+				return types.SavedSearch{}, err
+			}
+		}
+	}
+	if err := tx.Commit(); err != nil {
+		return types.SavedSearch{}, err
 	}
 	return s.GetSavedSearch(item.UserID, item.ID)
 }
@@ -1891,7 +1977,9 @@ func fileSortExpression(sort string) string {
 	case "size":
 		return "l.size_bytes"
 	case "kind":
-		return "lower(" + fileKindExpression() + ")"
+		// Materialized by migration 044 (same derivation as fileKindExpression,
+		// lowercased) so kind-sorted listings and cursors can use an index.
+		return "l.sort_kind"
 	default:
 		return "lower(l.path)"
 	}
@@ -1900,6 +1988,9 @@ func fileSortExpression(sort string) string {
 func fileSortClause(sort string, order string) string {
 	if sort == "added" {
 		return addedOrderSortClause(order)
+	}
+	if sort == "kind" {
+		return kindSortClause(order)
 	}
 	return fmt.Sprintf("%s %s, l.id ASC", fileSortExpression(sort), sortOrder(order))
 }
@@ -1911,6 +2002,7 @@ func fileKindExpression() string {
 			WHEN lower(l.extension) = '.gif' THEN 'gif'
 			WHEN lower(l.extension) IN ('.jpg', '.jpeg', '.png', '.webp', '.bmp', '.tif', '.tiff', '.heic', '.heif') THEN 'photo'
 			WHEN lower(l.extension) IN ('.mp4', '.mov', '.avi', '.mkv', '.webm', '.flv', '.wmv', '.mpeg', '.mpg') THEN 'video'
+			WHEN lower(l.extension) IN ('.txt', '.text', '.log', '.nfo', '.md', '.markdown', '.csv', '.tsv', '.json', '.xml', '.yaml', '.yml', '.toml', '.ini', '.srt', '.vtt', '.html', '.htm', '.css', '.js') THEN 'text'
 			ELSE 'other'
 		END)
 	END`
@@ -1923,6 +2015,9 @@ func (s *Store) fileCursorClause(cursor *types.PageCursor, sort string, order st
 	if sort == "added" {
 		return s.addedOrderCursorClause(cursor, order)
 	}
+	if sort == "kind" {
+		return s.kindCursorClause(cursor.ID, order, false)
+	}
 	expr := fileSortExpression(sort)
 	key, err := s.cursorKeyForLocation(cursor.ID, sort)
 	if err != nil {
@@ -1932,7 +2027,11 @@ func (s *Store) fileCursorClause(cursor *types.PageCursor, sort string, order st
 	if strings.EqualFold(order, "desc") {
 		comparison = "<"
 	}
-	return fmt.Sprintf("AND (%s %s ? OR (%s = ? AND l.id > ?))", expr, comparison, expr), []interface{}{key, key, cursor.ID}, nil
+	// The leading inclusive bound is redundant with the OR below but gives the
+	// planner a sargable range on the sort-key index. Without it SQLite planned
+	// descending name cursors as a full-listing scan and sort (~160ms at 100k
+	// files versus <1ms).
+	return fmt.Sprintf("AND %s %s= ? AND (%s %s ? OR l.id > ?)", expr, comparison, expr, comparison), []interface{}{key, key, cursor.ID}, nil
 }
 
 func (s *Store) cursorKeyForLocation(locationID int64, sort string) (interface{}, error) {
@@ -2227,14 +2326,14 @@ func (s *Store) RenameTag(oldTag, newTag types.ParsedTag) error {
 		return fmt.Errorf("failed to check for new tag existence: %w", err)
 	}
 	if err == nil { // No error means a row was found
-		return fmt.Errorf("new tag '%s' already exists", formatTag(newTag))
+		return fmt.Errorf("tag '%s' %w", formatTag(newTag), types.ErrTagExists)
 	}
 
 	// 2. Find old tag ID.
 	var oldTagID int64
 	err = tx.QueryRow("SELECT id FROM tags WHERE key = ? AND value = ?", oldTag.Key, oldTag.Value).Scan(&oldTagID)
 	if err == sql.ErrNoRows {
-		return fmt.Errorf("tag '%s' not found", formatTag(oldTag))
+		return fmt.Errorf("tag '%s' %w", formatTag(oldTag), types.ErrTagNotFound)
 	}
 	if err != nil {
 		return fmt.Errorf("failed to find old tag: %w", err)

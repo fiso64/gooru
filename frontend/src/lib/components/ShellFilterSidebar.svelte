@@ -2,17 +2,22 @@
   import { flip } from 'svelte/animate';
   import Icon from './Icon.svelte';
   import type { ShellFilterActions, ShellFilterModel } from './shellModel';
-  import { sidebarKindActive, sidebarKindFilters } from '$lib/utils/sidebarKinds';
+  import { optionalSidebarKindFilters, sidebarKindActive, sidebarKindFilters } from '$lib/utils/sidebarKinds';
 
   let { model, actions } = $props<{
     model: ShellFilterModel;
     actions: ShellFilterActions;
   }>();
 
-  const kinds = sidebarKindFilters;
+  const kinds = $derived([
+    ...sidebarKindFilters.map((kind) => ({ ...kind, count: kindCount(model.kindCounts, kind.key) })),
+    ...optionalSidebarKindFilters
+      .filter((kind) => kindCount(model.libraryKindCounts, kind.key) > 0)
+      .map((kind) => ({ ...kind, count: kindCount(model.resultKindCounts, kind.key) }))
+  ]);
 
-  function kindCount(kind: string) {
-    return model.kindCounts.find((item: { value: string; count: number }) => item.value === kind)?.count ?? 0;
+  function kindCount(counts: Array<{ value: string; count: number }>, kind: string) {
+    return counts.find((item) => item.value === kind)?.count ?? 0;
   }
 
   function commonTagRankPercent(index: number) {
@@ -23,7 +28,7 @@
 
 <div class="sidebar-section">
   <div class="sidebar-section-head">Kinds</div>
-  {#each kinds as kind}
+  {#each kinds as kind (kind.key)}
     <button
       class:active={model.route === 'library' && sidebarKindActive(model.search, kind.query)}
       class="sidebar-item"
@@ -32,28 +37,16 @@
     >
       <Icon name={kind.icon} size={16} active={model.route === 'library' && sidebarKindActive(model.search, kind.query)} />
       <span>{kind.label}</span>
-      <span class="count">{kindCount(kind.key).toLocaleString()}</span>
+      <span class="count">{kind.count.toLocaleString()}</span>
     </button>
   {/each}
-  {#if model.comicAvailable}
-    <button
-      class:active={model.route === 'library' && sidebarKindActive(model.search, 'ext:cbz')}
-      class="sidebar-item"
-      type="button"
-      onclick={() => actions.onToggleKind('ext:cbz')}
-    >
-      <Icon name="bookmark" size={16} active={model.route === 'library' && sidebarKindActive(model.search, 'ext:cbz')} />
-      <span>Comics</span>
-      <span class="count">{model.comicCount.toLocaleString()}</span>
-    </button>
-  {/if}
 </div>
 
 <div class="sidebar-section saved-searches-section">
   <div class="sidebar-section-head">
     <span>Saved searches</span>
     <button class="sidebar-head-action" type="button" title="Save current search (B)" aria-label="Save current search" onclick={actions.onCreateSavedSearch}>
-      <Icon name="plus" size={11} />
+      <Icon name="plus" size={13} />
     </button>
   </div>
   {#each model.savedSearches as saved (saved.id)}
@@ -73,17 +66,18 @@
         disabled={model.savedSearchReorderBusy}
         ondragstart={(event) => actions.onSavedSearchDragStart(event, saved.id)}
         ondragend={actions.onSavedSearchDragEnd}
-        onclick={() => actions.onSavedSearch(saved.query, saved.name)}
+        title={saved.query}
+        onclick={() => actions.onSavedSearch(saved)}
       >
         <Icon name="bookmark" size={14} />
         <span class="truncate">{saved.name}</span>
       </button>
       <div class="sidebar-saved-actions">
-        <button class="sidebar-mini" type="button" title={`Update ${saved.name}`} aria-label={`Update ${saved.name}`} onclick={() => actions.onUpdateSavedSearch(saved.id, saved.name, saved.query)}>
-          <Icon name="check" size={11} />
+        <button class="sidebar-mini" type="button" title="Edit" aria-label={`Edit ${saved.name}`} onclick={() => actions.onEditSavedSearch(saved.id)}>
+          <Icon name="pencil" size={13} />
         </button>
-        <button class="sidebar-mini" type="button" title={`Delete ${saved.name}`} aria-label={`Delete ${saved.name}`} onclick={() => actions.onDeleteSavedSearch(saved.id, saved.name)}>
-          <Icon name="trash" size={11} />
+        <button class="sidebar-mini" type="button" title="Delete" aria-label={`Delete ${saved.name}`} onclick={() => actions.onDeleteSavedSearch(saved.id, saved.name)}>
+          <Icon name="trash" size={13} />
         </button>
       </div>
     </div>
@@ -157,6 +151,8 @@
   .common-tags-chevron.expanded { transform: rotate(90deg); }
   .common-tags-list { display: flex; flex-direction: column; gap: 2px; }
   .common-tags-list.collapsed { display: none; }
+  /* The sidebar is one scrolling row here; a column would take the whole screen. */
+  @media (max-width: 820px) { .common-tags-list { flex-direction: row; } }
   .common-tag-item { color: color-mix(in srgb, var(--text-2) var(--common-tag-rank), var(--text-4)); }
   .common-tag-item:hover { color: var(--text); }
 </style>

@@ -31,5 +31,6 @@ func newComposedMediaService(cfg Config, resolver *filesource.Resolver, resolver
 		sourceResolverErr:          resolverErr,
 		derivatives:                store,
 		derivativeStoreErr:         storeErr,
+		generationSlots:            newGenerationSlots(derivativeGenerationLimit()),
 	}
 }

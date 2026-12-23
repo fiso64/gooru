@@ -10,6 +10,7 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"time"
 
@@ -35,6 +36,8 @@ type UploadedFileDTO struct {
 	TargetID string `json:"target_id"`
 	Status   string `json:"status"`
 	Error    string `json:"error,omitempty"`
+	// Tags of a file that was in the library before, with those of the upload.
+	Tags []string `json:"tags,omitempty"`
 }
 
 type StagedUpload struct {
@@ -65,12 +68,12 @@ type UploadTargetDTO struct {
 }
 
 func (s *Server) handleUploadTargets(w http.ResponseWriter, r *http.Request) {
-	if !s.cfg.Uploads.Enabled {
+	if !s.config().Uploads.Enabled {
 		writeJSON(w, http.StatusOK, UploadTargetsResponse{Items: []UploadTargetDTO{}})
 		return
 	}
-	items := make([]UploadTargetDTO, 0, len(s.cfg.Uploads.Targets))
-	for _, target := range s.cfg.Uploads.Targets {
+	items := make([]UploadTargetDTO, 0, len(s.config().Uploads.Targets))
+	for _, target := range s.config().Uploads.Targets {
 		if strings.TrimSpace(target.ID) == "" || strings.TrimSpace(target.Path) == "" {
 			continue
 		}
@@ -94,11 +97,11 @@ func (s *Server) handleUpload(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusServiceUnavailable, "service_unavailable", "upload import service is not configured", nil)
 		return
 	}
-	if !s.cfg.Uploads.Enabled {
+	if !s.config().Uploads.Enabled {
 		writeError(w, http.StatusForbidden, "uploads_disabled", "uploads are disabled", nil)
 		return
 	}
-	if !hasUploadTarget(s.cfg.Uploads.Targets) {
+	if !hasUploadTarget(s.config().Uploads.Targets) {
 		writeError(w, http.StatusForbidden, "uploads_disabled", "upload target is not configured", nil)
 		return
 	}
@@ -144,13 +147,13 @@ func (s *Server) handleUpload(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) uploadTarget(id string) (UploadTarget, error) {
-	if !s.cfg.Uploads.Enabled {
+	if !s.config().Uploads.Enabled {
 		return UploadTarget{}, errors.New("uploads are disabled")
 	}
 	id = strings.TrimSpace(id)
 	var fallback *UploadTarget
-	for i := range s.cfg.Uploads.Targets {
-		target := s.cfg.Uploads.Targets[i]
+	for i := range s.config().Uploads.Targets {
+		target := s.config().Uploads.Targets[i]
 		if strings.TrimSpace(target.ID) == "" || strings.TrimSpace(target.Path) == "" {
 			continue
 		}
@@ -646,6 +649,7 @@ func (l *GooruLibrary) importUploadedFiles(ctx context.Context, files []StagedUp
 				return UploadImportResponse{}, fmt.Errorf("resolve duplicate upload identity %q: public id is unavailable", file.Name)
 			}
 			dto.Status = "duplicate_existing"
+			dto.Tags = mergeUploadTags(slices.Clone(existing.Tags), tagsByHash[info.Hash])
 			trackedAtPath := analysis.Status == types.StatusOK && !(l.encryption.Enabled && IsManagedUploadPath(l.managedTargets, file.Path))
 			duplicateExistingDiscards = append(duplicateExistingDiscards, struct {
 				file          StagedUpload

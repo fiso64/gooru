@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { groupTags } from './format';
+import { groupTags, tagWithoutNamespace } from './format';
 
 describe('groupTags', () => {
   it('keeps namespaced groups ahead of non-namespaced tags regardless of insertion order', () => {
@@ -14,5 +14,14 @@ describe('groupTags', () => {
     expect(groupTags(['one', 'two'])).toEqual([
       { namespace: '', tags: ['one', 'two'] }
     ]);
+  });
+});
+
+describe('tags below a namespace header', () => {
+  it('drops only that namespace', () => {
+    expect(tagWithoutNamespace('artist:hokusai', 'artist')).toBe('hokusai');
+    expect(tagWithoutNamespace('copyright:speed:_underground', 'copyright')).toBe('speed:_underground');
+    expect(tagWithoutNamespace('japan', '')).toBe('japan');
+    expect(tagWithoutNamespace('artist:', 'artist')).toBe('artist:');
   });
 });

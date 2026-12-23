@@ -3,13 +3,17 @@
   import ActionDialog from './ActionDialog.svelte';
   import Icon from './Icon.svelte';
   import PageNav from './PageNav.svelte';
-  import TagAutocompleteInput from './TagAutocompleteInput.svelte';
+  import TagListInput from './TagListInput.svelte';
   import UploadTargetPicker from './UploadTargetPicker.svelte';
+  import UploadItemTags from './UploadItemTags.svelte';
   import UploadMediaPreview from './UploadMediaPreview.svelte';
   import UploadViewerDialog from './UploadViewerDialog.svelte';
   import type { FileItem } from '$lib/api/types';
+  import type { URLDownload } from '$lib/state/urlDownloads.svelte';
+  import { parseURLs } from '$lib/utils/pastedURLs';
   import { mergeTagCandidateOccurrenceCounts, type TagCandidate } from '$lib/utils/tagSuggestions';
   import { formatBytes, parseTags } from '$lib/utils/format';
+  import { defaultLibraryURLState, searchForLibraryURLState } from '$lib/utils/appRoute';
   import { uploadShortcutAction } from '$lib/utils/keyboard';
   import { effectiveUploadTargetID, type UploadItem, type UploadTargetOption } from '$lib/state/uploadItems';
   import { editUploadTags, type UploadBulkTagOperation } from '$lib/state/uploadBulkTags';
@@ -17,10 +21,10 @@
   import { uploadItemCanOpenViewer, uploadViewerScope, type UploadViewerScope } from '$lib/state/uploadViewer';
 
   let {
-    uploadFiles,
     uploadItems,
     uploadTags,
     uploadBusy,
+    checkingFiles = 0,
     cancelBusy,
     cancelRequested = false,
     uploadStatus,
@@ -33,6 +37,10 @@
     stagedTagCandidates,
     onTargetInput,
     onFiles,
+    urlDownloads,
+    onURLs,
+    onURLRemove,
+    onURLRetry,
     onTagsInput,
     onItemTagsInput,
     onItemRemoteTagsLoaded,
@@ -42,14 +50,16 @@
     onCancel,
     onClear,
     onRemove,
+    onRemoveDuplicates,
     onViewerUntrack,
     onViewerDelete,
     onViewerTagSearch
   } = $props<{
-    uploadFiles: File[];
     uploadItems: UploadItem[];
     uploadTags: string;
     uploadBusy: boolean;
+    /** Staged files that are still being compared with the library. */
+    checkingFiles?: number;
     cancelBusy: boolean;
     cancelRequested?: boolean;
     uploadStatus: string;
@@ -62,6 +72,10 @@
     stagedTagCandidates: TagCandidate[];
     onTargetInput: (value: string) => void;
     onFiles: (files: FileList | File[] | null) => void;
+    urlDownloads: URLDownload[];
+    onURLs: (urls: string[]) => void;
+    onURLRemove: (key: number) => void;
+    onURLRetry: (key: number) => void;
     onTagsInput: (value: string) => void;
     onItemTagsInput: (index: number, tags: string[]) => void;
     onItemRemoteTagsLoaded: (index: number, tags: string[], expectedBaseTags: string[] | undefined) => void;
@@ -71,6 +85,7 @@
     onCancel: (jobID: string) => void;
     onClear: (scope: 'staged' | 'done') => void;
     onRemove: (index: number) => void;
+    onRemoveDuplicates: () => void;
     onViewerUntrack: (file: FileItem) => void;
     onViewerDelete: (file: FileItem) => void;
     onViewerTagSearch: (tag: string) => void;
@@ -84,6 +99,7 @@
   let initialTagsChangedWithStaged = $state(false);
   let observedUploadTags = $state(untrack(() => uploadTags));
   let itemTagDrafts = $state<Record<number, string>>({});
+  let urlDialog = $state<{ value: string; error: string } | null>(null);
   let stagedFilter = $state('');
   let stagedPage = $state(0);
   let queuePages = $state<Record<string, number>>({});
@@ -110,7 +126,8 @@
     return groupUploadQueueRows(rows);
   });
   const completionTags = $derived(mergeTagCandidateOccurrenceCounts(tags, stagedTagCandidates));
-  const stagedBytes = $derived(uploadFiles.reduce((sum: number, file: File) => sum + file.size, 0));
+  const stagedBytes = $derived(stagedRows.reduce((sum: number, row: IndexedUploadRow) => sum + row.item.size, 0));
+  const stagedDuplicates = $derived(stagedRows.reduce((sum: number, row: IndexedUploadRow) => sum + (row.item.existing || row.item.stagedTwice ? 1 : 0), 0));
   const queueBytes = $derived(queueRows.reduce((sum: number, row: IndexedUploadRow) => sum + row.item.size, 0));
   const initialTags = $derived(parseTags(uploadTags));
   const selectedTargetID = $derived(effectiveUploadTargetID(targetID, targets));
@@ -151,6 +168,22 @@
     fileInput?.click();
   }
 
+  function submitURLs() {
+    if (!urlDialog) return;
+    const { urls, invalid } = parseURLs(urlDialog.value);
+    if (invalid.length || !urls.length) {
+      urlDialog.error = invalid.length ? `Not a web link: ${invalid[0]}` : 'Enter at least one link.';
+      return;
+    }
+    urlDialog = null;
+    onURLs(urls);
+  }
+
+  function downloadStatus(item: URLDownload) {
+    if (item.status === 'downloading' && item.total) return `${Math.min(100, Math.floor(item.received / item.total * 100))}%`;
+    return item.status;
+  }
+
   function hasFiles(event: DragEvent) {
     return Array.from(event.dataTransfer?.types ?? []).includes('Files');
   }
@@ -180,15 +213,6 @@
     input.value = '';
   }
 
-  function commitInitialTag(tagInput: string) {
-    onTagsInput(Array.from(new Set([...initialTags, ...parseTags(tagInput)])).join(' '));
-    tagDraft = '';
-  }
-
-  function removeInitialTag(tag: string) {
-    onTagsInput(initialTags.filter((candidate) => candidate !== tag).join(' '));
-  }
-
   function openStagedTagDialog(mode: 'add' | 'remove') {
     if (stagedRows.length === 0) return;
     stagedTagDialogValue = '';
@@ -204,7 +228,8 @@
     if (operation !== 'set' && operand.length === 0) return;
     for (const row of stagedRows) {
       const previous = row.item.tags ?? [];
-      const next = editUploadTags(previous, operation, operand);
+      // SET replaces the tags chosen here, not those the library has.
+      const next = editUploadTags(previous, operation, operation === 'set' ? [...(row.item.existing?.tags ?? []), ...operand] : operand);
       if (previous.length === next.length && previous.every((tag, index) => tag === next[index])) continue;
       onItemTagsInput(row.index, next);
     }
@@ -275,6 +300,12 @@
     onRemove(index);
   }
 
+  function removeDuplicates() {
+    closeViewer();
+    itemTagDrafts = {};
+    onRemoveDuplicates();
+  }
+
   function setStagedFilter(value: string) {
     stagedFilter = value;
     stagedPage = 0;
@@ -305,7 +336,7 @@
     <div class="page-header">
       <div class="g-eyebrow g-eyebrow-accent">Upload</div>
       <h1>Import media into your library</h1>
-      <p>Files are content-hashed on receipt. Duplicates are detected automatically.</p>
+      <p>Files the library already has are marked, and only their tags are updated.</p>
     </div>
 
     <form class="upload-stack" onsubmit={(event) => { event.preventDefault(); submitStaged(); }}>
@@ -321,33 +352,15 @@
           <span>Initial tags</span>
           <div class="field-control upload-initial-tags-field">
             <div class="upload-initial-tags-row">
-              <div class="upload-tags-control">
-                {#each initialTags as tag}
-                  {@const separator = tag.indexOf(':')}
-                  <span class="g-tag">
-                    {#if separator > 0}
-                      <span class="g-tag-ns">{tag.slice(0, separator)}:</span><span>{tag.slice(separator + 1)}</span>
-                    {:else}
-                      <span>{tag}</span>
-                    {/if}
-                    <button class="g-tag-x" type="button" aria-label={`Remove ${tag}`} onclick={() => removeInitialTag(tag)}>
-                      <Icon name="close" size={11} />
-                    </button>
-                  </span>
-                {/each}
-
-                <TagAutocompleteInput
-                  value={tagDraft}
-                  tags={completionTags}
-                  stagedCandidates={stagedTagCandidates}
-                  existing={initialTags}
-                  placeholder="add tag — e.g. subject:portrait"
-                  ariaLabel="Initial tags"
-                  onInput={(value) => (tagDraft = value)}
-                  onCommit={commitInitialTag}
-                  onRemoveLast={removeInitialTag}
-                />
-              </div>
+              <TagListInput
+                label="Initial tags"
+                tags={initialTags}
+                bind:draft={tagDraft}
+                candidates={completionTags}
+                stagedCandidates={stagedTagCandidates}
+                placeholder="add tag — e.g. subject:portrait"
+                onChange={(tags) => onTagsInput(tags.join(' '))}
+              />
               <div class="upload-initial-tag-actions" aria-label="Edit tags on staged files">
                 <button class="g-btn g-btn-sm upload-initial-tag-symbol" type="button" disabled={stagedRows.length === 0} aria-label="Add tags to staged files" title="Add tags to staged files" onclick={() => openStagedTagDialog('add')}>
                   <Icon name="plus" size={14} />
@@ -400,17 +413,52 @@
         </div>
         <div class="icon-wrap" style="position: relative; z-index: 1; pointer-events: none;"><Icon name="upload" size={26} /></div>
         <h3 style="position: relative; z-index: 1; pointer-events: none;">Drop files here</h3>
-        <p style="position: relative; z-index: 1; pointer-events: none;">or click to browse</p>
+        <p style="position: relative; z-index: 1; pointer-events: none;">or click to browse. Ctrl+V pastes files and links.</p>
         <div class="upload-zone-actions" style="position: relative; z-index: 2;">
           <button class="g-btn g-btn-primary" type="button" onclick={chooseFiles}><Icon name="folder" size={14} /> Choose files…</button>
-          <button class="g-btn" type="button" disabled title="Paste URL import coming soon"><Icon name="external" size={14} /> Paste URL</button>
+          <button class="g-btn" type="button" onclick={() => (urlDialog = { value: '', error: '' })}><Icon name="external" size={14} /> Paste URL</button>
         </div>
       </section>
+
+      {#if urlDownloads.length > 0}
+        <section aria-label="Downloads">
+          <div class="upload-list-head">
+            <div class="g-eyebrow">Downloads · {urlDownloads.length} {urlDownloads.length === 1 ? 'link' : 'links'}</div>
+          </div>
+          <div class="g-card upload-list-card">
+            <div class="upload-list">
+              {#each urlDownloads as item (item.key)}
+                <div class="upload-row url-download-row">
+                  <div class="thumb-tile"><Icon name="external" size={16} /></div>
+                  <div class="upload-item-main">
+                    <div class="name" title={item.url}>{item.name || item.url}</div>
+                    {#if item.error}<div class="upload-error" role="alert">{item.error}</div>{/if}
+                  </div>
+                  <div class="size">{item.total || item.received ? formatBytes(item.total || item.received) : ''}</div>
+                  {#if item.status === 'error'}
+                    <div></div>
+                  {:else}
+                    <div class="progress"><div style={`width: ${item.status === 'downloaded' ? 100 : item.total ? item.received / item.total * 100 : 0}%`}></div></div>
+                  {/if}
+                  <div class="url-download-actions">
+                    {#if item.status === 'error'}
+                      <button class="g-btn g-btn-sm" type="button" onclick={() => onURLRetry(item.key)}>Retry</button>
+                    {:else}
+                      <span class="status">{downloadStatus(item)}</span>
+                    {/if}
+                    <button class="g-btn g-btn-ghost g-btn-sm g-btn-icon" type="button" aria-label={`Remove ${item.url}`} onclick={() => onURLRemove(item.key)}><Icon name="close" size={11} /></button>
+                  </div>
+                </div>
+              {/each}
+            </div>
+          </div>
+        </section>
+      {/if}
 
       {#if stagedRows.length > 0}
         <section>
           <div class="upload-list-head">
-            <div class="g-eyebrow">Staged · {stagedRows.length} {stagedRows.length === 1 ? 'file' : 'files'} · {formatBytes(stagedBytes)}</div>
+            <div class="g-eyebrow">Staged · {stagedRows.length} {stagedRows.length === 1 ? 'file' : 'files'} · {formatBytes(stagedBytes)}{checkingFiles > 0 ? ` · checking ${checkingFiles.toLocaleString()}` : ''}</div>
             <div class="upload-list-actions">
               <input
                 class="g-input compact upload-filter-input"
@@ -420,6 +468,11 @@
                 aria-label="Filter staged files"
                 oninput={(event) => setStagedFilter(event.currentTarget.value)}
               />
+              {#if stagedDuplicates > 0}
+                <button class="g-btn g-btn-sm" type="button" title="Remove staged files that are already in the library or staged twice" onclick={removeDuplicates}>
+                  Remove {stagedDuplicates.toLocaleString()} {stagedDuplicates === 1 ? 'duplicate' : 'duplicates'}
+                </button>
+              {/if}
               <button class="g-btn g-btn-sm" type="button" onclick={() => clearRows('staged')}><Icon name="close" size={12} /> Clear staged</button>
               <button class="g-btn g-btn-primary g-btn-sm" type="submit">
                 <Icon name="upload" size={12} /> Upload {stagedRows.length} {stagedRows.length === 1 ? 'file' : 'files'}
@@ -449,35 +502,25 @@
                     <UploadMediaPreview file={item.previewFile} {item} />
                     <div class="upload-item-main">
                       <div class="name">{item.name}</div>
-                      <div class="upload-item-tags upload-tags-control" aria-label={`Tags for ${item.name}`}>
-                        {#each item.tags ?? [] as tag}
-                          {@const separator = tag.indexOf(':')}
-                          <span class="g-tag">
-                            {#if separator > 0}
-                              <span class="g-tag-ns">{tag.slice(0, separator)}:</span><span>{tag.slice(separator + 1)}</span>
-                            {:else}
-                              <span>{tag}</span>
-                            {/if}
-                            <button class="g-tag-x" type="button" aria-label={`Remove ${tag} from ${item.name}`} onclick={() => removeItemTag(row.index, item, tag)}>
-                              <Icon name="close" size={11} />
-                            </button>
-                          </span>
-                        {/each}
-                        <TagAutocompleteInput
-                          value={itemTagDrafts[row.index] ?? ''}
-                          tags={completionTags}
-                          stagedCandidates={stagedTagCandidates}
-                          existing={item.tags ?? []}
-                          placeholder="add tag"
-                          ariaLabel={`Add tag to ${item.name}`}
-                          onInput={(value) => setItemTagDraft(row.index, value)}
-                          onCommit={(value) => commitItemTag(row.index, item, value)}
-                          onRemoveLast={(tag) => removeItemTag(row.index, item, tag)}
-                        />
-                      </div>
+                      <UploadItemTags
+                        name={item.name}
+                        tags={item.tags ?? []}
+                        draft={itemTagDrafts[row.index] ?? ''}
+                        {completionTags}
+                        stagedCandidates={stagedTagCandidates}
+                        onDraft={(value) => setItemTagDraft(row.index, value)}
+                        onCommit={(value) => commitItemTag(row.index, item, value)}
+                        onRemove={(tag) => removeItemTag(row.index, item, tag)}
+                      />
                     </div>
                     <div class="size">{formatBytes(item.size)}</div>
-                    <div class="progress is-staged" aria-hidden="true"></div>
+                    {#if item.existing}
+                      <a class="upload-duplicate" href={`/${searchForLibraryURLState({ ...defaultLibraryURLState, fileID: item.existing.id })}`} target="_blank" title="Open the file in the library">Already in library</a>
+                    {:else if item.stagedTwice}
+                      <div class="upload-duplicate">Staged twice</div>
+                    {:else}
+                      <div class="progress is-staged" aria-hidden="true"></div>
+                    {/if}
                     <div class="status">
                       <button class="g-btn g-btn-ghost g-btn-sm g-btn-icon" type="button" title="Remove from staging" aria-label={`Remove ${item.name} from staging`} onclick={() => removeStagedItem(row.index)}>
                         <Icon name="close" size={11} />
@@ -556,32 +599,16 @@
                         <div class="name">{item.name}</div>
                         {#if item.error}<div class="upload-error">{item.error}</div>{/if}
                         {#if item.tagSyncError}<div class="upload-error">{item.tagSyncError}</div>{/if}
-                        <div class="upload-item-tags upload-tags-control" aria-label={`Tags for ${item.name}`}>
-                          {#each item.tags ?? [] as tag}
-                            {@const separator = tag.indexOf(':')}
-                            <span class="g-tag">
-                              {#if separator > 0}
-                                <span class="g-tag-ns">{tag.slice(0, separator)}:</span><span>{tag.slice(separator + 1)}</span>
-                              {:else}
-                                <span>{tag}</span>
-                              {/if}
-                              <button class="g-tag-x" type="button" aria-label={`Remove ${tag} from ${item.name}`} onclick={() => removeItemTag(row.index, item, tag)}>
-                                <Icon name="close" size={11} />
-                              </button>
-                            </span>
-                          {/each}
-                          <TagAutocompleteInput
-                            value={itemTagDrafts[row.index] ?? ''}
-                            tags={completionTags}
-                            stagedCandidates={stagedTagCandidates}
-                            existing={item.tags ?? []}
-                            placeholder="add tag"
-                            ariaLabel={`Add tag to ${item.name}`}
-                            onInput={(value) => setItemTagDraft(row.index, value)}
-                            onCommit={(value) => commitItemTag(row.index, item, value)}
-                            onRemoveLast={(tag) => removeItemTag(row.index, item, tag)}
-                          />
-                        </div>
+                        <UploadItemTags
+                          name={item.name}
+                          tags={item.tags ?? []}
+                          draft={itemTagDrafts[row.index] ?? ''}
+                          {completionTags}
+                          stagedCandidates={stagedTagCandidates}
+                          onDraft={(value) => setItemTagDraft(row.index, value)}
+                          onCommit={(value) => commitItemTag(row.index, item, value)}
+                          onRemove={(tag) => removeItemTag(row.index, item, tag)}
+                        />
                       </div>
                       <div class="size">{formatBytes(item.size)}</div>
                       <div class="progress" aria-label={`${statusLabel(item.status)} ${item.progress}%`}>
@@ -627,6 +654,22 @@
   />
 {/if}
 
+{#if urlDialog}
+  <ActionDialog
+    title="Paste URLs"
+    description="Links to images, videos, audio or comics, one per line."
+    label="Links"
+    value={urlDialog.value}
+    error={urlDialog.error}
+    placeholder="https://"
+    confirmText="Download"
+    multiline
+    onInput={(value) => { if (urlDialog) urlDialog = { value, error: '' }; }}
+    onCancel={() => (urlDialog = null)}
+    onConfirm={submitURLs}
+  />
+{/if}
+
 {#if viewerIndex != null}
   <UploadViewerDialog
     {uploadItems}
@@ -645,6 +688,33 @@
 {/if}
 
 <style>
+  .upload-row.url-download-row {
+    --upload-thumb: 40px;
+    grid-template-columns: 40px minmax(0, 1fr) 90px 140px 110px;
+  }
+
+  .url-download-row .upload-error::first-letter {
+    text-transform: uppercase;
+  }
+
+  .url-download-actions {
+    display: flex;
+    align-items: center;
+    justify-content: flex-end;
+    gap: 8px;
+  }
+
+  @media (max-width: 760px) {
+    .upload-row.url-download-row {
+      grid-template-columns: 40px minmax(0, 1fr) auto;
+    }
+
+    .url-download-row > :nth-child(3),
+    .url-download-row > :nth-child(4) {
+      display: none;
+    }
+  }
+
   .upload-initial-tags-field {
     min-width: 0;
   }
@@ -656,7 +726,7 @@
     min-width: 0;
   }
 
-  .upload-initial-tags-row > .upload-tags-control {
+  .upload-initial-tags-row > :global(.upload-tags-control) {
     flex: 1 1 auto;
     min-width: 0;
   }
@@ -718,24 +788,27 @@
     background: color-mix(in oklab, var(--accent-soft) 60%, transparent);
   }
 
-  .upload-row :is(button:not(.upload-row-open-target), input) {
+  .upload-duplicate {
+    color: var(--text-2);
+    font-size: 12px;
+  }
+
+  a.upload-duplicate {
+    color: var(--accent);
+    text-decoration: none;
+  }
+
+  a.upload-duplicate:hover {
+    text-decoration: underline;
+  }
+
+  .upload-row :is(button:not(.upload-row-open-target), input, a) {
     position: relative;
     z-index: 2;
   }
 
   .upload-item-main {
     min-width: 0;
-  }
-
-  .upload-item-tags {
-    margin-top: 6px;
-    min-height: 30px;
-  }
-
-  .upload-item-tags .g-tag,
-  .upload-item-tags :global(.tag-autocomplete) {
-    position: relative;
-    z-index: 2;
   }
 
   :global(.gooru-theme-booru-style) .upload-row-staged:not(:hover) {

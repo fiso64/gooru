@@ -3,6 +3,7 @@
   import type { Job } from '$lib/api/types';
   import { authState } from '$lib/stores/auth';
   import { errorMessage } from '$lib/utils/format';
+  import PopupMenu from './PopupMenu.svelte';
 
   let {
     jobs,
@@ -16,6 +17,7 @@
 
   let maintenanceJobs = $state<MaintenanceJob[]>([]);
   let loading = $state(false);
+  let menu: PopupMenu | undefined;
   let menuOpen = $state(false);
   let startingIDs = $state<string[]>([]);
   let error = $state('');
@@ -30,7 +32,7 @@
       refreshSequence += 1;
       maintenanceJobs = [];
       loading = false;
-      menuOpen = false;
+      menu?.hide();
       startingIDs = [];
       error = '';
       return;
@@ -61,7 +63,7 @@
 
   async function start(job: MaintenanceJob) {
     if (jobBusy(job)) return;
-    menuOpen = false;
+    menu?.hide();
     error = '';
     startingIDs = [...startingIDs, job.id];
     try {
@@ -78,120 +80,42 @@
 </script>
 
 <div class="maintenance-control">
-  <details class="maintenance-menu" bind:open={menuOpen}>
-    <!-- Explicit role preserves button semantics in Chromium's accessibility tree. -->
-    <!-- svelte-ignore a11y_no_redundant_roles -->
-    <summary
-      class="g-btn g-btn-sm"
-      role="button"
-      aria-haspopup="menu"
-      aria-expanded={menuOpen}
-    >Run job</summary>
-    <div class="maintenance-menu-popover" aria-label="Runnable maintenance jobs">
-      {#if loading}
-        <div class="maintenance-menu-empty">Loading…</div>
-      {:else if maintenanceJobs.length === 0}
-        <div class="maintenance-menu-empty">No runnable jobs</div>
-      {:else}
-        {#each maintenanceJobs as job (job.id)}
-          <button
-            class="maintenance-menu-item"
-            type="button"
-            disabled={jobBusy(job)}
-            title={job.description}
-            onclick={() => start(job)}
-          >
-            <span>{job.name}</span>
-            {#if jobBusy(job)}<span class="maintenance-job-state">Running</span>{/if}
-          </button>
-        {/each}
-      {/if}
-    </div>
-  </details>
+  <button class="g-btn g-btn-sm maintenance-menu-button" type="button" aria-haspopup="menu" aria-expanded={menuOpen} onclick={(event) => menu?.toggle(event.currentTarget)}>Run job</button>
+  <PopupMenu bind:this={menu} bind:open={menuOpen} label="Runnable maintenance jobs" width={250}>
+    {#each maintenanceJobs as job (job.id)}
+      <button type="button" role="menuitem" disabled={jobBusy(job)} title={job.description} onclick={() => start(job)}>
+        <span class="maintenance-menu-item">{job.name}{#if jobBusy(job)}<span>Running</span>{/if}</span>
+      </button>
+    {:else}
+      <p>{loading ? 'Loading…' : 'No runnable jobs'}</p>
+    {/each}
+  </PopupMenu>
   {#if error}
     <div class="maintenance-error" role="alert">{error}</div>
   {/if}
 </div>
 
 <style>
-  .maintenance-control,
-  .maintenance-menu {
+  .maintenance-control {
     position: relative;
   }
 
-  .maintenance-menu > summary {
-    list-style: none;
-    cursor: pointer;
-    user-select: none;
-  }
-
-  .maintenance-menu > summary::-webkit-details-marker {
-    display: none;
-  }
-
-  .maintenance-menu > summary::after {
+  .maintenance-menu-button::after {
     content: '▾';
     margin-left: 6px;
     font-size: 9px;
   }
 
-  .maintenance-menu-popover {
-    position: absolute;
-    z-index: 20;
-    top: calc(100% + 6px);
-    right: 0;
-    min-width: 240px;
-    padding: 5px;
-    border: 1px solid var(--border);
-    border-radius: var(--r-2);
-    background: var(--surface);
-    box-shadow: 0 10px 30px color-mix(in srgb, black 18%, transparent);
-  }
-
   .maintenance-menu-item {
-    width: 100%;
-    min-height: 34px;
-    padding: 7px 9px;
-    border: 0;
-    border-radius: var(--r-2);
-    background: transparent;
-    color: var(--text);
     display: flex;
-    align-items: center;
+    align-items: baseline;
     justify-content: space-between;
     gap: 16px;
-    font: inherit;
+  }
+
+  .maintenance-menu-item span {
+    color: var(--text-3);
     font-size: 12px;
-    text-align: left;
-    cursor: pointer;
-  }
-
-  .maintenance-menu-item:hover:not(:disabled),
-  .maintenance-menu-item:focus-visible:not(:disabled) {
-    background: var(--surface-2);
-  }
-
-  .maintenance-menu-item:disabled {
-    color: var(--text-3);
-    cursor: default;
-  }
-
-  .maintenance-job-state,
-  .maintenance-menu-empty {
-    color: var(--text-3);
-    font-family: var(--font-mono);
-    font-size: 10.5px;
-  }
-
-  .maintenance-job-state {
-    flex: 0 0 auto;
-    text-transform: uppercase;
-    letter-spacing: 0.08em;
-  }
-
-  .maintenance-menu-empty {
-    padding: 8px 9px;
-    white-space: nowrap;
   }
 
   .maintenance-error {
@@ -206,11 +130,6 @@
   }
 
   @media (max-width: 760px) {
-    .maintenance-menu-popover {
-      right: auto;
-      left: 0;
-    }
-
     .maintenance-error {
       right: auto;
       left: 0;

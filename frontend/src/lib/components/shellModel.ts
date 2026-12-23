@@ -1,3 +1,4 @@
+import type { SavedSearch } from '$lib/api/types';
 import type { MetaTagDefinition } from '$lib/api/types';
 
 export type ShellTagLike = {
@@ -8,11 +9,7 @@ export type ShellTagLike = {
   count?: number;
 };
 
-export type ShellSavedSearch = {
-  id: string;
-  name: string;
-  query: string;
-};
+export type ShellSavedSearch = Pick<SavedSearch, 'id' | 'name' | 'query' | 'sort' | 'order'>;
 
 export type ShellCommonTag = {
   tag: string;
@@ -39,8 +36,8 @@ export type ShellLayoutModel = {
   jobsActiveCount: number;
   jobsDrawerOpen: boolean;
   kindCounts: Array<{ value: string; count: number }>;
-  comicCount: number;
-  comicAvailable: boolean;
+  resultKindCounts: Array<{ value: string; count: number }>;
+  libraryKindCounts: Array<{ value: string; count: number }>;
   savedSearches: ShellSavedSearch[];
   commonTags: ShellCommonTag[];
   commonTagsCollapsed: boolean;
@@ -55,9 +52,9 @@ export type ShellLayoutModel = {
 
 export type ShellLayoutActions = {
   onNavigate: (route: ShellNavigationRoute) => void;
-  onSavedSearch: (query: string, name: string) => void;
+  onSavedSearch: (saved: ShellSavedSearch) => void;
   onCreateSavedSearch: () => void;
-  onUpdateSavedSearch: (id: string, name: string, query: string) => void;
+  onEditSavedSearch: (id: string) => void;
   onDeleteSavedSearch: (id: string, name: string) => void;
   onSearchDraft: (value: string) => void;
   onSearchCommit: (value: string) => void;
@@ -76,8 +73,8 @@ export type ShellFilterModel = Pick<ShellLayoutModel,
   | 'route'
   | 'search'
   | 'kindCounts'
-  | 'comicCount'
-  | 'comicAvailable'
+  | 'resultKindCounts'
+  | 'libraryKindCounts'
   | 'savedSearches'
   | 'commonTags'
   | 'commonTagsCollapsed'
@@ -89,7 +86,7 @@ export type ShellFilterModel = Pick<ShellLayoutModel,
 export type ShellFilterActions = Pick<ShellLayoutActions,
   | 'onToggleKind'
   | 'onCreateSavedSearch'
-  | 'onUpdateSavedSearch'
+  | 'onEditSavedSearch'
   | 'onDeleteSavedSearch'
   | 'onSavedSearch'
   | 'onSavedSearchDragStart'

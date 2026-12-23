@@ -94,6 +94,9 @@ func reverseFileSortClause(sort, order string) string {
 		reversed = "asc"
 	}
 	direction := sortOrder(reversed)
+	if sort == "kind" {
+		return reverseKindSortClause(order)
+	}
 	if sort == "added" {
 		return fmt.Sprintf("l.added_at %s, l.added_order %s, l.id DESC", direction, direction)
 	}
@@ -104,6 +107,9 @@ func (s *Store) fileReverseCursorClause(id int64, sort, order string) (string, [
 	compare := "<"
 	if strings.EqualFold(order, "desc") {
 		compare = ">"
+	}
+	if sort == "kind" {
+		return s.kindCursorClause(id, order, true)
 	}
 	if sort == "added" {
 		var timestamp, secondary int64
@@ -117,5 +123,5 @@ func (s *Store) fileReverseCursorClause(id int64, sort, order string) (string, [
 		return "", nil, err
 	}
 	expr := fileSortExpression(sort)
-	return fmt.Sprintf(`AND (%s %s ? OR (%s = ? AND l.id < ?))`, expr, compare, expr), []interface{}{key, key, id}, nil
+	return fmt.Sprintf(`AND %s %s= ? AND (%s %s ? OR l.id < ?)`, expr, compare, expr, compare), []interface{}{key, key, id}, nil
 }

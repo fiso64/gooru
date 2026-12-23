@@ -28,8 +28,8 @@
     jobsTotalCount,
     jobsDrawerOpen,
     kindCounts,
-    comicCount,
-    comicAvailable,
+    resultKindCounts,
+    libraryKindCounts,
     savedSearches,
     suggestions,
     metaTags,
@@ -38,7 +38,7 @@
     onRoute,
     onSavedSearch,
     onCreateSavedSearch,
-    onUpdateSavedSearch,
+    onEditSavedSearch,
     onDeleteSavedSearch,
     onSearchDraft,
     onSearchCommit,
@@ -56,17 +56,17 @@
     jobsTotalCount: number;
     jobsDrawerOpen: boolean;
     kindCounts: Array<{ value: string; count: number }>;
-    comicCount: number;
-    comicAvailable: boolean;
+    resultKindCounts: Array<{ value: string; count: number }>;
+    libraryKindCounts: Array<{ value: string; count: number }>;
     savedSearches: ShellSavedSearch[];
     suggestions: Array<{ name: string; count?: number }>;
     metaTags: MetaTagDefinition[];
     tags: ShellTagLike[];
     search: string;
     onRoute: (route: string) => void;
-    onSavedSearch: (query: string, name: string) => void;
+    onSavedSearch: (saved: ShellSavedSearch) => void;
     onCreateSavedSearch: () => void;
-    onUpdateSavedSearch: (id: string, name: string, query: string) => void;
+    onEditSavedSearch: (id: string) => void;
     onDeleteSavedSearch: (id: string, name: string) => void;
     onSearchDraft: (value: string) => void;
     onSearchCommit: (value: string) => void;
@@ -272,8 +272,8 @@
     jobsActiveCount,
     jobsDrawerOpen,
     kindCounts,
-    comicCount,
-    comicAvailable,
+    resultKindCounts,
+    libraryKindCounts,
     savedSearches: orderedSavedSearches,
     commonTags,
     commonTagsCollapsed,
@@ -290,7 +290,7 @@
     onNavigate: navigate,
     onSavedSearch,
     onCreateSavedSearch,
-    onUpdateSavedSearch,
+    onEditSavedSearch,
     onDeleteSavedSearch,
     onSearchDraft,
     onSearchCommit,

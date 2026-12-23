@@ -42,6 +42,49 @@ paths:
                   status:
                     type: string
                     enum: [ok]
+  /settings:
+    get:
+      summary: List server settings.
+      description: Every config file option with its value in effect, where it comes from, and whether it can be changed here. Encryption keys are never included.
+      security:
+        - sessionAuth: []
+      responses:
+        "200":
+          description: All settings.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/SettingsResponse"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+    patch:
+      summary: Change server settings.
+      description: Applies all changes or none. Changes are stored in the library's database; the config file is never written. Refused when `server.settings_policy` is `config_only`.
+      security:
+        - sessionAuth: []
+      parameters:
+        - $ref: "#/components/parameters/CSRF"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/SettingsUpdateRequest"
+      responses:
+        "200":
+          description: All settings after the change.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/SettingsResponse"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
   /auth/login:
     post:
       summary: Create a DB-backed browser session.
@@ -626,6 +669,75 @@ paths:
           $ref: "#/components/responses/NotFound"
         "503":
           $ref: "#/components/responses/ServiceUnavailable"
+    put:
+      summary: Replace the content of a file in an upload folder.
+      description: The file keeps its id, tags and date added. The old content is not kept. Requires the admin role.
+      security:
+        - sessionAuth: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+        - $ref: "#/components/parameters/CSRF"
+        - name: If-Match
+          in: header
+          required: true
+          description: The `content_id` being replaced, in double quotes. The request is refused if the file has other content by now.
+          schema:
+            type: string
+        - name: extension
+          in: query
+          required: false
+          description: Extension of the new content, such as `.png`. The file takes it over if it stands for another type. Omit it to keep the name.
+          schema:
+            type: string
+        - name: allow_duplicate
+          in: query
+          required: false
+          description: Go on if another file in the library has the same content. Files with the same content share their tags, so the tags of both combine.
+          schema:
+            type: boolean
+            default: false
+      requestBody:
+        required: true
+        content:
+          application/octet-stream:
+            schema:
+              type: string
+              format: binary
+      responses:
+        "200":
+          description: The file with its new content.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/File"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          description: The file is outside the upload folders (`file_not_managed`), its new name is taken (`name_conflict`), or another file has the same content (`duplicate_content`).
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "412":
+          description: The file has other content than `If-Match` names (`content_changed`).
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "413":
+          $ref: "#/components/responses/PayloadTooLarge"
+        "503":
+          $ref: "#/components/responses/ServiceUnavailable"
   /files/{id}/download:
     get:
       summary: Download original content for a tracked file.
@@ -896,6 +1008,179 @@ paths:
           $ref: '#/components/responses/NotFound'
         '410':
           description: Protected state token expired
+  /url-imports:
+    post:
+      summary: Download a file from a link, to upload it later.
+      description: >-
+        Streams one JSON object per line. Lines with `name`, `received` or `total` report progress. The last line has
+        either `file` or `error`. Failures before the download starts use a normal error response. Closing the
+        connection cancels the download. To upload the file, send its `id` as the content of a `files` part with the
+        content type `application/vnd.gooru.url-import`. Files are kept until released, for at most 24 hours after
+        their last use, and not across restarts.
+      security:
+        - sessionAuth: []
+      parameters:
+        - $ref: "#/components/parameters/CSRF"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [url]
+              properties:
+                url: { type: string, format: uri }
+      responses:
+        "200":
+          description: The download started.
+          content:
+            application/x-ndjson:
+              schema:
+                type: object
+                properties:
+                  name: { type: string }
+                  received: { type: integer, format: int64 }
+                  total: { type: integer, format: int64 }
+                  file:
+                    type: object
+                    required: [id, name, size, type]
+                    properties:
+                      id: { type: string }
+                      name: { type: string }
+                      size: { type: integer, format: int64 }
+                      type: { type: string }
+                      modified_ms: { type: integer, format: int64 }
+                      tags:
+                        description: For a link to a Danbooru or Gelbooru post, its tags of the kinds chosen in `uploads.booru_tags`. The upload does not add them by itself.
+                        type: array
+                        items: { type: string }
+                      content_id:
+                        description: Content hash, to look the file up with `/upload-matches`.
+                        type: string
+                  error:
+                    type: object
+                    required: [code, message]
+                    properties:
+                      code: { type: string }
+                      message: { type: string }
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          description: Uploads are off, or the link leads to a private network (`private_address`).
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "413":
+          description: The file is larger than the upload limit.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "422":
+          description: The link does not lead to a media file (`not_media`).
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "502":
+          description: The other site could not be reached or refused the download (`download_failed`).
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+    delete:
+      summary: Delete downloaded files that are no longer needed.
+      description: Unknown ids are ignored.
+      security:
+        - sessionAuth: []
+      parameters:
+        - $ref: "#/components/parameters/CSRF"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [ids]
+              properties:
+                ids:
+                  type: array
+                  items: { type: string }
+      responses:
+        "204":
+          description: The files are gone.
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+  /url-imports/{id}/content:
+    get:
+      summary: Read a downloaded file.
+      security:
+        - sessionAuth: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema: { type: string }
+      responses:
+        "200":
+          description: The file. Range requests are supported.
+          content:
+            application/octet-stream:
+              schema:
+                type: string
+                format: binary
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "404":
+          $ref: "#/components/responses/NotFound"
+  /upload-matches:
+    post:
+      summary: Look up which files the library has already, before uploading them.
+      description: >-
+        Send the sizes of the files first. A file whose size is not in the answer is not in the library. Hash the
+        others as `hashing_strategy` says, and send the hashes. `full` is the BLAKE3 hash of the content. `partial` is
+        the same for files under 655360 bytes; for larger ones it is the BLAKE3 hash of the size in decimal, a colon,
+        and ten samples of 65536 bytes. Sample `i` starts at `i * floor((size - 65536) / 9)`, the last one at
+        `size - 65536`. Hashes are lowercase hexadecimal.
+      security:
+        - sessionAuth: []
+      parameters:
+        - $ref: "#/components/parameters/CSRF"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                sizes:
+                  type: array
+                  maxItems: 10000
+                  items: { type: integer, format: int64 }
+                hashes:
+                  type: array
+                  maxItems: 10000
+                  items: { type: string }
+      responses:
+        "200":
+          description: The sizes and hashes that the library has.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/UploadMatchesResponse"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
   /upload-targets:
     get:
       summary: List configured upload targets.
@@ -1011,10 +1296,11 @@ paths:
         - name: limit
           in: query
           required: false
-          description: Maximum tags to return. Defaults to 200 and is capped at 500.
+          description: Maximum tags to return. Defaults to 200 and is capped at 500; `0` returns every tag.
           schema:
             type: integer
             default: 200
+            minimum: 0
             maximum: 500
       responses:
         "200":
@@ -1025,6 +1311,87 @@ paths:
                 $ref: "#/components/schemas/TagListResponse"
         "401":
           $ref: "#/components/responses/Unauthorized"
+  /external-links:
+    get:
+      summary: List the enabled reverse image searches and the custom links.
+      security:
+        - sessionAuth: []
+      responses:
+        "200":
+          description: What the viewer offers.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ExternalLinksResponse"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+  /files/{id}/search/{engine}:
+    get:
+      summary: Open a reverse image search for a file.
+      description: A page for the browser, which sends a small copy of the file's picture to an engine enabled in `ui.search_engines`. Other sites cannot link to it.
+      security:
+        - sessionAuth: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema: { type: string }
+        - name: engine
+          in: path
+          required: true
+          schema: { type: string }
+        - name: page
+          in: query
+          required: false
+          description: Zero-based index of the comic page to search with, instead of the cover.
+          schema: { type: integer, minimum: 0 }
+      responses:
+        "200":
+          description: The page.
+          content:
+            text/html:
+              schema: { type: string }
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+  /tags/rename:
+    post:
+      summary: Rename a tag on every file.
+      description: A tag in `ui.hidden_tags` stays hidden under its new name. If the config file decides that setting, the request is refused until the new name is listed there. Saved searches and default tags of upload folders keep the old name.
+      security:
+        - sessionAuth: []
+      parameters:
+        - $ref: "#/components/parameters/CSRF"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [from, to]
+              properties:
+                from: { type: string }
+                to: { type: string }
+      responses:
+        "204":
+          description: The tag was renamed.
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          description: The new name is taken (`tag_exists`), or the tag is hidden in the config file (`hidden_tag_locked`).
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
   /tags/namespaces:
     get:
       summary: List tag namespaces.
@@ -1529,6 +1896,96 @@ components:
           schema:
             $ref: "#/components/schemas/ErrorResponse"
   schemas:
+    SettingsResponse:
+      type: object
+      required: [policy, restart_required, settings]
+      properties:
+        policy:
+          type: string
+          enum: [prefer_ui, prefer_config, config_only]
+        restart_required:
+          type: boolean
+          description: Whether any changed setting waits for a restart.
+        settings:
+          type: array
+          items:
+            $ref: "#/components/schemas/Setting"
+    Setting:
+      type: object
+      required: [name, label, description, group, type, value, fallback, source, in_file, stored, restart_required]
+      properties:
+        name:
+          type: string
+          description: The option's path in the config file, such as `ui.theme`.
+        label: { type: string }
+        description: { type: string }
+        group: { type: string }
+        type:
+          type: string
+          enum: [bool, int, bytes, string, choice, color, strings, ints, tags, upload_targets, choices, links]
+        choices:
+          type: array
+          items: { type: string }
+        min: { type: integer, format: int64 }
+        max: { type: integer, format: int64 }
+        unit: { type: string }
+        value:
+          description: The value in the option's own type. It is in effect unless restart_required is set.
+        fallback:
+          description: What the value would be without the one stored here.
+        source:
+          type: string
+          enum: [default, file, stored, command_line]
+        in_file:
+          type: boolean
+          description: Whether the config file sets this option.
+        stored:
+          type: boolean
+          description: Whether a value is stored here, even one that is not in effect.
+        locked:
+          type: string
+          enum: [file_only, policy, configured, encryption]
+          description: Why the setting cannot be changed here. Absent when it can.
+        restart_required: { type: boolean }
+    SettingsUpdateRequest:
+      type: object
+      required: [changes]
+      properties:
+        changes:
+          type: array
+          minItems: 1
+          items:
+            type: object
+            required: [name]
+            properties:
+              name: { type: string }
+              value:
+                description: The new value, in the option's own type.
+              unset:
+                type: boolean
+                description: Remove the stored value instead.
+    ExternalLinksResponse:
+      type: object
+      required: [search_engines, custom_links]
+      properties:
+        search_engines:
+          type: array
+          items:
+            type: object
+            required: [id, name]
+            properties:
+              id: { type: string }
+              name: { type: string }
+        custom_links:
+          type: array
+          items:
+            type: object
+            required: [name, url]
+            properties:
+              name: { type: string }
+              url:
+                type: string
+                description: May contain `{name}`, `{tags}` and `{tag:namespace}`, to be replaced with URL-encoded details of a file.
     LoginRequest:
       type: object
       required: [username, password]
@@ -1820,6 +2277,27 @@ components:
                 type: array
                 items:
                   type: string
+    UploadMatchesResponse:
+      type: object
+      required: [hashing_strategy, sizes, files]
+      properties:
+        hashing_strategy:
+          type: string
+          enum: [partial, full]
+        sizes:
+          type: array
+          items: { type: integer, format: int64 }
+        files:
+          type: array
+          items:
+            type: object
+            required: [content_id, id, tags]
+            properties:
+              content_id: { type: string }
+              id: { type: string }
+              tags:
+                type: array
+                items: { type: string }
     UploadImportResponse:
       type: object
       required: [files, affected_count]
@@ -1845,6 +2323,10 @@ components:
                 enum: [uploaded, imported, duplicate_existing, duplicate_in_batch, skipped, error]
               error:
                 type: string
+              tags:
+                description: For `duplicate_existing`, the tags the library's file has after the upload.
+                type: array
+                items: { type: string }
         affected_count:
           type: integer
         notifications:
@@ -2105,7 +2587,7 @@ components:
           type: string
         media_kind:
           type: string
-          enum: [photo, video, gif, audio, comic, other]
+          enum: [photo, video, gif, audio, comic, text, other]
         viewer_support:
           type: string
           enum: [supported, unsupported_media_type]
@@ -2159,12 +2641,15 @@ components:
           type: string
     TagListResponse:
       type: object
-      required: [tags, library_count]
+      required: [tags, total, library_count]
       properties:
         tags:
           type: array
           items:
             $ref: "#/components/schemas/Tag"
+        total:
+          type: integer
+          description: Total tags available, ignoring `limit`.
         library_count:
           type: integer
           description: Total tracked files in the library.

@@ -151,7 +151,7 @@ func (s *Server) stageMultipartUpload(r *http.Request) (tags []string, saved []s
 			continue
 		}
 		fileCount++
-		streamedFile, fileErr := s.streamUploadPart(stagingTarget, fileName, part)
+		streamedFile, fileErr := s.receiveUploadPart(r, stagingTarget, fileName, part)
 		_ = part.Close()
 		if fileErr != nil {
 			return nil, saved, fileErr
@@ -207,7 +207,7 @@ func (s *Server) stageMultipartUpload(r *http.Request) (tags []string, saved []s
 			saved = append(saved, savedUpload{name: file.name, size: file.size, targetID: target.ID, status: "error", error: file.error})
 			continue
 		}
-		finalized, finalErr := finalizeStreamedUpload(target, *file, conflictPolicy, s.cfg.Uploads.PreserveModTime)
+		finalized, finalErr := finalizeStreamedUpload(target, *file, conflictPolicy, s.config().Uploads.PreserveModTime)
 		if finalErr == nil {
 			finalized.addedAt = file.addedAt
 			finalized.addedOrder = file.addedOrder

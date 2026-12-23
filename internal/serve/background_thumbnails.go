@@ -22,15 +22,15 @@ type contentHashLibrary interface {
 }
 
 func (m *MediaService) browsingThumbnailSpec(file types.FileInfo) (size int, format string, relativePath string, ok bool) {
-	if m == nil || len(m.cfg.Media.ThumbnailSizes) == 0 || m.thumbnailer == nil {
+	if m == nil || len(m.mediaConfig().ThumbnailSizes) == 0 || m.thumbnailer == nil {
 		return 0, "", "", false
 	}
 	mediaKind := mediaKindForType(mediaTypeForPath(file.Path))
 	if mediaKind != "photo" && mediaKind != "gif" && mediaKind != "video" && !strings.EqualFold(filepath.Ext(file.Path), ".cbz") {
 		return 0, "", "", false
 	}
-	size = m.cfg.Media.ThumbnailSizes[0]
-	format = strings.ToLower(strings.TrimSpace(m.cfg.Media.ThumbnailFormat))
+	size = m.mediaConfig().ThumbnailSizes[0]
+	format = strings.ToLower(strings.TrimSpace(m.mediaConfig().ThumbnailFormat))
 	if format == "" {
 		format = "jpeg"
 	}
@@ -66,6 +66,11 @@ func (m *MediaService) ensureBrowsingThumbnail(file types.FileInfo) error {
 		return fmt.Errorf("media derivative store is not configured")
 	}
 	artifact, err := m.derivatives.GetOrGenerate(relativePath, func(dst io.Writer) error {
+		release, err := m.acquireGenerationSlot(context.Background())
+		if err != nil {
+			return err
+		}
+		defer release()
 		return m.generateDerivative(file, dst, size, format, "thumbnail")
 	})
 	if err != nil {
@@ -95,7 +100,7 @@ func (s *Server) NewBackgroundRuntime(client *core.Client, workerID string) (Bac
 	if client == nil {
 		return nil, fmt.Errorf("background client is required")
 	}
-	if err := recoverBackgroundOperationReservations(client, s.cfg.Uploads.Targets); err != nil {
+	if err := recoverBackgroundOperationReservations(client, s.config().Uploads.Targets); err != nil {
 		return nil, err
 	}
 	if _, err := client.EnsureMediaMetadataSweep(); err != nil {

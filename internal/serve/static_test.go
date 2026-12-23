@@ -138,3 +138,33 @@ func writeFrontendBuildWithIndex(t *testing.T, index string) string {
 	}
 	return root
 }
+
+func TestFrontendServesCompressedAssetsToBrowsersThatAcceptThem(t *testing.T) {
+	root := t.TempDir()
+	for name, body := range map[string]string{"app.js": "plain", "app.js.br": "brotli", "app.js.gz": "gzip", "only.js": "plain"} {
+		if err := os.WriteFile(filepath.Join(root, name), []byte(body), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	cfg := DefaultConfig(filepath.Join(t.TempDir(), "gooru.db"))
+	cfg.Server.FrontendDir = root
+	server := NewServer(cfg)
+	for _, test := range []struct{ path, accept, encoding, body string }{
+		{"/app.js", "gzip, deflate, br", "br", "brotli"},
+		{"/app.js", "gzip;q=0.8", "gzip", "gzip"},
+		{"/app.js", "br;q=0", "", "plain"},
+		{"/app.js", "", "", "plain"},
+		{"/only.js", "gzip, br", "", "plain"},
+	} {
+		request := httptest.NewRequest(http.MethodGet, test.path, nil)
+		request.Header.Set("Accept-Encoding", test.accept)
+		response := httptest.NewRecorder()
+		server.Handler().ServeHTTP(response, request)
+		if response.Body.String() != test.body || response.Header().Get("Content-Encoding") != test.encoding {
+			t.Errorf("%s with %q: got %q encoded as %q", test.path, test.accept, response.Body, response.Header().Get("Content-Encoding"))
+		}
+		if contentType := response.Header().Get("Content-Type"); !strings.HasPrefix(contentType, "text/javascript") {
+			t.Errorf("%s with %q: type = %q", test.path, test.accept, contentType)
+		}
+	}
+}

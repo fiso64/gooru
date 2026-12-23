@@ -25,12 +25,66 @@
   background: var(--accent);
 }
 
-.lightbox-video-controls {
+.viewer-controls-frame {
+  position: absolute;
+  top: 50%;
+  left: 50%;
   /* The image handoff canvas is intentionally z-index: 2 while the next image
      loads. Viewer chrome must stay in a higher paint layer so source changes
      cannot briefly cover an otherwise-stable controls component. */
   z-index: 3;
+  pointer-events: none;
+}
+
+.viewer-controls-frame > * {
+  pointer-events: auto;
+}
+
+.lightbox-video-controls {
   transition: opacity 160ms ease;
+}
+
+.video-volume {
+  position: relative;
+  display: flex;
+  margin-left: -6px;
+}
+
+/* The padding bridges the gap, so the pointer can move from the button to the slider. */
+.video-volume-popup {
+  position: absolute;
+  bottom: 100%;
+  left: 50%;
+  padding-bottom: 16px;
+  transform: translateX(-50%);
+  visibility: hidden;
+  opacity: 0;
+  transition: opacity 120ms ease, visibility 120ms;
+}
+
+.video-volume:hover .video-volume-popup,
+.video-volume:has(:focus-visible) .video-volume-popup,
+.video-volume:has(input:active) .video-volume-popup {
+  visibility: visible;
+  opacity: 1;
+}
+
+.video-volume-slider {
+  display: flex;
+  padding: 12px 8px;
+  border: 1px solid rgba(255, 255, 255, 0.08);
+  border-radius: 999px;
+  background: rgba(0, 0, 0, 0.78);
+}
+
+.video-volume-slider input {
+  width: 16px;
+  height: 96px;
+  margin: 0;
+  writing-mode: vertical-lr;
+  direction: rtl;
+  accent-color: var(--accent);
+  cursor: pointer;
 }
 
 .lightbox-video-controls.is-idle:not(:hover):not(:focus-within) {

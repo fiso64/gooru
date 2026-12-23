@@ -2,6 +2,41 @@
 
 ## [Unreleased]
 
+## [0.2.0]
+
+### Added
+
+- The Upload page marks staged files that are **Already in library** or staged twice, before anything is uploaded, and shows the tags the library has for them. **Remove duplicates** takes them out of the list. Uploading one only changes its tags; the file is not sent again.
+- Files in an upload folder can be replaced from the viewer with **Replace file**. The file keeps its tags and its place in the library; the old version is not kept.
+- Text files up to 1 MB can be edited in the viewer with **Edit text** or `e`. Markdown is highlighted while it is edited.
+- Text and Markdown files open in the viewer, and the library shows the start of their text, formatted for Markdown. They have their own kind, `type:text`. Markdown is formatted; pictures it links to on other sites are shown as links, so opening a file never contacts them.
+- Videos with sound have a volume button in the viewer. It mutes on a click or with `m`, and shows a slider above it. The volume stays the same for the next files.
+- A **View** button in the library changes the grid's layout, thumbnail size, paging and hover playback for the browser session, or for good with **Set as default**. It replaces the Infinite/Paged switch, whose choice was remembered per browser.
+- The viewer can search for a picture with SauceNAO, IQDB, Google Lens, Bing or Yandex, and open custom links with a file's name or tags filled in. While reading a comic, it searches for the open page. Both are off until set up under Settings, in **Viewer**.
+- Links to Danbooru and Gelbooru posts can be pasted too. Gooru downloads the original file and fills in the post's tags; **Tags from booru posts** under Settings decides which kinds.
+- Links to images, videos, audio and comics can be pasted with Ctrl+V anywhere, or with **Paste URL** on the Upload page. Gooru downloads them so they can be viewed and tagged before they are uploaded.
+- Tags can be renamed and hidden from the Tags page.
+- The search box supports alternatives and groups, such as `(cat | dog) -video`, with highlighting and completion inside them.
+- Settings can be changed in the web interface. `server.settings_policy` decides whether they or the config file win (`prefer_ui`, `prefer_config`, `config_only`).
+
+### Changed
+
+- Large libraries are faster: searches with several tags, `type:` or exclusions, deleting files, renaming tags, tag suggestions, the Tags page, and uploads with many files or tags. The database is updated once at the next start.
+- Moving between files in the viewer is faster, above all backwards and in protected mode, and so is sorting by kind. Generating many previews at once needs less memory.
+- The server sends the web interface compressed.
+- **Hidden tags** and the default tags of upload folders under Settings suggest tags while typing.
+- Audio and other files without a preview show an icon in the library instead of a broken picture.
+- The sidebar lists text files and other files under **Kinds** when the library has any, like comics.
+- In fullscreen, the seekbar of videos and comics and the **Read comic** button turn with the picture when it is rotated.
+- The comic font style shows buttons, navigation, headings and setting names in bold.
+- Editing a saved search shows its name and its search. Renaming one no longer replaces its search with the current one, and searches that use it through `@saved:` follow the new name.
+- Opening a saved search applies the sort order it was saved with. Searches saved earlier while sorting by **Added** were stored as sorted by name; edit them to correct that.
+- Editing the tags of a single file from the library saves each change immediately, like the viewer does.
+
+### Fixed
+
+- The sidebar shows the full number of tags instead of at most 20.
+
 ## [0.1.2]
 
 ### Fixed

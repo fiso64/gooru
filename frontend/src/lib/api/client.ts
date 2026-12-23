@@ -15,12 +15,15 @@ import type {
   SavedSearch,
   SavedSearchRequest,
   SavedSearchesResponse,
+  SettingChange,
+  SettingsResponse,
   SuggestionsResponse,
   TagListResponse,
   TagMutationOperation,
   TagMutationRequest,
   TagMutationResponse,
   UploadImportResponse,
+  UploadMatchesResponse,
   UploadTargetsResponse
 } from './types';
 
@@ -84,6 +87,16 @@ export class ApiClient {
         params: { header: this.csrfHeaderParam('POST') },
         body: { current_password: currentPassword, new_password: newPassword }
       })
+    );
+  }
+
+  async getSettings(): Promise<SettingsResponse> {
+    return this.unwrap(this.client.GET('/settings'));
+  }
+
+  async updateSettings(changes: SettingChange[]): Promise<SettingsResponse> {
+    return this.unwrap(
+      this.client.PATCH('/settings', { params: { header: this.csrfHeaderParam('PATCH') }, body: { changes } })
     );
   }
 
@@ -204,6 +217,10 @@ export class ApiClient {
     await this.unwrap(this.client.DELETE('/saved-searches/{id}', { params: { header: this.csrfHeaderParam('DELETE'), path: { id } } }));
   }
 
+  async renameTag(from: string, to: string): Promise<void> {
+    await this.unwrap(this.client.POST('/tags/rename', { params: { header: this.csrfHeaderParam('POST') }, body: { from, to } }));
+  }
+
   async mutateTags(operation: TagMutationOperation, body: TagMutationRequest): Promise<TagMutationResponse> {
     const requestBody = tagMutationBody(body);
     if (operation === 'add') {
@@ -224,10 +241,30 @@ export class ApiClient {
     );
   }
 
+  /** Refused if the file has other content than `file` says. */
+  async replaceFileContent(file: Pick<FileItem, 'id' | 'content_id'>, content: Blob, options: { extension?: string; allowDuplicate?: boolean } = {}): Promise<FileItem> {
+    return this.unwrap<FileItem>(
+      this.client.PUT('/files/{id}/content', {
+        params: {
+          header: { ...this.csrfHeaderParam('PUT'), 'If-Match': `"${file.content_id}"` },
+          path: { id: file.id },
+          query: { extension: options.extension, allow_duplicate: options.allowDuplicate || undefined }
+        },
+        headers: { 'Content-Type': 'application/octet-stream' },
+        body: content as unknown as string,
+        bodySerializer: (body) => body as unknown as Blob
+      })
+    );
+  }
+
   async removeFiles(body: FileRemovalRequest): Promise<FileRemovalResponse> {
     return this.unwrap<FileRemovalResponse>(
       this.client.DELETE('/files', { params: { header: this.csrfHeaderParam('DELETE') }, body })
     );
+  }
+
+  async matchUploads(body: { sizes?: number[]; hashes?: string[] }): Promise<UploadMatchesResponse> {
+    return this.unwrap(this.client.POST('/upload-matches', { params: { header: this.csrfHeaderParam('POST') }, body }));
   }
 
   async getUploadTargets(): Promise<UploadTargetsResponse> {

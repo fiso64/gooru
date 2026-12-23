@@ -17,11 +17,7 @@ var userReconcileAdminFlags struct {
 }
 
 func configuredAuthStore() (*serve.AuthStore, func() error, error) {
-	dbPath, err := configuredDatabasePath()
-	if err != nil {
-		return nil, nil, fmt.Errorf("failed to get db path: %w", err)
-	}
-	cfg, err := serve.LoadConfig(configPath, dbPath, serve.Overrides{DatabasePath: databasePath})
+	_, cfg, err := loadLayeredConfig(serve.Overrides{DatabasePath: databasePath})
 	if err != nil {
 		return nil, nil, err
 	}

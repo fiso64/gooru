@@ -3,3 +3,29 @@
 .empty-state h2 {
   font-weight: var(--font-display-weight);
 }
+
+/* Comic Neue has no medium weight, so what is medium in other fonts would look
+   like body text. Headings and everything to click are bold instead. */
+.gooru-root.gooru-type-comic :is(
+  h1, h2, h3,
+  .g-display,
+  .lightbox-name,
+  .g-btn,
+  .seg button,
+  .sidebar-item:not(.common-tag-item),
+  .booru-nav-tab,
+  .booru-subnav-item,
+  .popup-menu [role='menuitem'],
+  .setting-title,
+  .grid-view-row > :first-child,
+  .setting-reset,
+  .job-row .name b,
+  .job-cancel,
+  .comic-read-button
+) {
+  font-weight: 700;
+}
+
+.gooru-root.gooru-type-comic .sidebar-item .count {
+  font-weight: 400;
+}

@@ -2,9 +2,12 @@ package serve
 
 import (
 	"context"
+	"crypto/sha256"
 	"database/sql"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"mime"
 	"net/http"
 	"path/filepath"
@@ -62,6 +65,12 @@ type FileSelectionLibrary interface {
 
 type FileCountLibrary interface {
 	CountFiles(ctx context.Context, query string) (int, error)
+}
+
+// TagCountLibrary reports the total number of tags ListTags would return
+// without a limit, so clients can show a complete count from a bounded list.
+type TagCountLibrary interface {
+	CountTags(ctx context.Context, counts bool) (int, error)
 }
 
 type GooruLibrary struct {
@@ -195,6 +204,13 @@ func (l *GooruLibrary) ListTags(ctx context.Context, counts bool, limit int) ([]
 		out = append(out, tagDTO(tag, nil))
 	}
 	return out, nil
+}
+
+func (l *GooruLibrary) CountTags(ctx context.Context, counts bool) (int, error) {
+	if err := ctx.Err(); err != nil {
+		return 0, err
+	}
+	return l.client.CountTags(counts)
 }
 
 func (l *GooruLibrary) LibraryCount(ctx context.Context) (int, error) {
@@ -369,6 +385,7 @@ type FileListResponse struct {
 
 type TagListResponse struct {
 	Tags         []TagDTO  `json:"tags"`
+	Total        int       `json:"total"`
 	LibraryCount int       `json:"library_count"`
 	Facets       FacetsDTO `json:"facets,omitempty"`
 }
@@ -643,16 +660,32 @@ func (s *Server) handleListTags(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusServiceUnavailable, "service_unavailable", "file library is not configured", nil)
 		return
 	}
-	limit, _ := strconvAtoiDefault(r.URL.Query().Get("limit"), 200)
+	// limit=0 explicitly requests the complete tag index (the Tags view);
+	// a missing or invalid limit keeps the bounded default.
+	limit := 200
+	if raw := strings.TrimSpace(r.URL.Query().Get("limit")); raw != "" {
+		if parsed, err := strconv.Atoi(raw); err == nil && parsed >= 0 {
+			limit = parsed
+		}
+	}
 	if limit > 500 {
 		limit = 500
 	}
-	tags, err := s.library.ListTags(r.Context(), r.URL.Query().Get("counts") == "true", limit)
+	counts := r.URL.Query().Get("counts") == "true"
+	tags, err := s.library.ListTags(r.Context(), counts, limit)
 	if err != nil {
 		writeError(w, http.StatusInternalServerError, "internal_error", "failed to load tags", nil)
 		return
 	}
-	response := TagListResponse{Tags: tags}
+	response := TagListResponse{Tags: tags, Total: len(tags)}
+	if counter, ok := s.library.(TagCountLibrary); ok {
+		total, err := counter.CountTags(r.Context(), counts)
+		if err != nil {
+			writeError(w, http.StatusInternalServerError, "internal_error", "failed to count tags", nil)
+			return
+		}
+		response.Total = total
+	}
 	if search, ok := s.library.(SearchLibrary); ok {
 		if kind, err := search.KindFacets(r.Context(), ""); err == nil {
 			response.Facets.Kind = kind
@@ -722,6 +755,7 @@ func (s *Server) fileDTO(ctx context.Context, file types.FileInfo, includeMetada
 	id := s.publicFileID(file)
 	mediaType := mediaTypeForPath(file.Path)
 	mediaKind := mediaKindForType(mediaType)
+	version := "?v=" + contentVersion(file)
 	dto := FileDTO{
 		ID:              id,
 		ContentID:       file.Hash,
@@ -734,9 +768,9 @@ func (s *Server) fileDTO(ctx context.Context, file types.FileInfo, includeMetada
 		MediaKind:       mediaKind,
 		Tags:            nonNilStrings(file.Tags),
 		MediaURLs: MediaURLs{
-			Thumbnail: "/api/v1/files/" + id + "/thumbnail",
-			Preview:   "/api/v1/files/" + id + "/preview",
-			Content:   "/api/v1/files/" + id + "/content",
+			Thumbnail: "/api/v1/files/" + id + "/thumbnail" + version,
+			Preview:   "/api/v1/files/" + id + "/preview" + version,
+			Content:   "/api/v1/files/" + id + "/content" + version,
 			Download:  "/api/v1/files/" + id + "/download",
 		},
 		CanDelete: s.canDeleteFilePath(fileStoragePath(file)),
@@ -774,6 +808,14 @@ func (s *Server) fileDTO(ctx context.Context, file types.FileInfo, includeMetada
 	}
 	dto.ViewerSupport = viewerSupportForMediaKind(dto.MediaKind)
 	return dto
+}
+
+// contentVersion changes with the content of a file. Browsers may keep media for
+// a long time, so its addresses have to change when the content is replaced. It
+// does not give away the content hash.
+func contentVersion(file types.FileInfo) string {
+	sum := sha256.Sum256(fmt.Appendf(nil, "%s\x00%s\x00%d\x00%d", file.PublicID, file.Hash, file.Size, file.ModTime))
+	return hex.EncodeToString(sum[:6])
 }
 
 func (s *Server) publicFileID(file types.FileInfo) string {
@@ -906,6 +948,8 @@ func mediaKindForType(mediaType string) string {
 		return "video"
 	case strings.HasPrefix(mediaType, "audio/"):
 		return "audio"
+	case isTextMediaType(mediaType):
+		return "text"
 	default:
 		return "other"
 	}
@@ -913,7 +957,7 @@ func mediaKindForType(mediaType string) string {
 
 func viewerSupportForMediaKind(mediaKind string) string {
 	switch strings.ToLower(strings.TrimSpace(mediaKind)) {
-	case "photo", "gif", "video", "audio", "comic":
+	case "photo", "gif", "video", "audio", "comic", "text":
 		return "supported"
 	default:
 		return "unsupported_media_type"

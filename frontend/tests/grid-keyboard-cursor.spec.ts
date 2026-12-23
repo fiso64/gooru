@@ -150,6 +150,7 @@ test('modified arrows start, extend, and shrink the cursor selection range', asy
 
 
 test('ArrowDown enters the tags grid without stealing arrows from the filter', async ({ page }) => {
+  await page.route('**/api/v1/settings', async (route) => route.fulfill({ contentType: 'application/json', body: JSON.stringify({ settings: [] }) }));
   await mockApp(page);
 
   await page.locator('.sidebar').getByRole('button', { name: /^Tags\b/ }).click();
@@ -188,12 +189,12 @@ test('cursor tag and removal shortcuts target the focused file while selection k
   await page.keyboard.press('u');
   let dialog = page.getByRole('dialog', { name: 'Edit tags · one.jpg' });
   await expect(dialog.getByRole('textbox', { name: 'Remove tags from one.jpg' })).toBeFocused();
-  await dialog.getByRole('button', { name: 'Cancel' }).click();
+  await dialog.getByRole('button', { name: 'Close tag editor' }).click();
 
   await page.keyboard.press('Alt+Enter');
   dialog = page.getByRole('dialog', { name: 'Edit tags · one.jpg' });
   await expect(dialog.getByRole('textbox', { name: 'Tags for one.jpg' })).toBeFocused();
-  await dialog.getByRole('button', { name: 'Cancel' }).click();
+  await dialog.getByRole('button', { name: 'Close tag editor' }).click();
 
   await page.keyboard.press('Delete');
   dialog = page.getByRole('dialog', { name: 'Remove from library' });
@@ -214,9 +215,14 @@ test('cursor tag and removal shortcuts target the focused file while selection k
 });
 
 
-test('single-file tag editor stages changes until Apply', async ({ page }) => {
+test('single-file tag editor saves each change immediately', async ({ page }) => {
+  let fail = false;
   const tagRequests: Array<{ method: string; body: Record<string, unknown> }> = [];
   await page.route('**/api/v1/files/tags', async (route) => {
+    if (fail) {
+      await route.fulfill({ status: 500, contentType: 'application/json', body: JSON.stringify({ error: { code: 'internal_error', message: 'could not save' } }) });
+      return;
+    }
     tagRequests.push({ method: route.request().method(), body: route.request().postDataJSON() });
     await route.fulfill({ contentType: 'application/json', body: JSON.stringify({ updated_files: 1 }) });
   });
@@ -232,30 +238,49 @@ test('single-file tag editor stages changes until Apply', async ({ page }) => {
   await page.keyboard.press('t');
   const dialog = page.getByRole('dialog', { name: 'Edit tags · one.jpg' });
   await expect(dialog).toBeVisible();
-  await expect(dialog.getByRole('button', { name: 'Stage removal of alpha' })).toBeVisible();
+  await expect(dialog.getByRole('button', { name: 'Remove alpha' })).toBeVisible();
 
   const input = dialog.getByRole('textbox', { name: 'Tags for one.jpg' });
   await input.fill('beta');
   await input.press('Enter');
-  expect(tagRequests).toHaveLength(0);
-
-  await dialog.getByRole('button', { name: 'Apply' }).click();
   await expect.poll(() => tagRequests.length).toBe(1);
   expect(tagRequests[0].method).toBe('POST');
   expect(tagRequests[0].body).toMatchObject({ file_ids: ['one'], tags: ['beta'] });
-  await expect(page.locator('.thumb-open').nth(0)).toBeFocused();
+  await expect(dialog.getByRole('button', { name: 'Remove beta' })).toBeVisible();
+  await expect(input).toHaveValue('');
+  await expect(input).toBeFocused();
+  await expect(dialog).toContainText('add tag (+) ⋅ untag (-)');
+  await expect(dialog.getByRole('button', { name: /^(Apply|Cancel)$/ })).toHaveCount(0);
 
+  fail = true;
+  await input.fill('gamma');
+  await input.press('Enter');
+  await expect(dialog).toContainText('could not save');
+  await expect(input).toHaveValue('gamma');
+  await expect(dialog.getByRole('button', { name: 'Remove gamma' })).toHaveCount(0);
+  fail = false;
+
+  await page.keyboard.press('Escape');
+  await expect(dialog).toHaveCount(0);
+  await expect(first).toBeFocused();
+
+  // From a selection, the edit ends the selection once the dialog closes.
+  await page.keyboard.press('Space');
+  await expect(page.getByText('1 selected', { exact: true })).toBeVisible();
   await page.keyboard.press('u');
-  const removeDialog = page.getByRole('dialog', { name: 'Edit tags · one.jpg' });
-  const removeInput = removeDialog.getByRole('textbox', { name: 'Remove tags from one.jpg' });
+  const removeInput = dialog.getByRole('textbox', { name: 'Remove tags from one.jpg' });
+  await expect(removeInput).toHaveValue('');
   await removeInput.fill('alpha');
   await removeInput.press('Enter');
-  expect(tagRequests).toHaveLength(1);
-
-  await removeDialog.getByRole('button', { name: 'Apply' }).click();
   await expect.poll(() => tagRequests.length).toBe(2);
   expect(tagRequests[1].method).toBe('DELETE');
   expect(tagRequests[1].body).toMatchObject({ file_ids: ['one'], tags: ['alpha'] });
+  await expect(dialog.getByRole('button', { name: 'Remove alpha' })).toHaveCount(0);
+  await dialog.getByRole('button', { name: 'Remove beta' }).click();
+  await expect.poll(() => tagRequests.length).toBe(3);
+  await expect(dialog).toContainText('No tags');
+  await page.keyboard.press('Escape');
+  await expect(page.getByText('1 selected', { exact: true })).toHaveCount(0);
 });
 
 

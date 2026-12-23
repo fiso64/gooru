@@ -12,6 +12,30 @@ Unknown YAML fields are rejected, so misspelled options fail fast. Paths documen
 
 The safest starting point is the default configuration: loopback-only listening, authentication enabled, uploads enabled with a private default destination, and encryption disabled until a key is explicitly configured.
 
+## Settings page and config file
+
+Administrators can also change settings in the web interface, under **Settings**. Those changes are stored in the library's database, so protected mode encrypts them with it. Gooru never changes the config file.
+
+`server.settings_policy` decides what happens when both set the same option:
+
+| Policy | Meaning |
+| --- | --- |
+| `prefer_ui` | The Settings page wins. This is the default. |
+| `prefer_config` | The config file wins. The Settings page can only change options the file does not set. |
+| `config_only` | Settings can only be changed in the config file. Stored changes are ignored, but kept in case the policy changes back. |
+
+Options with a lock on the Settings page can only be set in the config file or on the command line. They decide who can reach the server, which programs and folders of its own it uses, and how it finds its database: everything under `server`, `database`, `encryption`, `auth` and `tools`, and `media.cache_dir`.
+
+The **View** button in the library changes the grid's layout, thumbnail size, paging and hover playback for the current browser session. **Set as default** there stores the change like the Settings page does, and is only offered where the policy allows it.
+
+Most changes apply at once. Adding, removing or moving an upload folder applies after a restart, and the Settings page says so. The config file is read when Gooru starts.
+
+The config file must be valid by itself. A stored setting that is no longer valid, for example after an upgrade, is skipped with a warning in the log and does not keep Gooru from starting. If a stored setting causes trouble, start with `settings_policy: config_only` to ignore all of them.
+
+While encryption is on, `uploads.targets` can only be changed in the config file, because these folders decide which files are encrypted. If the file sets it, the file wins under every policy. Turning encryption on is refused while the file and the Settings page name different upload folders.
+
+Administrators can choose any folder the Gooru process can write to as an upload folder. Use `prefer_config` with `uploads.targets` set, or `config_only`, if they should not be able to.
+
 ## `server`
 
 | Option | Default | Description |
@@ -20,6 +44,7 @@ The safest starting point is the default configuration: loopback-only listening,
 | `server.public_url` | empty | Optional externally visible base URL. Can also be overridden with `--public-url`. |
 | `server.cors_origins` | empty list | Origins allowed by the server's CORS policy. Leave empty for same-origin browser use. |
 | `server.expose_paths` | `false` | Include absolute filesystem paths in API file responses. Keep disabled unless clients genuinely need them. |
+| `server.settings_policy` | `prefer_ui` | Whether settings changed in the web interface or the config file wins: `prefer_ui`, `prefer_config`, or `config_only`. See [Settings page and config file](#settings-page-and-config-file). |
 | `server.frontend_dir` | `frontend/build` | Directory containing the built static frontend. |
 | `server.max_request_body_bytes` | `0` | Optional deployment-wide request body guard. `0` disables the global guard; negative values are invalid. Metadata JSON endpoints enforce their own bounded request sizes, while uploads are governed separately by `uploads.max_file_size_bytes`. |
 
@@ -66,6 +91,7 @@ The obsolete `auth.token`, `auth.token_env`, and `auth.token_file` options are r
 | `uploads.targets` | one automatically provisioned private target when enabled and omitted | Allowed upload destinations. Each target has `id`, `name`, `path`, and optional `added_at_strategy`. Explicitly setting `targets: []` prevents automatic target creation; if uploads are explicitly enabled at the same time, startup rejects the missing target. |
 | `uploads.max_file_size_bytes` | `0` | Optional upload per-file size setting. A zero value leaves the upload-specific size limit unset; set this explicitly when deployments need a hard upload cap. The generic `server.max_request_body_bytes` limit does not cap `/uploads`. |
 | `uploads.preserve_modtime` | `true` | Preserve each browser-uploaded file's source modification timestamp on the stored destination. Source timestamps are still carried through upload processing when disabled. |
+| `uploads.booru_tags` | `artist`, `character`, `copyright`, `general`, `source` | Which tags of a Danbooru or Gelbooru post are filled in when a link to it is pasted. Also available: `meta` (such as `highres`) and `rating`. General tags are added as they are, the others with their kind as the namespace, such as `artist:name`. `source` adds the link to the post. |
 
 When uploads are enabled and `uploads.targets` is omitted, Gooru prepares one private persistent `default` target under the current user's application data: `$XDG_DATA_HOME/gooru/uploads` (or `~/.local/share/gooru/uploads`) on Linux, `~/Library/Application Support/Gooru/uploads` on macOS, and `%LOCALAPPDATA%\\Gooru\\uploads` on Windows. A managed Linux/systemd instance uses its private state directory's `uploads` subdirectory (for example, `/var/lib/gooru-main/uploads`). A configured target list always takes precedence. Gooru fails startup if it cannot safely create and write the default target; it does not select a temporary fallback. Keep any explicitly configured targets outside application-owned paths.
 
@@ -98,6 +124,7 @@ uploads:
         - source:upload
   max_file_size_bytes: 104857600
   preserve_modtime: true
+  booru_tags: [artist, character, copyright, general, source]
 ```
 
 ## `media`
@@ -130,9 +157,11 @@ Tool paths may be executable names resolved through `PATH` or explicit paths app
 | `ui.font_style` | `comic`; native booru typography when omitted with a booru theme | Typography preset: `editorial` uses the serif display face with the sans-serif UI face, `modern` uses the sans-serif UI face for display text too, and `comic` uses a Comic Sans-style stack for most UI/display text and the Gooru wordmark while retaining the mono face for code/data. The default theme continues to use `comic` by default. A booru theme preserves its native Tahoma/Verdana typography when this field is omitted; if the field is explicitly present, the selected preset is applied to the booru UI. |
 | `ui.grid_size` | `200`; `180` when omitted with a booru theme | Base gallery cell size in pixels. Must be between `64` and `1024`. `square` uses this value directly; `fit` and `tile` receive a fixed 40px layout boost. Explicit values apply to every theme. |
 | `ui.grid_type` | `square`; `fit` when omitted with a booru theme | Gallery layout: `square` keeps the existing cropped square grid, `fit` keeps square cells but contains the whole image with transparent surrounding space, and `tile` uses justified non-square aspect-preserving rows. An explicitly configured value always overrides the theme default. All modes keep a bounded virtual DOM for large libraries. |
-| `ui.pagination_mode` | `infinite`; `paged` when omitted with a booru theme | Library browsing mode: `infinite` incrementally appends results while scrolling; `paged` keeps only the current transport page in browser query state and shows Previous/Next controls. An explicit server value overrides the theme default, and the browser-local pagination preference remains the final per-browser override. |
+| `ui.pagination_mode` | `infinite`; `paged` when omitted with a booru theme | Library browsing mode: `infinite` incrementally appends results while scrolling; `paged` keeps only the current transport page in browser query state and shows Previous/Next controls. An explicit value overrides the theme default. |
 | `ui.items_per_page` | `60` | Number of files requested per library page. Used by both modes as the transport page size; must be between `1` and `200`. In paged mode this is the visible page size. |
-| `ui.hidden_tags` | empty list | Tags whose files the WebUI excludes by default from library and filtered file views. If a query positively requests a hidden tag, that tag's default exclusion is lifted for the request while other hidden tags remain excluded. Library/result counts and kind facets follow the same visibility policy. Hidden tags remain available in tag browsing and search completions. This affects WebUI/API browsing only; it does not change core or CLI query semantics. |
+| `ui.hidden_tags` | empty list | Tags whose files the WebUI excludes by default from library and filtered file views. If a query positively requests a hidden tag, that tag's default exclusion is lifted for the request while other hidden tags remain excluded. Library/result counts and kind facets follow the same visibility policy. Tags can also be hidden and shown from the Tags page. Hidden tags remain available in tag browsing and search completions. This affects WebUI/API browsing only; it does not change core or CLI query semantics. |
+| `ui.search_engines` | empty list | Reverse image searches offered in the viewer: `saucenao`, `iqdb`, `google_lens`, `bing`, `yandex`. Choosing one opens it in a new tab and sends it a copy of the picture, at most 1000 pixels wide or high and without metadata such as location. For videos and comics it is the preview picture. Nothing is sent before that. |
+| `ui.custom_links` | empty list | Links to other sites offered in the viewer, each with a `name` and a `url`. In the URL, `{name}` stands for the file name without its extension, `{tags}` for all tags, and `{tag:artist}` for the value of the file's first `artist:` tag. A link is only shown for files that have all the details it uses. |
 | `ui.viewer_fit_mode` | `fit_window` | Default viewer fit policy: `fit_window` (legacy alias `screen`) fills the available viewer bounds, `fit_down_only` never enlarges smaller media, `original_size_if_fit` keeps media at 1:1 when it fits and otherwise scales down, and `actual` starts from 1:1 semantics. Press `V` to cycle the fit policies for the current browser session. |
 | `ui.viewer_actual_size_fit_cap` | `true` | When enabled, `actual`/1:1 mode starts no larger than fit-window size for oversized media. Manual zoom remains available above that fitted baseline. Disable this to preserve an uncapped intrinsic 1:1 starting size. |
 | `ui.viewer_scaling` | `smooth` | Browser-side image interpolation: `smooth` uses normal browser filtering and `nearest` uses nearest-neighbor/pixelated scaling. Press `S` in the viewer to toggle it for the current browser session. |
@@ -160,6 +189,7 @@ server:
   cors_origins: []
   expose_paths: false
   frontend_dir: frontend/build
+  settings_policy: prefer_ui
   max_request_body_bytes: 0
 
 database:
@@ -187,6 +217,7 @@ uploads:
       added_at_strategy: queue
   max_file_size_bytes: 104857600
   preserve_modtime: true
+  booru_tags: [artist, character, copyright, general, source]
 media:
   cache_dir: /srv/gooru/cache/media
   thumbnail_sizes: [256, 512]
@@ -212,6 +243,11 @@ ui:
   pagination_mode: infinite
   items_per_page: 60
   hidden_tags: []
+  search_engines: []
+  custom_links: []
+  # custom_links:
+  #   - name: Wikipedia
+  #     url: https://en.wikipedia.org/w/index.php?search={tag:artist}
   viewer_fit_mode: fit_window
   viewer_actual_size_fit_cap: true
   viewer_scaling: smooth

@@ -1,15 +1,14 @@
 <script lang="ts">
   import { matchesShortcut, matchesShortcutModifiers } from '$lib/utils/keyboard';
-  import { flushSync, onMount } from 'svelte';
-  import Icon from './Icon.svelte';
-  import TagAutocompleteInput from './TagAutocompleteInput.svelte';
+  import { flushSync, onMount, type Snippet } from 'svelte';
+  import TagListInput from './TagListInput.svelte';
   import { parseTags } from '$lib/utils/format';
   import { placeModalInFullscreenViewer } from '$lib/utils/modal';
   import type { TagCandidate } from '$lib/utils/tagSuggestions';
 
   let {
     title,
-    description,
+    description = '',
     label,
     value,
     confirmText = 'Apply',
@@ -18,13 +17,16 @@
     error = '',
     input = true,
     tagInput = false,
+    multiline = false,
+    placeholder,
     tagCandidates = [],
+    fields,
     onInput,
     onCancel,
     onConfirm
   } = $props<{
     title: string;
-    description: string;
+    description?: string;
     label?: string;
     value?: string;
     confirmText?: string;
@@ -33,7 +35,11 @@
     error?: string;
     input?: boolean;
     tagInput?: boolean;
+    multiline?: boolean;
+    placeholder?: string;
     tagCandidates?: TagCandidate[];
+    /** Takes the place of the single input. */
+    fields?: Snippet;
     onInput?: (value: string) => void;
     onCancel: () => void;
     onConfirm: () => void;
@@ -53,19 +59,15 @@
     tagDraft = '';
   }
 
-  function removeTag(tag: string) {
-    syncTagValue(committedTags.filter((candidate) => candidate !== tag));
-  }
-
   function isEditableTarget(target: EventTarget | null) {
     if (!(target instanceof Element)) return false;
     return Boolean(target.closest('input, textarea, [contenteditable=""], [contenteditable="true"]'));
   }
 
   function hasOpenTagCompletions(target: EventTarget | null) {
+    // On the input itself, or on the search bar around it.
     return target instanceof HTMLInputElement
-      && target.getAttribute('aria-haspopup') === 'listbox'
-      && target.getAttribute('aria-expanded') === 'true';
+      && target.closest('[aria-haspopup="listbox"]')?.getAttribute('aria-expanded') === 'true';
   }
 
   onMount(() => {
@@ -138,41 +140,31 @@
 <div use:placeModalInFullscreenViewer class="modal-backdrop" role="presentation">
   <div bind:this={dialogRef} class="action-dialog" role="dialog" aria-modal="true" aria-labelledby="action-dialog-title" tabindex="-1">
     <h2 id="action-dialog-title">{title}</h2>
-    <p>{description}</p>
-    {#if input}
+    {#if description}<p>{description}</p>{/if}
+    {#if fields}
+      {@render fields()}
+    {:else if input}
       <label>
         <span>{label}</span>
         {#if tagInput}
-          <div class="dialog-tag-input">
-            {#each committedTags as tag}
-              <span class="g-tag">
-                {#if tag.includes(':')}
-                  <span class="g-tag-ns">{tag.slice(0, tag.indexOf(':'))}:</span><span>{tag.slice(tag.indexOf(':') + 1)}</span>
-                {:else}
-                  <span>{tag}</span>
-                {/if}
-                <button class="g-tag-x" type="button" disabled={busy} aria-label={`Remove ${tag}`} onclick={() => removeTag(tag)}>
-                  <Icon name="close" size={11} />
-                </button>
-              </span>
-            {/each}
-            <TagAutocompleteInput
-              value={tagDraft}
-              tags={tagCandidates}
-              existing={committedTags}
-              placeholder="add tag"
-              readOnly={busy}
-              ariaLabel={label ?? 'Tags'}
-              onInput={(next) => (tagDraft = next)}
-              onCommit={commitTagInput}
-              onRemoveLast={removeTag}
-            />
+          <div class="dialog-tags">
+            <TagListInput label={label ?? 'Tags'} tags={committedTags} bind:draft={tagDraft} candidates={tagCandidates} {busy} onChange={syncTagValue} />
           </div>
+        {:else if multiline}
+          <textarea
+            rows="4"
+            value={value ?? ''}
+            {placeholder}
+            disabled={busy}
+            spellcheck="false"
+            oninput={(event) => onInput?.(event.currentTarget.value)}
+          ></textarea>
         {:else}
           <input
             value={value ?? ''}
             disabled={busy}
             oninput={(event) => onInput?.(event.currentTarget.value)}
+            onkeydown={(event) => { if (matchesShortcut(event, 'Enter') && !event.isComposing) { event.preventDefault(); onConfirm(); } }}
           />
         {/if}
       </label>
@@ -186,25 +178,7 @@
 </div>
 
 <style>
-  .dialog-tag-input {
-    min-height: 38px;
-    display: flex;
-    align-items: center;
-    flex-wrap: wrap;
-    gap: 5px;
-    padding: 6px 9px;
-    border: 1px solid var(--border);
-    border-radius: var(--r-3);
-    background: var(--surface);
-  }
-
-  .dialog-tag-input:focus-within {
-    border-color: var(--accent-line);
-    background: var(--bg-2);
-    box-shadow: 0 0 0 3px var(--accent-soft);
-  }
-
-  .dialog-tag-input :global(.tag-autocomplete-list) {
+  .dialog-tags :global(.tag-autocomplete-list) {
     top: auto;
     bottom: calc(100% + 6px);
   }

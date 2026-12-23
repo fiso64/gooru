@@ -16,7 +16,7 @@ func simpleKindFacetFilter(expression string) (string, bool) {
 	}
 	kind := strings.ToLower(strings.TrimPrefix(value, "type:"))
 	switch kind {
-	case "photo", "video", "gif", "audio", "comic", "other":
+	case "photo", "video", "gif", "audio", "comic", "text", "other":
 		return kind, true
 	default:
 		return "", false

@@ -16,19 +16,11 @@ func TestBuildLocationsMediaType(t *testing.T) {
 	defer db.Close()
 
 	for _, statement := range []string{
-		`CREATE TABLE locations (id INTEGER PRIMARY KEY, content_hash TEXT NOT NULL, path TEXT NOT NULL DEFAULT '', extension TEXT NOT NULL)`,
-		`CREATE TABLE media_metadata (content_hash TEXT PRIMARY KEY, media_kind TEXT)`,
-		`INSERT INTO locations (id, content_hash, extension) VALUES
-			(1, 'photo', '.jpg'),
-			(2, 'video', '.bin'),
-			(3, 'gif', '.gif'),
-			(4, 'metadata-wins', '.mp4'),
-			(5, 'other', '.txt'),
-			(6, 'comic', '.cbz')`,
-		`INSERT INTO media_metadata (content_hash, media_kind) VALUES
-			('video', 'video'),
-			('metadata-wins', 'audio'),
-			('comic', 'other')`,
+		// Triggers keep sort_kind; internal/database tests what they write.
+		`CREATE TABLE locations (id INTEGER PRIMARY KEY, content_hash TEXT NOT NULL, sort_kind TEXT NOT NULL)`,
+		`INSERT INTO locations (id, content_hash, sort_kind) VALUES
+			(1, 'a', 'photo'), (2, 'b', 'video'), (3, 'c', 'gif'), (4, 'd', 'audio'),
+			(5, 'e', 'text'), (6, 'f', 'comic'), (7, 'g', 'other')`,
 	} {
 		if _, err := db.Exec(statement); err != nil {
 			t.Fatalf("exec %q: %v", statement, err)
@@ -44,7 +36,8 @@ func TestBuildLocationsMediaType(t *testing.T) {
 		{query: "type:gif", want: []int64{3}},
 		{query: "type:comic", want: []int64{6}},
 		{query: "type:audio", want: []int64{4}},
-		{query: "type:other", want: []int64{5}},
+		{query: "type:text", want: []int64{5}},
+		{query: "type:other", want: []int64{7}},
 	} {
 		t.Run(test.query, func(t *testing.T) {
 			expr, err := Parse(test.query)

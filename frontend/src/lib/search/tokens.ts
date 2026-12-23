@@ -4,14 +4,52 @@ export interface SearchToken {
   neg: boolean;
 }
 
+/**
+ * One element of a structured search query, in source order. Groups are kept
+ * flat (`open` … `close`) so the search bar can place its input anywhere
+ * between them.
+ */
+export type SearchItem =
+  | { kind: 'term'; token: SearchToken }
+  | { kind: 'open'; neg: boolean }
+  | { kind: 'close' }
+  | { kind: 'or' };
+
+export type SearchLexemeKind = 'space' | 'open' | 'close' | 'or' | 'and' | 'not' | 'quoted' | 'word';
+
+export interface SearchLexeme {
+  kind: SearchLexemeKind;
+  start: number;
+  end: number;
+}
+
+// Mirrors the server lexer's bare Tag pattern (internal/query/parser.go). Any
+// other term body is quoted so it reaches the parser as a literal.
+const bareTagPattern = /^(?:@[a-zA-Z0-9_]+(?::[a-zA-Z0-9_./\\:*-]+)?|[a-zA-Z0-9_./\\][a-zA-Z0-9_./\\:*-]*)$/;
+const keywordPattern = /^(?:or|and|not)$/i;
+
+function isSpace(char: string | undefined): boolean {
+  return char !== undefined && /\s/.test(char);
+}
+
+function isWordBoundary(char: string): boolean {
+  return isSpace(char) || char === '(' || char === ')' || char === '|' || char === '"' || char === '&';
+}
+
 function unquoteSearchToken(value: string): string {
   if (value.length < 2 || !value.startsWith('"') || !value.endsWith('"')) return value;
   return value.slice(1, -1).replace(/\\([\\"])/g, '$1');
 }
 
 function quoteSearchToken(value: string): string {
-  if (!/\s/.test(value)) return value;
+  if (bareTagPattern.test(value) && !keywordPattern.test(value)) return value;
   return `"${value.replace(/\\/g, '\\\\').replace(/"/g, '\\"')}"`;
+}
+
+function tokenFromBody(body: string, neg: boolean): SearchToken {
+  const colon = body.indexOf(':');
+  if (colon === -1) return { ns: '', val: body, neg };
+  return { ns: body.slice(0, colon), val: body.slice(colon + 1), neg };
 }
 
 export function parseSearchToken(input: string): SearchToken {
@@ -21,10 +59,7 @@ export function parseSearchToken(input: string): SearchToken {
     neg = true;
     value = value.slice(1);
   }
-  value = unquoteSearchToken(value);
-  const colon = value.indexOf(':');
-  if (colon === -1) return { ns: '', val: value, neg };
-  return { ns: value.slice(0, colon), val: value.slice(colon + 1), neg };
+  return tokenFromBody(unquoteSearchToken(value), neg);
 }
 
 export function searchTokenToString(token: SearchToken): string {
@@ -32,45 +67,299 @@ export function searchTokenToString(token: SearchToken): string {
   return `${token.neg ? '-' : ''}${quoteSearchToken(body)}`;
 }
 
-function splitSearchQuery(query: string): string[] {
-  const tokens: string[] = [];
-  let current = '';
-  let quoted = false;
-  let escaped = false;
-  for (const char of query.trim()) {
-    if (escaped) {
-      current += char;
-      escaped = false;
-      continue;
-    }
-    if (quoted && char === '\\') {
-      current += char;
-      escaped = true;
+/**
+ * Splits a query into lexemes the way the server does after its shorthand
+ * normalization: `&` and spaced `and` are AND, spaced `or` is OR, `-`, `!` and
+ * `not ` negate, and quoted strings are literals.
+ */
+export function lexSearchQuery(query: string): SearchLexeme[] {
+  const lexemes: SearchLexeme[] = [];
+  const length = query.length;
+  let index = 0;
+  while (index < length) {
+    const start = index;
+    const char = query[index];
+    if (isSpace(char)) {
+      while (index < length && isSpace(query[index])) index++;
+      lexemes.push({ kind: 'space', start, end: index });
       continue;
     }
     if (char === '"') {
-      current += char;
-      quoted = !quoted;
+      index++;
+      while (index < length) {
+        if (query[index] === '\\') {
+          index += 2;
+          continue;
+        }
+        if (query[index++] === '"') break;
+      }
+      lexemes.push({ kind: 'quoted', start, end: Math.min(index, length) });
       continue;
     }
-    if (/\s/.test(char) && !quoted) {
-      if (current) tokens.push(current);
-      current = '';
+    if (char === '(' || char === ')' || char === '|' || char === '&' || char === '-' || char === '!') {
+      index++;
+      const kind = char === '(' ? 'open' : char === ')' ? 'close' : char === '|' ? 'or' : char === '&' ? 'and' : 'not';
+      lexemes.push({ kind, start, end: index });
       continue;
     }
-    current += char;
+    while (index < length && !isWordBoundary(query[index])) index++;
+    const word = query.slice(start, index).toLowerCase();
+    const spacedBefore = isSpace(query[start - 1]);
+    const spacedAfter = isSpace(query[index]);
+    let kind: SearchLexemeKind = 'word';
+    if (word === 'or' && spacedBefore && spacedAfter) kind = 'or';
+    else if (word === 'and' && spacedBefore && spacedAfter) kind = 'and';
+    else if (word === 'not' && spacedAfter) kind = 'not';
+    lexemes.push({ kind, start, end: index });
   }
-  if (current) tokens.push(current);
-  return tokens;
+  return lexemes;
 }
 
-export function parseSearchQuery(query: string): SearchToken[] {
-  return splitSearchQuery(query)
-    .filter(Boolean)
-    .map(parseSearchToken)
-    .filter((token) => token.ns || token.val);
+export function parseSearchQuery(query: string): SearchItem[] {
+  const items: SearchItem[] = [];
+  let neg = false;
+  for (const lexeme of lexSearchQuery(query)) {
+    switch (lexeme.kind) {
+      case 'space':
+      case 'and':
+        continue;
+      case 'not':
+        neg = true;
+        continue;
+      case 'open':
+        items.push({ kind: 'open', neg });
+        break;
+      case 'close':
+        items.push({ kind: 'close' });
+        break;
+      case 'or':
+        items.push({ kind: 'or' });
+        break;
+      default: {
+        const raw = query.slice(lexeme.start, lexeme.end);
+        const body = lexeme.kind === 'quoted' ? unquoteSearchToken(raw) : raw.replace(/!/g, '-');
+        const token = tokenFromBody(body, neg);
+        if (token.ns || token.val) items.push({ kind: 'term', token });
+      }
+    }
+    neg = false;
+  }
+  return items;
 }
 
-export function searchTokensToQuery(tokens: SearchToken[]): string {
-  return tokens.map(searchTokenToString).join(' ');
+/**
+ * Serializes items into a query the server accepts. Incomplete structure the
+ * search bar may hold while editing (empty groups, dangling `|`, unclosed or
+ * stray parentheses) is dropped or closed so it never reaches the server.
+ */
+export function searchItemsToQuery(items: SearchItem[]): string {
+  let position = 0;
+  const render = (depth: number): string => {
+    const branches: string[] = [];
+    let factors: string[] = [];
+    while (position < items.length) {
+      const item = items[position++];
+      if (item.kind === 'close') {
+        if (depth > 0) break;
+        continue;
+      }
+      if (item.kind === 'or') {
+        if (factors.length) branches.push(factors.join(' '));
+        factors = [];
+        continue;
+      }
+      if (item.kind === 'open') {
+        const inner = render(depth + 1);
+        if (inner) factors.push(`${item.neg ? '-' : ''}(${inner})`);
+        continue;
+      }
+      factors.push(searchTokenToString(item.token));
+    }
+    if (factors.length) branches.push(factors.join(' '));
+    return branches.join(' | ');
+  };
+  return render(0);
+}
+
+/** Index of the parenthesis matching the one at `index`, or -1. */
+export function matchingParen(items: SearchItem[], index: number): number {
+  const kind = items[index]?.kind;
+  if (kind !== 'open' && kind !== 'close') return -1;
+  const step = kind === 'open' ? 1 : -1;
+  let depth = 0;
+  for (let i = index; i >= 0 && i < items.length; i += step) {
+    const current = items[i].kind;
+    if (current === kind) depth++;
+    else if (current === 'open' || current === 'close') {
+      depth--;
+      if (depth === 0) return i;
+    }
+  }
+  return -1;
+}
+
+/** Index of the `close` ending the group that contains insertion point `index`, or -1. */
+export function enclosingCloseIndex(items: SearchItem[], index: number): number {
+  let depth = 0;
+  for (let i = index; i < items.length; i++) {
+    const kind = items[i].kind;
+    if (kind === 'open') depth++;
+    else if (kind === 'close') {
+      if (depth === 0) return i;
+      depth--;
+    }
+  }
+  return -1;
+}
+
+/**
+ * Terms AND-ed directly with insertion point `index`: same group, same OR
+ * branch, not inside nested groups.
+ */
+export function conjunctionTerms(items: SearchItem[], index: number): SearchToken[] {
+  const terms: SearchToken[] = [];
+  const scan = (from: number, step: 1 | -1) => {
+    const enter = step === 1 ? 'open' : 'close';
+    let depth = 0;
+    for (let i = from; i >= 0 && i < items.length; i += step) {
+      const item = items[i];
+      if (item.kind === enter) depth++;
+      else if (item.kind === 'open' || item.kind === 'close') {
+        if (depth === 0) return;
+        depth--;
+      } else if (depth === 0) {
+        if (item.kind === 'or') return;
+        terms.push(item.token);
+      }
+    }
+  };
+  scan(index - 1, -1);
+  scan(index, 1);
+  return terms;
+}
+
+/** Removes the item at `index`, and its partner when it is a parenthesis. */
+export function removeSearchItem(items: SearchItem[], index: number): { items: SearchItem[]; removed: number[] } {
+  const partner = matchingParen(items, index);
+  const removed = partner < 0 ? [index] : [Math.min(index, partner), Math.max(index, partner)];
+  return { items: items.filter((_, i) => !removed.includes(i)), removed };
+}
+
+/**
+ * Grows the item range [start, end) until every parenthesis inside it has its
+ * partner inside too, so wrapping or deleting the range keeps groups balanced.
+ */
+export function balancedRange(items: SearchItem[], start: number, end: number): [number, number] {
+  let from = Math.max(0, Math.min(start, end));
+  let to = Math.min(items.length, Math.max(start, end));
+  for (let changed = true; changed; ) {
+    changed = false;
+    for (let i = from; i < to; i++) {
+      const partner = matchingParen(items, i);
+      if (partner < 0) continue;
+      if (partner < from) {
+        from = partner;
+        changed = true;
+      } else if (partner >= to) {
+        to = partner + 1;
+        changed = true;
+      }
+    }
+  }
+  return [from, to];
+}
+
+/** Wraps the balanced item range [start, end) in a group; returns the range now covered by the group. */
+export function wrapSearchItems(items: SearchItem[], start: number, end: number): { items: SearchItem[]; range: [number, number] } {
+  const [from, to] = balancedRange(items, start, end);
+  return {
+    items: [...items.slice(0, from), { kind: 'open', neg: false }, ...items.slice(from, to), { kind: 'close' }, ...items.slice(to)],
+    range: [from, to + 2]
+  };
+}
+
+/** Removes the balanced item range [start, end); returns where the cursor belongs afterwards. */
+export function removeSearchRange(items: SearchItem[], start: number, end: number): { items: SearchItem[]; cursor: number } {
+  const [from, to] = balancedRange(items, start, end);
+  return { items: [...items.slice(0, from), ...items.slice(to)], cursor: from };
+}
+
+/**
+ * Source text of each top-level AND-ed term, or null when the query has a
+ * top-level OR (or is malformed), so no top-level term filters all results.
+ */
+export function topLevelTerms(query: string): string[] | null {
+  const terms: string[] = [];
+  let depth = 0;
+  let start = -1;
+  let end = -1;
+  let pendingNeg = false;
+  for (const lexeme of lexSearchQuery(query)) {
+    if (depth > 0) {
+      if (lexeme.kind === 'open') depth++;
+      else if (lexeme.kind === 'close') depth--;
+      end = lexeme.end;
+      continue;
+    }
+    if (lexeme.kind === 'space' || lexeme.kind === 'and') continue;
+    if (lexeme.kind === 'or' || lexeme.kind === 'close') return null;
+    if (!pendingNeg) {
+      if (start >= 0) terms.push(query.slice(start, end));
+      start = lexeme.start;
+    }
+    pendingNeg = lexeme.kind === 'not';
+    if (lexeme.kind === 'open') depth = 1;
+    end = lexeme.end;
+  }
+  if (start >= 0) terms.push(query.slice(start, end));
+  return terms;
+}
+
+/** AND-s `term` onto `query`, grouping a top-level OR so precedence is kept. */
+export function appendQueryTerm(query: string, term: string): string {
+  const base = query.trim();
+  if (!base) return term;
+  return topLevelTerms(base) === null ? `(${base}) ${term}` : `${base} ${term}`;
+}
+
+export type SearchHighlightKind = 'text' | 'op' | 'neg' | 'unmatched';
+
+export interface SearchHighlightSegment {
+  text: string;
+  kind: SearchHighlightKind;
+}
+
+/** Splits raw query text into styled segments; concatenated they equal `query`. */
+export function highlightSearchQuery(query: string): SearchHighlightSegment[] {
+  const lexemes = lexSearchQuery(query);
+  const kinds: SearchHighlightKind[] = lexemes.map((lexeme) => {
+    if (lexeme.kind === 'open' || lexeme.kind === 'close' || lexeme.kind === 'or' || lexeme.kind === 'and') return 'op';
+    if (lexeme.kind === 'not') return 'neg';
+    return 'text';
+  });
+  const openStack: number[] = [];
+  lexemes.forEach((lexeme, index) => {
+    if (lexeme.kind === 'open') openStack.push(index);
+    else if (lexeme.kind === 'close' && openStack.pop() === undefined) kinds[index] = 'unmatched';
+  });
+  for (const index of openStack) kinds[index] = 'unmatched';
+
+  const segments: SearchHighlightSegment[] = [];
+  lexemes.forEach((lexeme, index) => {
+    const text = query.slice(lexeme.start, lexeme.end);
+    const last = segments[segments.length - 1];
+    if (last && last.kind === kinds[index]) last.text += text;
+    else segments.push({ text, kind: kinds[index] });
+  });
+  return segments;
+}
+
+/** True when `position` in `text` lies inside an open double-quoted string. */
+export function insideQuote(text: string, position: number): boolean {
+  let quoted = false;
+  for (let i = 0; i < position && i < text.length; i++) {
+    if (text[i] === '\\' && quoted) i++;
+    else if (text[i] === '"') quoted = !quoted;
+  }
+  return quoted;
 }

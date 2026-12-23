@@ -20,7 +20,7 @@ var (
 func NormalizeSavedSearchSort(value string) string {
 	normalized := strings.ToLower(strings.TrimSpace(value))
 	switch normalized {
-	case "modified", "name", "size", "kind":
+	case "added", "modified", "name", "size", "kind":
 		return normalized
 	default:
 		return "name"

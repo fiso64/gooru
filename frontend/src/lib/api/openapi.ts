@@ -84,6 +84,80 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/settings": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List server settings.
+         * @description Every config file option with its value in effect, where it comes from, and whether it can be changed here. Encryption keys are never included.
+         */
+        get: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description All settings. */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["SettingsResponse"];
+                    };
+                };
+                401: components["responses"]["Unauthorized"];
+                403: components["responses"]["Forbidden"];
+            };
+        };
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        /**
+         * Change server settings.
+         * @description Applies all changes or none. Changes are stored in the library's database; the config file is never written. Refused when `server.settings_policy` is `config_only`.
+         */
+        patch: {
+            parameters: {
+                query?: never;
+                header: {
+                    /** @description CSRF token returned by /auth/login or /auth/me. Required for cookie-authenticated mutating requests. */
+                    "X-Gooru-CSRF": components["parameters"]["CSRF"];
+                };
+                path?: never;
+                cookie?: never;
+            };
+            requestBody: {
+                content: {
+                    "application/json": components["schemas"]["SettingsUpdateRequest"];
+                };
+            };
+            responses: {
+                /** @description All settings after the change. */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["SettingsResponse"];
+                    };
+                };
+                400: components["responses"]["BadRequest"];
+                401: components["responses"]["Unauthorized"];
+                403: components["responses"]["Forbidden"];
+            };
+        };
+        trace?: never;
+    };
     "/auth/login": {
         parameters: {
             query?: never;
@@ -919,7 +993,70 @@ export interface paths {
                 503: components["responses"]["ServiceUnavailable"];
             };
         };
-        put?: never;
+        /**
+         * Replace the content of a file in an upload folder.
+         * @description The file keeps its id, tags and date added. The old content is not kept. Requires the admin role.
+         */
+        put: {
+            parameters: {
+                query?: {
+                    /** @description Extension of the new content, such as `.png`. The file takes it over if it stands for another type. Omit it to keep the name. */
+                    extension?: string;
+                    /** @description Go on if another file in the library has the same content. Files with the same content share their tags, so the tags of both combine. */
+                    allow_duplicate?: boolean;
+                };
+                header: {
+                    /** @description CSRF token returned by /auth/login or /auth/me. Required for cookie-authenticated mutating requests. */
+                    "X-Gooru-CSRF": components["parameters"]["CSRF"];
+                    /** @description The `content_id` being replaced, in double quotes. The request is refused if the file has other content by now. */
+                    "If-Match": string;
+                };
+                path: {
+                    id: string;
+                };
+                cookie?: never;
+            };
+            requestBody: {
+                content: {
+                    "application/octet-stream": string;
+                };
+            };
+            responses: {
+                /** @description The file with its new content. */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["File"];
+                    };
+                };
+                400: components["responses"]["BadRequest"];
+                401: components["responses"]["Unauthorized"];
+                403: components["responses"]["Forbidden"];
+                404: components["responses"]["NotFound"];
+                /** @description The file is outside the upload folders (`file_not_managed`), its new name is taken (`name_conflict`), or another file has the same content (`duplicate_content`). */
+                409: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ErrorResponse"];
+                    };
+                };
+                /** @description The file has other content than `If-Match` names (`content_changed`). */
+                412: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ErrorResponse"];
+                    };
+                };
+                413: components["responses"]["PayloadTooLarge"];
+                503: components["responses"]["ServiceUnavailable"];
+            };
+        };
         post?: never;
         delete?: never;
         options?: never;
@@ -1330,6 +1467,241 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/url-imports": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Download a file from a link, to upload it later.
+         * @description Streams one JSON object per line. Lines with `name`, `received` or `total` report progress. The last line has either `file` or `error`. Failures before the download starts use a normal error response. Closing the connection cancels the download. To upload the file, send its `id` as the content of a `files` part with the content type `application/vnd.gooru.url-import`. Files are kept until released, for at most 24 hours after their last use, and not across restarts.
+         */
+        post: {
+            parameters: {
+                query?: never;
+                header: {
+                    /** @description CSRF token returned by /auth/login or /auth/me. Required for cookie-authenticated mutating requests. */
+                    "X-Gooru-CSRF": components["parameters"]["CSRF"];
+                };
+                path?: never;
+                cookie?: never;
+            };
+            requestBody: {
+                content: {
+                    "application/json": {
+                        /** Format: uri */
+                        url: string;
+                    };
+                };
+            };
+            responses: {
+                /** @description The download started. */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/x-ndjson": {
+                            name?: string;
+                            /** Format: int64 */
+                            received?: number;
+                            /** Format: int64 */
+                            total?: number;
+                            file?: {
+                                id: string;
+                                name: string;
+                                /** Format: int64 */
+                                size: number;
+                                type: string;
+                                /** Format: int64 */
+                                modified_ms?: number;
+                                /** @description For a link to a Danbooru or Gelbooru post, its tags of the kinds chosen in `uploads.booru_tags`. The upload does not add them by itself. */
+                                tags?: string[];
+                                /** @description Content hash, to look the file up with `/upload-matches`. */
+                                content_id?: string;
+                            };
+                            error?: {
+                                code: string;
+                                message: string;
+                            };
+                        };
+                    };
+                };
+                400: components["responses"]["BadRequest"];
+                401: components["responses"]["Unauthorized"];
+                /** @description Uploads are off, or the link leads to a private network (`private_address`). */
+                403: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ErrorResponse"];
+                    };
+                };
+                /** @description The file is larger than the upload limit. */
+                413: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ErrorResponse"];
+                    };
+                };
+                /** @description The link does not lead to a media file (`not_media`). */
+                422: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ErrorResponse"];
+                    };
+                };
+                /** @description The other site could not be reached or refused the download (`download_failed`). */
+                502: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ErrorResponse"];
+                    };
+                };
+            };
+        };
+        /**
+         * Delete downloaded files that are no longer needed.
+         * @description Unknown ids are ignored.
+         */
+        delete: {
+            parameters: {
+                query?: never;
+                header: {
+                    /** @description CSRF token returned by /auth/login or /auth/me. Required for cookie-authenticated mutating requests. */
+                    "X-Gooru-CSRF": components["parameters"]["CSRF"];
+                };
+                path?: never;
+                cookie?: never;
+            };
+            requestBody: {
+                content: {
+                    "application/json": {
+                        ids: string[];
+                    };
+                };
+            };
+            responses: {
+                /** @description The files are gone. */
+                204: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content?: never;
+                };
+                400: components["responses"]["BadRequest"];
+                401: components["responses"]["Unauthorized"];
+                403: components["responses"]["Forbidden"];
+            };
+        };
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/url-imports/{id}/content": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Read a downloaded file. */
+        get: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    id: string;
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description The file. Range requests are supported. */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/octet-stream": string;
+                    };
+                };
+                401: components["responses"]["Unauthorized"];
+                404: components["responses"]["NotFound"];
+            };
+        };
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/upload-matches": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Look up which files the library has already, before uploading them.
+         * @description Send the sizes of the files first. A file whose size is not in the answer is not in the library. Hash the others as `hashing_strategy` says, and send the hashes. `full` is the BLAKE3 hash of the content. `partial` is the same for files under 655360 bytes; for larger ones it is the BLAKE3 hash of the size in decimal, a colon, and ten samples of 65536 bytes. Sample `i` starts at `i * floor((size - 65536) / 9)`, the last one at `size - 65536`. Hashes are lowercase hexadecimal.
+         */
+        post: {
+            parameters: {
+                query?: never;
+                header: {
+                    /** @description CSRF token returned by /auth/login or /auth/me. Required for cookie-authenticated mutating requests. */
+                    "X-Gooru-CSRF": components["parameters"]["CSRF"];
+                };
+                path?: never;
+                cookie?: never;
+            };
+            requestBody: {
+                content: {
+                    "application/json": {
+                        sizes?: number[];
+                        hashes?: string[];
+                    };
+                };
+            };
+            responses: {
+                /** @description The sizes and hashes that the library has. */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["UploadMatchesResponse"];
+                    };
+                };
+                400: components["responses"]["BadRequest"];
+                401: components["responses"]["Unauthorized"];
+                403: components["responses"]["Forbidden"];
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/upload-targets": {
         parameters: {
             query?: never;
@@ -1467,7 +1839,7 @@ export interface paths {
             parameters: {
                 query?: {
                     counts?: boolean;
-                    /** @description Maximum tags to return. Defaults to 200 and is capped at 500. */
+                    /** @description Maximum tags to return. Defaults to 200 and is capped at 500; `0` returns every tag. */
                     limit?: number;
                 };
                 header?: never;
@@ -1490,6 +1862,151 @@ export interface paths {
         };
         put?: never;
         post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/external-links": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** List the enabled reverse image searches and the custom links. */
+        get: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description What the viewer offers. */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ExternalLinksResponse"];
+                    };
+                };
+                401: components["responses"]["Unauthorized"];
+            };
+        };
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/files/{id}/search/{engine}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Open a reverse image search for a file.
+         * @description A page for the browser, which sends a small copy of the file's picture to an engine enabled in `ui.search_engines`. Other sites cannot link to it.
+         */
+        get: {
+            parameters: {
+                query?: {
+                    /** @description Zero-based index of the comic page to search with, instead of the cover. */
+                    page?: number;
+                };
+                header?: never;
+                path: {
+                    id: string;
+                    engine: string;
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description The page. */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "text/html": string;
+                    };
+                };
+                401: components["responses"]["Unauthorized"];
+                403: components["responses"]["Forbidden"];
+                404: components["responses"]["NotFound"];
+            };
+        };
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/tags/rename": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Rename a tag on every file.
+         * @description A tag in `ui.hidden_tags` stays hidden under its new name. If the config file decides that setting, the request is refused until the new name is listed there. Saved searches and default tags of upload folders keep the old name.
+         */
+        post: {
+            parameters: {
+                query?: never;
+                header: {
+                    /** @description CSRF token returned by /auth/login or /auth/me. Required for cookie-authenticated mutating requests. */
+                    "X-Gooru-CSRF": components["parameters"]["CSRF"];
+                };
+                path?: never;
+                cookie?: never;
+            };
+            requestBody: {
+                content: {
+                    "application/json": {
+                        from: string;
+                        to: string;
+                    };
+                };
+            };
+            responses: {
+                /** @description The tag was renamed. */
+                204: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content?: never;
+                };
+                400: components["responses"]["BadRequest"];
+                401: components["responses"]["Unauthorized"];
+                403: components["responses"]["Forbidden"];
+                404: components["responses"]["NotFound"];
+                /** @description The new name is taken (`tag_exists`), or the tag is hidden in the config file (`hidden_tag_locked`). */
+                409: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ErrorResponse"];
+                    };
+                };
+            };
+        };
         delete?: never;
         options?: never;
         head?: never;
@@ -2155,6 +2672,64 @@ export interface paths {
 export type webhooks = Record<string, never>;
 export interface components {
     schemas: {
+        SettingsResponse: {
+            /** @enum {string} */
+            policy: "prefer_ui" | "prefer_config" | "config_only";
+            /** @description Whether any changed setting waits for a restart. */
+            restart_required: boolean;
+            settings: components["schemas"]["Setting"][];
+        };
+        Setting: {
+            /** @description The option's path in the config file, such as `ui.theme`. */
+            name: string;
+            label: string;
+            description: string;
+            group: string;
+            /** @enum {string} */
+            type: "bool" | "int" | "bytes" | "string" | "choice" | "color" | "strings" | "ints" | "tags" | "upload_targets" | "choices" | "links";
+            choices?: string[];
+            /** Format: int64 */
+            min?: number;
+            /** Format: int64 */
+            max?: number;
+            unit?: string;
+            /** @description The value in the option's own type. It is in effect unless restart_required is set. */
+            value: unknown;
+            /** @description What the value would be without the one stored here. */
+            fallback: unknown;
+            /** @enum {string} */
+            source: "default" | "file" | "stored" | "command_line";
+            /** @description Whether the config file sets this option. */
+            in_file: boolean;
+            /** @description Whether a value is stored here, even one that is not in effect. */
+            stored: boolean;
+            /**
+             * @description Why the setting cannot be changed here. Absent when it can.
+             * @enum {string}
+             */
+            locked?: "file_only" | "policy" | "configured" | "encryption";
+            restart_required: boolean;
+        };
+        SettingsUpdateRequest: {
+            changes: {
+                name: string;
+                /** @description The new value, in the option's own type. */
+                value?: unknown;
+                /** @description Remove the stored value instead. */
+                unset?: boolean;
+            }[];
+        };
+        ExternalLinksResponse: {
+            search_engines: {
+                id: string;
+                name: string;
+            }[];
+            custom_links: {
+                name: string;
+                /** @description May contain `{name}`, `{tags}` and `{tag:namespace}`, to be replaced with URL-encoded details of a file. */
+                url: string;
+            }[];
+        };
         LoginRequest: {
             username: string;
             /** Format: password */
@@ -2295,6 +2870,16 @@ export interface components {
                 orphaned_tags?: string[];
             }[];
         };
+        UploadMatchesResponse: {
+            /** @enum {string} */
+            hashing_strategy: "partial" | "full";
+            sizes: number[];
+            files: {
+                content_id: string;
+                id: string;
+                tags: string[];
+            }[];
+        };
         UploadImportResponse: {
             files: {
                 /** @description Opaque stable file-location identifier for imported or existing library content. Omitted when no library file identity is available. */
@@ -2306,6 +2891,8 @@ export interface components {
                 /** @enum {string} */
                 status: "uploaded" | "imported" | "duplicate_existing" | "duplicate_in_batch" | "skipped" | "error";
                 error?: string;
+                /** @description For `duplicate_existing`, the tags the library's file has after the upload. */
+                tags?: string[];
             }[];
             affected_count: number;
             notifications?: {
@@ -2441,7 +3028,7 @@ export interface components {
             modified_time: string;
             media_type: string;
             /** @enum {string} */
-            media_kind: "photo" | "video" | "gif" | "audio" | "comic" | "other";
+            media_kind: "photo" | "video" | "gif" | "audio" | "comic" | "text" | "other";
             /**
              * @description Backend-owned indication of whether the built-in viewer supports this media type.
              * @enum {string}
@@ -2475,6 +3062,8 @@ export interface components {
         };
         TagListResponse: {
             tags: components["schemas"]["Tag"][];
+            /** @description Total tags available, ignoring `limit`. */
+            total: number;
             /** @description Total tracked files in the library. */
             library_count: number;
             facets?: components["schemas"]["Facets"];

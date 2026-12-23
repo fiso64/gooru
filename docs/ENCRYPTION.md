@@ -39,11 +39,14 @@ The configured key is a master recovery key. Gooru derives independent cryptogra
 When protected mode is enabled, Gooru encrypts:
 
 - the Gooru SQLite database, including SQLite sidecars and temporary storage handled by the encrypted VFS;
+- settings changed in the web interface, which are stored in that database;
 - contents of files Gooru manages under configured upload targets;
 - persistent Gooru-generated media derivatives in a separate protected cache namespace;
 - new writes to Gooru-managed storage through the protected storage capability.
 
 When an existing plaintext installation first enters protected mode, Gooru migrates the database and registered files under configured upload targets before serving requests. Plaintext derivative-cache entries from ordinary mode are removed on the transition. Protected derivatives persist only as authenticated encrypted cache entries; cache hits are decrypted in memory and protected responses use private/no-store cache policy.
+
+Upload targets can only be changed in the config file while protected mode is on. If they were set in the web interface before, they stay in use, unless the config file sets `uploads.targets` too. See [CONFIG.md](CONFIG.md#settings-page-and-config-file).
 
 Arbitrary external or indexed library files are intentionally not rewritten or encrypted. They remain whatever they already are on disk.
 

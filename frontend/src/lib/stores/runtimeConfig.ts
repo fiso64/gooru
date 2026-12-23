@@ -35,6 +35,10 @@ export type RuntimeConfig = {
   itemsPerPage: number;
 };
 
+/** Context key for a function that reloads the runtime config after settings change. */
+export const refreshRuntimeConfigKey = Symbol('refresh-runtime-config');
+export type RefreshRuntimeConfig = () => Promise<void>;
+
 export function normalizeThumbnailSizes(values: number[]): number[] {
   return [...new Set(values.filter((value) => Number.isFinite(value) && value > 0).map((value) => Math.round(value)))].sort((a, b) => a - b);
 }

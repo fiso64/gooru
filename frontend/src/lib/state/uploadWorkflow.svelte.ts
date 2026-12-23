@@ -1,16 +1,21 @@
 import { untrack } from 'svelte';
 import {
   countUploadStatuses,
+  itemInLibrary,
   itemsFromJob,
   itemsFromResult,
+  markStagedTwiceInPlace,
   markUploadItemTagSyncAppliedInPlace,
   markUploadItemTagSyncErrorInPlace,
+  normalizeUploadItemTags,
   queuedItem,
   rebaseUploadItemTagsFromRemoteInPlace,
   replaceUploadItemInPlace,
   retargetStagedUploadItems,
+  setLibraryMatchInPlace,
   setUploadItemTagsInPlace,
   stagedUploadItems,
+  stagedURLImportItems,
   uploadItemTagSyncDelta,
   uploadProgressItem,
   uploadSummaryFromCounts,
@@ -24,8 +29,10 @@ import { errorMessage, isTerminalJob, parseTags } from '$lib/utils/format';
 import type { Job, UploadImportResponse } from '$lib/api/types';
 import type { BackgroundOperation } from '$lib/api/operations';
 import { ApiError } from '$lib/api/client';
+import { urlImportUploadFile, type URLImport } from '$lib/api/urlImports';
 import type { UploadVariables } from '$lib/queries/library';
 import { uploadJobStatusBatchSize } from '$lib/uploadBackpressure';
+import type { CheckedFile, CheckResult, LibraryMatch } from './libraryCheck';
 import { createUploadStagedTagCounts } from './uploadStagedTagCounts';
 
 export { uploadJobStatusBatchSize } from '$lib/uploadBackpressure';
@@ -40,6 +47,7 @@ type UploadMutate = (variables: UploadVariables) => Promise<BackgroundOperation 
 type CancelJob = (jobID: string) => Promise<Job>;
 type JobBatch = { items: Job[] };
 type JobApplyResult = { completed: boolean; changedFiles: boolean };
+type LookUpHashes = (hashes: string[]) => Promise<Map<string, LibraryMatch>>;
 type UploadClearScope = 'all' | 'staged' | 'done';
 
 const doneUploadStatuses = new Set<UploadItemStatus>([
@@ -94,7 +102,7 @@ export function perFileUploadProgress(files: File[], aggregateProgress: number):
   });
 }
 
-export function createUploadWorkflow() {
+export function createUploadWorkflow(options: { onStagedChange?: (staged: CheckedFile[]) => void } = {}) {
   let files = $state<File[]>([]);
   let items = $state<UploadItem[]>([]);
   let tags = $state('');
@@ -112,16 +120,56 @@ export function createUploadWorkflow() {
   let trackedJobs = $state<Record<string, number[]>>({});
   let statusCounts: UploadStatusCounts = {};
   let nextBatchID = 0;
+  let confirming = false;
   const stagedTagCounts = createUploadStagedTagCounts();
-  let stagedTagCandidates = $state(stagedTagCounts.candidates());
+  // Built when something reads it, not for each of the files a bulk edit changes.
+  let stagedTagsVersion = $state(0);
+  const stagedTagCandidates = $derived.by(() => {
+    void stagedTagsVersion;
+    return stagedTagCounts.candidates();
+  });
 
   function refreshStagedTagCandidates() {
-    stagedTagCandidates = stagedTagCounts.candidates();
+    stagedTagsVersion += 1;
   }
 
   function clearStagedTagCandidates() {
     stagedTagCounts.clear();
-    stagedTagCandidates = [];
+    stagedTagsVersion += 1;
+  }
+
+  /** To be called whenever files were staged, removed or taken for an upload. */
+  function stagedChanged() {
+    markStagedTwiceInPlace(items);
+    options.onStagedChange?.(items.flatMap((item) => item.status === 'staged' && item.stagedKey !== undefined
+      ? [{ key: item.stagedKey, size: item.size, file: item.previewFile, hash: item.contentHash }]
+      : []));
+  }
+
+  function applyLibraryResults(resultOf: (item: UploadItem) => CheckResult | undefined) {
+    for (const item of items) {
+      const result = item.status === 'staged' ? resultOf(item) : undefined;
+      if (!result) continue;
+      const previousTags = [...(item.tags ?? [])];
+      setLibraryMatchInPlace(item, result);
+      stagedTagCounts.replace(previousTags, item.tags ?? []);
+    }
+    markStagedTwiceInPlace(items);
+    refreshStagedTagCandidates();
+  }
+
+  function applyLibraryCheck(results: Map<number, CheckResult>) {
+    applyLibraryResults((item) => results.get(item.stagedKey ?? -1));
+  }
+
+  /** The library may have changed since the staged files were compared with it. */
+  async function refreshLibraryMatches(lookUp: LookUpHashes) {
+    const hashes = items.flatMap((item) => item.status === 'staged' && item.contentHash ? [item.contentHash] : []);
+    if (!hashes.length) return;
+    const matches = await lookUp(hashes);
+    const asked = new Set(hashes);
+    applyLibraryResults(({ contentHash }) =>
+      contentHash && asked.has(contentHash) ? { hash: contentHash, match: matches.get(contentHash) } : undefined);
   }
 
   $effect(() => {
@@ -153,6 +201,7 @@ export function createUploadWorkflow() {
     statusCounts = {};
     nextBatchID = 0;
     clearStagedTagCandidates();
+    stagedChanged();
   }
 
   function clear(scope: UploadClearScope = 'all') {
@@ -162,6 +211,7 @@ export function createUploadWorkflow() {
       status = '';
       statusCounts = {};
       clearStagedTagCandidates();
+      stagedChanged();
       return;
     }
     if (scope === 'done' && (activeSubmissions > 0 || hasActiveJobs())) return;
@@ -170,6 +220,7 @@ export function createUploadWorkflow() {
       files = [];
       items = items.filter((item) => item.status !== 'staged');
       clearStagedTagCandidates();
+      stagedChanged();
     } else {
       items = items.filter((item) => !doneUploadStatuses.has(item.status) || item.tagSyncPending);
     }
@@ -178,17 +229,31 @@ export function createUploadWorkflow() {
   }
 
   function removeAt(index: number) {
-    const removedItem = items[index];
-    if (removedItem?.status === 'staged') {
-      stagedTagCounts.remove(removedItem.tags ?? []);
+    removeWhere((_, itemIndex) => itemIndex === index);
+  }
+
+  /** Removes staged files that are in the library already, or staged before. */
+  function removeStagedDuplicates() {
+    removeWhere((item) => item.status === 'staged' && Boolean(item.existing || item.stagedTwice));
+  }
+
+  function removeWhere(matches: (item: UploadItem, index: number) => boolean) {
+    const keptFiles: File[] = [];
+    let stagedFileIndex = 0;
+    const keptItems = items.filter((item, index) => {
+      const removed = matches(item, index);
+      if (item.status !== 'staged') return !removed;
+      if (removed) stagedTagCounts.remove(item.tags ?? []);
+      else keptFiles.push(files[stagedFileIndex]);
+      stagedFileIndex += 1;
+      return !removed;
+    });
+    if (keptFiles.length !== files.length) {
+      files = keptFiles;
       refreshStagedTagCandidates();
     }
-    const stagedIndices = items.flatMap((item, itemIndex) => item.status === 'staged' ? [itemIndex] : []);
-    const stagedFileIndex = stagedIndices.indexOf(index);
-    if (stagedFileIndex >= 0) {
-      files = files.filter((_, fileIndex) => fileIndex !== stagedFileIndex);
-    }
-    items = items.filter((_, itemIndex) => itemIndex !== index);
+    items = keptItems;
+    stagedChanged();
     statusCounts = countUploadStatuses(items);
     status = items.some((item) => item.status !== 'staged') ? uploadSummaryFromCounts(statusCounts) : '';
   }
@@ -240,8 +305,15 @@ export function createUploadWorkflow() {
     const additions = nextFiles ? Array.from(nextFiles) : [];
     if (!additions.length) return;
 
-    const queueTimeMs = Date.now();
-    const stagedAdditions = stagedUploadItems(additions, targetID, queueTimeMs, parseTags(tags));
+    stage(additions, stagedUploadItems(additions, targetID, Date.now(), parseTags(tags)));
+  }
+
+  function selectURLImports(imports: URLImport[]) {
+    if (!imports.length) return;
+    stage(imports.map(urlImportUploadFile), stagedURLImportItems(imports, targetID, Date.now(), parseTags(tags)));
+  }
+
+  function stage(additions: File[], stagedAdditions: UploadItem[]) {
     files = [...files, ...additions];
     items = [...items, ...stagedAdditions];
     for (const item of stagedAdditions) stagedTagCounts.add(item.tags ?? []);
@@ -253,6 +325,7 @@ export function createUploadWorkflow() {
         status = 'Ready to auto-upload';
       });
     }
+    stagedChanged();
   }
 
   function setTarget(value: string, defaultStrategy?: UploadAddedAtStrategy, defaultTags: string[] = [], explicitSelection = false) {
@@ -285,7 +358,9 @@ export function createUploadWorkflow() {
       if (!job || itemIndices === undefined) return { completed: false, changedFiles: false };
       const currentItems = itemIndices.map((itemIndex) => items[itemIndex]).filter((item) => Boolean(item));
       const nextItems = itemsFromJob(currentItems, job);
-      itemIndices.forEach((itemIndex, resultIndex) => replaceItem(itemIndex, nextItems[resultIndex]));
+      itemIndices.forEach((itemIndex, resultIndex) => {
+        if (nextItems[resultIndex] !== currentItems[resultIndex]) replaceItem(itemIndex, nextItems[resultIndex]);
+      });
       if (!isTerminalJob(job)) return { completed: false, changedFiles: false };
 
       const nextTrackedJobs = { ...trackedJobs };
@@ -337,8 +412,54 @@ export function createUploadWorkflow() {
     }
   }
 
-  async function submit(mutate: UploadMutate) {
-    if (!files.length) return { queued: false, changedFiles: false };
+  /**
+   * Staged files the library has are not sent again. Asking once more makes
+   * sure that it still has them. Without an answer, they are uploaded.
+   */
+  async function confirmLibraryMatches(lookUp: LookUpHashes): Promise<boolean> {
+    confirming = true;
+    try {
+      await refreshLibraryMatches(lookUp);
+      return true;
+    } catch {
+      return false;
+    } finally {
+      confirming = false;
+    }
+  }
+
+  function takeFilesInLibrary(batchID: number) {
+    let stagedFileIndex = 0;
+    const remaining: File[] = [];
+    const nextItems = items.map((item) => {
+      if (item.status !== 'staged') return item;
+      const file = files[stagedFileIndex];
+      stagedFileIndex += 1;
+      if (item.existing) return itemInLibrary(item, item.existing, batchID);
+      remaining.push(file);
+      return item;
+    });
+    if (remaining.length === files.length) return false;
+    files = remaining;
+    items = nextItems;
+    statusCounts = countUploadStatuses(items);
+    return true;
+  }
+
+  async function submit(mutate: UploadMutate, library?: { lookUp: LookUpHashes; onFound: () => void }) {
+    if (!files.length || confirming) return { queued: false, changedFiles: false };
+
+    const batchID = ++nextBatchID;
+    if (library && items.some((item) => item.status === 'staged' && item.contentHash) && await confirmLibraryMatches(library.lookUp)) {
+      if (takeFilesInLibrary(batchID)) library.onFound();
+      if (!files.length) {
+        clearStagedTagCandidates();
+        stagedChanged();
+        if (activeSubmissions === 0 && !hasActiveJobs()) finishBatch();
+        else refreshStatus();
+        return { queued: false, changedFiles: false };
+      }
+    }
 
     const batchFiles = [...files];
     if (!items.length) items = stagedUploadItems(batchFiles, targetID, Date.now(), parseTags(tags));
@@ -353,7 +474,6 @@ export function createUploadWorkflow() {
     const submittedItemTags = batchItemIndices.map((itemIndex) => [
       ...(items[itemIndex]?.tags ?? parsedTags)
     ]);
-    const batchID = ++nextBatchID;
     const nextItems = [...items];
     for (const [submissionIndex, itemIndex] of batchItemIndices.entries()) {
       const current = nextItems[itemIndex];
@@ -362,7 +482,10 @@ export function createUploadWorkflow() {
         const syncBaseItem: UploadItem = {
           ...current,
           tags: [...(current.tags ?? parsedTags)],
-          tagSyncBaseTags: [...submittedTags]
+          // With the library's tags in the base, removing them still counts.
+          tagSyncBaseTags: normalizeUploadItemTags([...(current.existing?.tags ?? []), ...submittedTags]),
+          existing: undefined,
+          stagedTwice: undefined
         };
         const syncDelta = uploadItemTagSyncDelta(syncBaseItem);
         nextItems[itemIndex] = {
@@ -379,6 +502,7 @@ export function createUploadWorkflow() {
     items = nextItems;
     files = [];
     clearStagedTagCandidates();
+    stagedChanged();
     const controller = new AbortController();
     activeSubmissionControllers.add(controller);
     activeSubmissions += 1;
@@ -557,12 +681,16 @@ export function createUploadWorkflow() {
     reset,
     clear,
     removeAt,
+    removeStagedDuplicates,
+    applyLibraryCheck,
+    refreshLibraryMatches,
     setItemTags,
     itemTagSyncDelta,
     markItemTagSyncApplied,
     rebaseItemTagsFromRemote,
     markItemTagSyncError,
     select,
+    selectURLImports,
     setTarget,
     applyJob,
     applyJobError,

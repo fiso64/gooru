@@ -3,7 +3,7 @@
   import { onMount, untrack } from 'svelte';
   import Icon from './Icon.svelte';
   import TagEditor from './TagEditor.svelte';
-  import { groupTags, parseTags } from '$lib/utils/format';
+  import { groupTags, tagWithoutNamespace } from '$lib/utils/format';
   import type { FileItem } from '$lib/api/types';
   import type { TagCandidate } from '$lib/utils/tagSuggestions';
 
@@ -11,55 +11,34 @@
     file,
     tagCandidates,
     initialMode = 'add',
+    draft,
     busy = false,
     error = '',
-    onCancel,
-    onConfirm
+    onInput,
+    onMutate,
+    onRemoveTag,
+    onClose
   } = $props<{
     file: FileItem;
     tagCandidates: TagCandidate[];
     initialMode?: 'add' | 'remove';
+    draft: string;
     busy?: boolean;
     error?: string;
-    onCancel: () => void;
-    onConfirm: (tags: string[], initialTags: string[]) => void;
+    onInput: (value: string) => void;
+    onMutate: (operation: 'add' | 'remove', tags: string) => void;
+    onRemoveTag: (tag: string) => void;
+    onClose: () => void;
   }>();
 
   let dialogRef = $state<HTMLDivElement | undefined>();
   let mode = $state<'add' | 'remove'>(untrack(() => initialMode));
-  let draft = $state('');
-  const initialTags = untrack(() => [...file.tags]);
-  let stagedTags = $state([...initialTags]);
-  const tagGroups = $derived(groupTags(stagedTags));
+  const tagGroups = $derived(groupTags(file.tags));
   const hasTagNamespaces = $derived(tagGroups.some((group) => Boolean(group.namespace)));
 
-  function applyDraft(value: string, tags = stagedTags) {
-    const parsed = parseTags(value);
-    if (!parsed.length) return tags;
-    if (mode === 'add') return Array.from(new Set([...tags, ...parsed]));
-    const removed = new Set(parsed);
-    return tags.filter((tag) => !removed.has(tag));
-  }
-
-  function commitDraft(value: string) {
-    stagedTags = applyDraft(value);
-    draft = '';
-  }
-
-  function removeTag(tag: string) {
-    stagedTags = stagedTags.filter((candidate) => candidate !== tag);
-  }
-
   function toggleMode() {
-    draft = '';
+    onInput('');
     mode = mode === 'add' ? 'remove' : 'add';
-  }
-
-  function confirm() {
-    const nextTags = draft.trim() ? applyDraft(draft) : stagedTags;
-    stagedTags = nextTags;
-    draft = '';
-    onConfirm(nextTags, initialTags);
   }
 
   onMount(() => {
@@ -71,13 +50,7 @@
       if (matchesShortcut(event, 'Escape')) {
         event.preventDefault();
         event.stopImmediatePropagation();
-        if (!busy) onCancel();
-        return;
-      }
-      if (matchesShortcut(event, 'Enter', { ctrl: true }) || matchesShortcut(event, 'Enter', { meta: true })) {
-        event.preventDefault();
-        event.stopImmediatePropagation();
-        if (!busy) confirm();
+        if (!busy) onClose();
         return;
       }
       if (event.key !== 'Tab' || !(matchesShortcutModifiers(event) || matchesShortcutModifiers(event, { shift: true }))) return;
@@ -117,29 +90,25 @@
         <div class="g-eyebrow g-eyebrow-accent">Tags</div>
         <h2 id="file-tag-dialog-title">Edit tags · {file.name}</h2>
       </div>
-      <button class="g-btn g-btn-ghost g-btn-sm g-btn-icon" type="button" aria-label="Close tag editor" disabled={busy} onclick={onCancel}>
+      <button class="g-btn g-btn-ghost g-btn-sm g-btn-icon" type="button" aria-label="Close tag editor" disabled={busy} onclick={onClose}>
         <Icon name="close" size={14} />
       </button>
     </div>
 
     <div class="file-tag-list" aria-label={"Tags for " + file.name}>
-      {#if !stagedTags.length}
+      {#if !file.tags.length}
         <span class="file-tag-empty">No tags</span>
       {:else}
         {#each tagGroups as group (group.namespace)}
           <div class="file-tag-group">
             {#if group.namespace || hasTagNamespaces}
-              <div class="lightbox-tag-group-head"><span>{group.namespace || 'OTHER'}</span><span>{group.tags.length}</span></div>
+              <div class="lightbox-tag-group-head"><span class:tag-group-ns={group.namespace}>{group.namespace || 'OTHER'}</span><span>{group.tags.length}</span></div>
             {/if}
             <div class="lightbox-tag-list">
               {#each group.tags as tag}
-                <span class="g-tag">
-                  {#if tag.includes(':')}
-                    <span class="ns">{tag.split(':')[0]}:</span><span>{tag.slice(tag.indexOf(':') + 1)}</span>
-                  {:else}
-                    <span>{tag}</span>
-                  {/if}
-                  <button class="g-tag-x" type="button" aria-label={"Stage removal of " + tag} disabled={busy} onclick={() => removeTag(tag)}>
+                <span class="g-tag" title={tag}>
+                  <span>{tagWithoutNamespace(tag, group.namespace)}</span>
+                  <button class="g-tag-x" type="button" aria-label={"Remove " + tag} disabled={busy} onclick={() => onRemoveTag(tag)}>
                     <Icon name="close" size={11} />
                   </button>
                 </span>
@@ -157,17 +126,12 @@
       {busy}
       {error}
       tags={tagCandidates}
-      existingTags={stagedTags}
+      existingTags={file.tags}
       {mode}
-      onInput={(value) => (draft = value)}
-      onCommit={commitDraft}
+      {onInput}
+      onCommit={(value) => onMutate(mode, value)}
       onModeToggle={toggleMode}
     />
-
-    <div class="dialog-actions">
-      <button class="g-btn g-btn-sm" type="button" disabled={busy} onclick={onCancel}>Cancel</button>
-      <button class="g-btn g-btn-sm" type="button" disabled={busy} onclick={confirm}>{busy ? 'Working' : 'Apply'}</button>
-    </div>
   </div>
 </div>
 

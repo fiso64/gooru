@@ -58,7 +58,7 @@
   const completionCandidates = $derived(localOnly || !$authState.user
     ? tags
     : mergeTagCandidateOccurrenceCounts(indexedSuggestions.data?.items ?? [], stagedCandidates));
-  const suggestions = $derived(readOnly ? [] : plainTagSuggestions(value, completionCandidates, existing));
+  const suggestions = $derived(readOnly || !value.trim() ? [] : plainTagSuggestions(value, completionCandidates, existing));
 
   $effect(() => {
     if (active >= suggestions.length) active = 0;

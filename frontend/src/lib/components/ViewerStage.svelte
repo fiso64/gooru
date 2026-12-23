@@ -1,14 +1,17 @@
 <script lang="ts">
-  import { onMount, untrack } from 'svelte';
+  import { onMount, untrack, type Snippet } from 'svelte';
   import Icon from './Icon.svelte';
+  import TextDocument from './TextDocument.svelte';
+  import VolumeControl from './VolumeControl.svelte';
+  import { hasSound } from '$lib/utils/mediaSound';
   import { readViewerSessionPreferences, updateViewerSessionPreferences, type ViewerRotation, type ViewerScaling } from '$lib/state/viewerSessionPreferences';
   import { mediaDuration } from '$lib/utils/format';
   import { matchesShortcut, matchesShortcutCode, matchesShortcutModifiers, isEditableShortcutTarget, isInteractiveShortcutTarget } from '$lib/utils/keyboard';
   import { hasBlockingModal } from '$lib/utils/modal';
   import { isEmptyViewerTagShortcut } from '$lib/utils/viewerTagKeyRouting';
-  import { preserveNativeViewerSize, type ViewerStageMedia } from '$lib/utils/media';
+  import { isTextMedia, preserveNativeViewerSize, type ViewerStageMedia } from '$lib/utils/media';
   import { recordViewerPresentation, recordViewerRequest } from '$lib/utils/viewerPerformance';
-  import { normalizeViewerRotation, rotateViewer, viewerGeometry, viewerMediaStyle, type ViewerConfiguredFitMode, type ViewerFitMode } from '$lib/utils/viewer';
+  import { normalizeViewerRotation, pointOnRotated, rotateViewer, viewerGeometry, viewerMediaStyle, type ViewerConfiguredFitMode, type ViewerFitMode } from '$lib/utils/viewer';
 
   let {
     file,
@@ -32,7 +35,8 @@
     navigationError = '',
     onToggleComic,
     onComicPageSelect,
-    onPresented
+    onPresented,
+    editor
   } = $props<{
     file: ViewerStageMedia;
     imageSource: string;
@@ -56,13 +60,17 @@
     onToggleComic?: () => void;
     onComicPageSelect?: (index: number) => void;
     onPresented?: (source: string) => void;
+    /** Takes the place of a text file while it is edited. */
+    editor?: Snippet;
   }>();
 
   const initialViewerPreferences = readViewerSessionPreferences({
     preferOriginal: false,
     rotation: 0,
     fitMode: untrack(() => initialFitMode),
-    scaling: untrack(() => initialScaling)
+    scaling: untrack(() => initialScaling),
+    volume: 1,
+    muted: false
   });
 
   let stageElement = $state<HTMLDivElement | undefined>();
@@ -76,6 +84,7 @@
   let freezeGeneration = 0;
   let videoElement = $state<HTMLVideoElement | undefined>();
   let audioElement = $state<HTMLAudioElement | undefined>();
+  let textDocument = $state<TextDocument | undefined>();
   let displayedFile = $state<ViewerStageMedia | undefined>();
   let displayedImageSource = $state('');
   let waitingForTarget = $state(false);
@@ -96,6 +105,10 @@
   let videoPaused = $state(true);
   let videoTime = $state(0);
   let videoLength = $state(0);
+  let videoHasSound = $state(false);
+  let volume = $state(initialViewerPreferences.volume);
+  let muted = $state(initialViewerPreferences.muted);
+  const silent = $derived(muted || volume === 0);
   let playbackControlsIdle = $state(false);
   let playbackControlsTimer: ReturnType<typeof setTimeout> | undefined;
   let videoSeekPointerId: number | undefined;
@@ -117,6 +130,12 @@
   const videoProgress = $derived(videoLength > 0 ? Math.min(100, Math.max(0, (videoTime / videoLength) * 100)) : 0);
   const comicProgress = $derived(comicPages > 0 ? Math.min(100, Math.max(0, ((comicPage + 1) / comicPages) * 100)) : 0);
   const playbackControlsActive = $derived(renderedFile.media_kind === 'video' || comicEntered);
+  const quarterTurn = $derived(normalizeViewerRotation(rotation) % 180 !== 0);
+  // In fullscreen the controls turn with the media and stay at its bottom edge.
+  // Next to the rest of the interface they stay upright like it.
+  const controlsRotation = $derived(isFullscreen ? rotation : 0);
+  const controlsSideways = $derived(isFullscreen && quarterTurn);
+  const controlsFrameStyle = $derived(`width:${controlsSideways ? stageHeight : stageWidth}px;height:${controlsSideways ? stageWidth : stageHeight}px;transform:translate(-50%, -50%) rotate(${controlsRotation}deg)`);
   const geometry = $derived(viewerGeometry({
     intrinsicWidth,
     intrinsicHeight,
@@ -128,11 +147,16 @@
     inset: isFullscreen ? 0 : 36,
     maxScale: preserveNativeViewerSize(renderedFile) ? 1 : Number.POSITIVE_INFINITY
   }));
-  const comicVisualWidth = $derived(((((geometry.rotation % 360) + 360) % 360 === 90 || ((geometry.rotation % 360) + 360) % 360 === 270) ? geometry.height : geometry.width) * zoom);
-  const comicVisualHeight = $derived(((((geometry.rotation % 360) + 360) % 360 === 90 || ((geometry.rotation % 360) + 360) % 360 === 270) ? geometry.width : geometry.height) * zoom);
-  const comicReadStyle = $derived(comicVisualWidth > 0 && comicVisualHeight > 0
-    ? `top:${Math.max(12, (stageHeight - comicVisualHeight) / 2 + 12)}px;right:${Math.max(12, (stageWidth - comicVisualWidth) / 2 + 12)}px`
-    : '');
+  // At the top right of the cover, within the frame that the controls are in.
+  const comicReadStyle = $derived.by(() => {
+    if (geometry.width <= 0 || geometry.height <= 0) return '';
+    const sideways = quarterTurn && !isFullscreen;
+    const coverWidth = (sideways ? geometry.height : geometry.width) * zoom;
+    const coverHeight = (sideways ? geometry.width : geometry.height) * zoom;
+    const frameWidth = controlsSideways ? stageHeight : stageWidth;
+    const frameHeight = controlsSideways ? stageWidth : stageHeight;
+    return `top:${Math.max(12, (frameHeight - coverHeight) / 2 + 12)}px;right:${Math.max(12, (frameWidth - coverWidth) / 2 + 12)}px`;
+  });
   const fitGeometry = $derived(viewerGeometry({
     intrinsicWidth,
     intrinsicHeight,
@@ -155,6 +179,7 @@
     && (panLimits.x > 0.5 || panLimits.y > 0.5)
   );
   const panSurfaceStyle = $derived(`width:${stageWidth + panLimits.x * 2}px;height:${stageHeight + panLimits.y * 2}px`);
+  const textShown = $derived(isTextMedia(renderedFile));
   const visualStyle = $derived(viewerMediaStyle(geometry, { zoom }));
 
   onMount(() => {
@@ -245,7 +270,7 @@
     }
     if (displayedFile.id === targetFile.id && displayedImageSource === targetImageSource) return;
 
-    const rendersImage = viewerSupportsFile(targetFile) && targetFile.media_kind !== 'video' && targetFile.media_kind !== 'audio' && !targetFile.media_type.startsWith('audio/');
+    const rendersImage = viewerSupportsFile(targetFile) && targetFile.media_kind !== 'video' && targetFile.media_kind !== 'audio' && !targetFile.media_type.startsWith('audio/') && !isTextMedia(targetFile);
     if (rendersImage) {
       // Once rapid navigation has frozen a committed frame, keep that exact snapshot until the
       // latest requested target is presentable. Re-freezing from an in-flight <img> can capture
@@ -281,7 +306,7 @@
   $effect(() => {
     const nextFile = renderedFile;
     renderedImageSource;
-    const rendersImage = viewerSupportsFile(nextFile) && nextFile.media_kind !== 'video' && nextFile.media_kind !== 'audio' && !nextFile.media_type.startsWith('audio/');
+    const rendersImage = viewerSupportsFile(nextFile) && nextFile.media_kind !== 'video' && nextFile.media_kind !== 'audio' && !nextFile.media_type.startsWith('audio/') && !isTextMedia(nextFile);
     // Image transitions install target metadata geometry while the presentation shield preserves old pixels separately.
     // Non-image media waits for its own metadata path and starts with no image geometry.
     if (!rendersImage) {
@@ -369,6 +394,20 @@
     intrinsicHeight = 0;
   }
 
+  function syncTextPresented() {
+    clearWaitingTimer();
+    waitingForTarget = false;
+    mediaError = '';
+    recordViewerPresentation(transitionGeneration);
+    onPresented?.(renderedImageSource);
+  }
+
+  function syncTextError() {
+    clearWaitingTimer();
+    waitingForTarget = false;
+    mediaError = 'Media file could not be loaded. It may be missing from disk.';
+  }
+
   function playableMatchesCurrentSource(media: HTMLMediaElement) {
     const source = renderedFile.media_urls.content;
     if (!source) return false;
@@ -399,6 +438,29 @@
     videoPaused = video.paused;
     videoTime = video.currentTime;
     videoLength = Number.isFinite(video.duration) ? video.duration : 0;
+    videoHasSound = hasSound(video);
+  }
+
+  // Audio files have the browser's own controls, which share the volume.
+  $effect(() => {
+    for (const media of [videoElement, audioElement]) {
+      if (!media) continue;
+      media.volume = volume;
+      media.muted = muted;
+    }
+  });
+
+  function toggleMute() {
+    // Turning the sound on has to be audible, also after sliding down to zero.
+    setVolume(volume || 0.5, !silent);
+  }
+
+  function setVolume(nextVolume: number, nextMuted: boolean) {
+    if (nextVolume === volume && nextMuted === muted) return;
+    volume = nextVolume;
+    muted = nextMuted;
+    updateViewerSessionPreferences({ volume, muted });
+    showPlaybackControls();
   }
 
   function syncVideoPresented(event: Event) {
@@ -444,11 +506,11 @@
     return () => clearTimeout(timer);
   });
 
-  function seekComicAt(clientX: number, control: HTMLElement) {
+  function seekComicAt(event: MouseEvent, control: HTMLElement) {
     if (!comicEntered || comicPages <= 0 || !onComicPageSelect) return;
     const rect = control.getBoundingClientRect();
     if (!rect.width) return;
-    const ratio = Math.max(0, Math.min(0.999999, (clientX - rect.left) / rect.width));
+    const ratio = Math.max(0, Math.min(0.999999, pointOnRotated(rect, event.clientX, event.clientY, controlsRotation).x));
     onComicPageSelect(Math.min(comicPages - 1, Math.floor(ratio * comicPages)));
     showPlaybackControls();
   }
@@ -456,7 +518,7 @@
   function seekComic(event: MouseEvent) {
     restoreStageFocusAfterPointer(event);
     const control = event.currentTarget;
-    if (control instanceof HTMLElement) seekComicAt(event.clientX, control);
+    if (control instanceof HTMLElement) seekComicAt(event, control);
   }
 
   async function togglePlayback() {
@@ -484,8 +546,9 @@
     if (!playbackControlsActive) return;
     const rect = stageElement?.getBoundingClientRect();
     if (!rect) return;
-    const revealDistance = Math.min(160, Math.max(80, rect.height * 0.22));
-    if (event.clientY >= rect.bottom - revealDistance) showPlaybackControls();
+    const height = controlsSideways ? rect.width : rect.height;
+    const revealDistance = Math.min(160, Math.max(80, height * 0.22));
+    if (pointOnRotated(rect, event.clientX, event.clientY, controlsRotation).y >= 1 - revealDistance / height) showPlaybackControls();
   }
 
   function handleControlsPointerEnter(event: PointerEvent) {
@@ -502,8 +565,6 @@
   }
 
   function viewerPanLimits(nextZoom: number) {
-    const normalizedRotation = ((rotation % 360) + 360) % 360;
-    const quarterTurn = normalizedRotation === 90 || normalizedRotation === 270;
     const renderedWidth = (quarterTurn ? geometry.height : geometry.width) * nextZoom;
     const renderedHeight = (quarterTurn ? geometry.width : geometry.height) * nextZoom;
     const inset = isFullscreen ? 0 : 36;
@@ -741,6 +802,15 @@
     }
 
     const key = event.key.toLowerCase();
+    if (editor && key !== 'f') return;
+    if (textShown && key !== 'f') {
+      // Fitting, scaling and rotating are for pictures. Text scrolls instead.
+      if (textDocument?.scrollByKey(event)) {
+        event.preventDefault();
+        event.stopPropagation();
+      }
+      return;
+    }
     if (key === 's') {
       event.preventDefault();
       event.stopPropagation();
@@ -771,6 +841,12 @@
       rotateViewerAndReconcile('left');
       return;
     }
+    if (key === 'm' && (videoElement || audioElement)) {
+      event.preventDefault();
+      event.stopPropagation();
+      if (audioElement || videoHasSound) toggleMute();
+      return;
+    }
     if (event.key === '1') {
       event.preventDefault();
       event.stopPropagation();
@@ -791,19 +867,19 @@
     }
   }
 
-  function seekVideoAt(clientX: number, control: HTMLElement) {
+  function seekVideoAt(event: MouseEvent, control: HTMLElement) {
     const video = videoElement;
     if (!video || !videoLength) return;
     const rect = control.getBoundingClientRect();
     if (!rect.width) return;
-    video.currentTime = Math.max(0, Math.min(videoLength, ((clientX - rect.left) / rect.width) * videoLength));
+    video.currentTime = Math.max(0, Math.min(videoLength, pointOnRotated(rect, event.clientX, event.clientY, controlsRotation).x * videoLength));
     syncVideo();
   }
 
   function seekVideo(event: MouseEvent) {
     restoreStageFocusAfterPointer(event);
     const control = event.currentTarget;
-    if (control instanceof HTMLElement) seekVideoAt(event.clientX, control);
+    if (control instanceof HTMLElement) seekVideoAt(event, control);
   }
 
   function beginVideoSeek(event: PointerEvent) {
@@ -819,13 +895,13 @@
     video.pause();
     syncVideo();
     control.setPointerCapture(event.pointerId);
-    seekVideoAt(event.clientX, control);
+    seekVideoAt(event, control);
   }
 
   function dragVideoSeek(event: PointerEvent) {
     if (videoSeekPointerId !== event.pointerId) return;
     const control = event.currentTarget;
-    if (control instanceof HTMLElement) seekVideoAt(event.clientX, control);
+    if (control instanceof HTMLElement) seekVideoAt(event, control);
   }
 
   function restoreVideoSeekPlayback() {
@@ -842,7 +918,7 @@
     const control = event.currentTarget;
     videoSeekPointerId = undefined;
     if (control instanceof HTMLElement) {
-      seekVideoAt(event.clientX, control);
+      seekVideoAt(event, control);
       if (control.hasPointerCapture(event.pointerId)) control.releasePointerCapture(event.pointerId);
     }
     restoreVideoSeekPlayback();
@@ -896,6 +972,7 @@
           loop
           onclick={(event) => { void togglePlayback(); restoreStageFocusAfterPointer(event); }}
           onloadedmetadata={syncVideoPresented}
+          oncanplay={syncVideo}
           onerror={syncPlayableError}
           ontimeupdate={syncVideo}
           onplay={syncVideo}
@@ -905,9 +982,9 @@
       {:else if renderedFile.media_kind === 'audio' || renderedFile.media_type.startsWith('audio/')}
         <div class="audio-stage viewer-audio-stage" style={`transform: rotate(${rotation}deg);`}>
           <div class="audio-art"><Icon name="audio" size={42} /></div>
-          <audio bind:this={audioElement} src={renderedFile.media_urls.content} controls preload="auto" onloadedmetadata={syncAudioPresented} onerror={syncPlayableError}></audio>
+          <audio bind:this={audioElement} src={renderedFile.media_urls.content} controls preload="auto" onvolumechange={(event) => setVolume(event.currentTarget.volume, event.currentTarget.muted)} onloadedmetadata={syncAudioPresented} onerror={syncPlayableError}></audio>
         </div>
-      {:else}
+      {:else if !textShown}
         <canvas
           bind:this={freezeCanvasElement}
           class="viewer-image-freeze"
@@ -931,43 +1008,56 @@
     </div>
   </div>
 
+  {#if editor}
+    {@render editor()}
+  {:else if textShown}
+    {#key renderedFile.media_urls.content}
+      <TextDocument bind:this={textDocument} file={renderedFile} onReady={syncTextPresented} onError={syncTextError} />
+    {/key}
+  {/if}
+
   {#if comicAvailable && !comicEntered}
-    <button class="comic-read-button" type="button" style={comicReadStyle} disabled={comicLoading} aria-label="Read comic" onclick={(event) => { onToggleComic?.(); restoreStageFocusAfterPointer(event); }}>
-      <svg class="icon" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.55" aria-hidden="true">
-        <path d="M4.2 3.8h7.1a2 2 0 0 1 2 2v10.4H6.2a2 2 0 0 1-2-2V3.8Z"/>
-        <path d="M13.3 5.8h2.5v10.4h-7a2.6 2.6 0 0 0-2.6 0"/>
-      </svg>
-      <span>{comicLoading ? 'Loading comic…' : 'Read comic'}</span>
-      <svg class="icon enter-arrow" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.55" aria-hidden="true">
-        <path d="M4 10h11M11 6l4 4-4 4"/>
-      </svg>
-    </button>
-    {#if comicError}<div class="comic-error-overlay" role="alert">{comicError}</div>{/if}
+    <div class="viewer-controls-frame" style={controlsFrameStyle}>
+      <button class="comic-read-button" type="button" style={comicReadStyle} disabled={comicLoading} aria-label="Read comic" onclick={(event) => { onToggleComic?.(); restoreStageFocusAfterPointer(event); }}>
+        <svg class="icon" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.55" aria-hidden="true">
+          <path d="M4.2 3.8h7.1a2 2 0 0 1 2 2v10.4H6.2a2 2 0 0 1-2-2V3.8Z"/>
+          <path d="M13.3 5.8h2.5v10.4h-7a2.6 2.6 0 0 0-2.6 0"/>
+        </svg>
+        <span>{comicLoading ? 'Loading comic…' : 'Read comic'}</span>
+        <svg class="icon enter-arrow" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.55" aria-hidden="true">
+          <path d="M4 10h11M11 6l4 4-4 4"/>
+        </svg>
+      </button>
+      {#if comicError}<div class="comic-error-overlay" role="alert">{comicError}</div>{/if}
+    </div>
   {/if}
 
   {#if renderedFile.media_kind === 'video' || comicEntered}
-    <!-- Pointer entry keeps transient controls visible; onfocusin is the keyboard/focus equivalent. -->
-    <!-- svelte-ignore a11y_no_static_element_interactions -->
-    <div class="lightbox-video-controls" class:comic-controls={comicEntered} class:is-idle={playbackControlsIdle} onpointerenter={handleControlsPointerEnter} onfocusin={showPlaybackControls}>
-      {#if comicEntered}
-        <button class="video-play comic-exit" type="button" aria-label="Exit comic (Space)" onclick={(event) => { onToggleComic?.(); restoreStageFocusAfterPointer(event); }}>
-          <Icon name="close" size={13} /><span>Space</span>
-        </button>
-        <span class="video-time">{comicPage + 1}</span>
-        <button class="video-progress" type="button" aria-label="Seek comic page" onclick={seekComic}>
-          <span style={`width: ${comicProgress}%`}></span>
-        </button>
-        <span class="video-time">{comicPages}</span>
-      {:else}
-        <button class="video-play" type="button" aria-label={videoPaused ? 'Play video' : 'Pause video'} onclick={(event) => { void togglePlayback(); restoreStageFocusAfterPointer(event); }}>
-          <Icon name={videoPaused ? 'play' : 'pause'} size={14} />
-        </button>
-        <span class="video-time">{clock(videoTime)}</span>
-        <button class="video-progress" type="button" aria-label="Seek video" onclick={seekVideo} onpointerdown={beginVideoSeek} onpointermove={dragVideoSeek} onpointerup={endVideoSeek} onpointercancel={endVideoSeek} onlostpointercapture={loseVideoSeekCapture}>
-          <span style={`width: ${videoProgress}%`}></span>
-        </button>
-        <span class="video-time">{videoLength ? clock(videoLength) : (mediaDuration(renderedFile) || '0:00')}</span>
-      {/if}
+    <div class="viewer-controls-frame" style={controlsFrameStyle}>
+      <!-- Pointer entry keeps transient controls visible; onfocusin is the keyboard/focus equivalent. -->
+      <!-- svelte-ignore a11y_no_static_element_interactions -->
+      <div class="lightbox-video-controls" class:comic-controls={comicEntered} class:is-idle={playbackControlsIdle} onpointerenter={handleControlsPointerEnter} onfocusin={showPlaybackControls}>
+        {#if comicEntered}
+          <button class="video-play comic-exit" type="button" aria-label="Exit comic (Space)" onclick={(event) => { onToggleComic?.(); restoreStageFocusAfterPointer(event); }}>
+            <Icon name="close" size={13} /><span>Space</span>
+          </button>
+          <span class="video-time">{comicPage + 1}</span>
+          <button class="video-progress" type="button" aria-label="Seek comic page" onclick={seekComic}>
+            <span style={`width: ${comicProgress}%`}></span>
+          </button>
+          <span class="video-time">{comicPages}</span>
+        {:else}
+          <button class="video-play" type="button" aria-label={videoPaused ? 'Play video' : 'Pause video'} onclick={(event) => { void togglePlayback(); restoreStageFocusAfterPointer(event); }}>
+            <Icon name={videoPaused ? 'play' : 'pause'} size={14} />
+          </button>
+          <span class="video-time">{clock(videoTime)}</span>
+          <button class="video-progress" type="button" aria-label="Seek video" onclick={seekVideo} onpointerdown={beginVideoSeek} onpointermove={dragVideoSeek} onpointerup={endVideoSeek} onpointercancel={endVideoSeek} onlostpointercapture={loseVideoSeekCapture}>
+            <span style={`width: ${videoProgress}%`}></span>
+          </button>
+          <span class="video-time">{videoLength ? clock(videoLength) : (mediaDuration(renderedFile) || '0:00')}</span>
+          {#if videoHasSound}<VolumeControl {volume} {silent} onToggle={toggleMute} onVolume={(next) => setVolume(next, false)} onPointerDone={restoreStageFocusAfterPointer} />{/if}
+        {/if}
+      </div>
     </div>
   {/if}
 
@@ -976,6 +1066,7 @@
   {#if navigationError}<div class="viewer-media-error" role="alert">Unable to navigate: {navigationError}</div>{/if}
   {#if fitModeFeedback}<div class="viewer-mode-feedback" role="status" aria-live="polite">{fitModeFeedback}</div>{/if}
 
+  {#if !editor}
   <div class="viewer-mode-controls" aria-label="Viewer display controls">
     <button type="button" class="viewer-mode-button" class:active={fitMode === 'fit_window'} aria-label="Fit to window" title="Fit to window (1)" onclick={(event) => { setFitMode('fit_window', true); restoreStageFocusAfterPointer(event); }}>1</button>
     <button type="button" class="viewer-mode-button" aria-label="Cycle fit mode" title="Cycle fit mode (V)" onclick={(event) => { cycleFitMode(); restoreStageFocusAfterPointer(event); }}>V</button>
@@ -987,6 +1078,7 @@
 
   <button class="lightbox-nav-arrow prev" type="button" title={`Previous ${navigationUnit} (←)`} aria-label={`Previous ${navigationUnit}`} onclick={(event) => { onPrev(); restoreStageFocusAfterPointer(event); }}><Icon name="chev_left" size={20} /></button>
   <button class="lightbox-nav-arrow next" type="button" title={`Next ${navigationUnit} (→)`} aria-label={`Next ${navigationUnit}`} onclick={(event) => { onNext(); restoreStageFocusAfterPointer(event); }}><Icon name="chev_right" size={20} /></button>
+  {/if}
 </div>
 
 <style>

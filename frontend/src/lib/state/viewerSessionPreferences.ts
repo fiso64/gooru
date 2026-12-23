@@ -12,6 +12,8 @@ export interface ViewerSessionPreferences {
   rotation: ViewerRotation;
   fitMode: ViewerFitMode;
   scaling: ViewerScaling;
+  volume: number;
+  muted: boolean;
 }
 
 type StoredViewerSessionPreferences = {
@@ -20,6 +22,8 @@ type StoredViewerSessionPreferences = {
   rotation?: ViewerRotation;
   fitMode?: ViewerFitMode | 'screen';
   scaling?: ViewerScaling;
+  volume?: number;
+  muted?: boolean;
 };
 type SessionStorage = Pick<Storage, 'getItem' | 'setItem'>;
 
@@ -46,6 +50,8 @@ function isStoredViewerSessionPreferences(value: unknown): value is StoredViewer
     parsed.fitMode !== 'actual'
   ) return false;
   if (parsed.scaling !== undefined && parsed.scaling !== 'smooth' && parsed.scaling !== 'nearest') return false;
+  if (parsed.volume !== undefined && !(typeof parsed.volume === 'number' && parsed.volume >= 0 && parsed.volume <= 1)) return false;
+  if (parsed.muted !== undefined && typeof parsed.muted !== 'boolean') return false;
   return true;
 }
 
@@ -66,6 +72,8 @@ function parseStoredPreferences(storage: SessionStorage | undefined): Partial<Vi
   if (parsed.fitMode === 'screen') preferences.fitMode = 'fit_window';
   else if (parsed.fitMode === 'fit_window' || parsed.fitMode === 'fit_down_only' || parsed.fitMode === 'original_size_if_fit' || parsed.fitMode === 'actual') preferences.fitMode = parsed.fitMode;
   if (parsed.scaling === 'smooth' || parsed.scaling === 'nearest') preferences.scaling = parsed.scaling;
+  if (parsed.volume !== undefined) preferences.volume = parsed.volume;
+  if (parsed.muted !== undefined) preferences.muted = parsed.muted;
   return preferences;
 }
 

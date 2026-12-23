@@ -32,11 +32,7 @@ var userCreateAdminCmd = &cobra.Command{
 		if strings.TrimSpace(userCreateAdminFlags.username) == "" {
 			return errors.New("--username is required")
 		}
-		dbPath, err := configuredDatabasePath()
-		if err != nil {
-			return fmt.Errorf("failed to get db path: %w", err)
-		}
-		cfg, err := serve.LoadConfig(configPath, dbPath, serve.Overrides{DatabasePath: databasePath})
+		_, cfg, err := loadLayeredConfig(serve.Overrides{DatabasePath: databasePath})
 		if err != nil {
 			return err
 		}

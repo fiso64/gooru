@@ -61,6 +61,14 @@ func (c *Client) buildQueryASTWith(ast *query.Expression, builder querySQLBuilde
 	if err != nil {
 		return "", nil, fmt.Errorf("could not fetch tag statistics for query optimization: %w", err)
 	}
+	kinds, err := c.store.KindFacets()
+	if err != nil {
+		return "", nil, err
+	}
+	for _, kind := range kinds {
+		tagCounts[query.AllFiles+strings.ToLower(kind.Tag)] = kind.Count
+		tagCounts[query.AllFiles] += kind.Count
+	}
 	sqlQuery, args := builder(ast, tagCounts)
 	return sqlQuery, args, nil
 }
@@ -513,7 +521,7 @@ func (c *Client) KindFacetsByQuery(expression string, verbose bool) ([]types.Tag
 	if exclusions, ok := parseSimpleUserTagFacetExclusions(expression); ok {
 		return c.kindFacetsForUserTagExclusions(exclusions)
 	}
-	sqlQuery, args, err := c.buildLocationQuery(expression)
+	sqlQuery, args, err := c.buildQueryWith(expression, query.BuildAllLocations)
 	if err != nil {
 		return nil, err
 	}
@@ -565,7 +573,7 @@ func (c *Client) CreateSavedSearch(item types.SavedSearch) (types.SavedSearch, e
 }
 
 func (c *Client) UpdateSavedSearch(item types.SavedSearch) (types.SavedSearch, error) {
-	return c.store.UpdateSavedSearch(item)
+	return c.store.UpdateSavedSearch(item, query.RenameSavedSearch)
 }
 
 func (c *Client) DeleteSavedSearch(userID string, id string) (bool, error) {
@@ -590,6 +598,15 @@ func (c *Client) GetAllTagsWithCounts() ([]types.TagWithCount, error) {
 // GetTagsWithCounts retrieves tags and counts, optionally bounded by limit.
 func (c *Client) GetTagsWithCounts(limit int) ([]types.TagWithCount, error) {
 	return c.store.GetTagsWithCounts(limit)
+}
+
+// CountTags returns the total number of tags GetTags (or GetTagsWithCounts,
+// when counts is true) would return without a limit.
+func (c *Client) CountTags(counts bool) (int, error) {
+	if counts {
+		return c.store.CountTagsWithCounts()
+	}
+	return c.store.CountTags()
 }
 
 // GetFilesInfoByQueryAround resolves both sides of a file within the complete
