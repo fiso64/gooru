@@ -180,11 +180,13 @@ test('rapid navigation bounds expensive image predecodes', async ({ page }) => {
     state.__viewerDecodeMax = 0;
   });
 
-  await page.keyboard.press('ArrowRight');
-  await page.keyboard.press('ArrowRight');
-  await page.keyboard.press('ArrowRight');
-  await page.keyboard.press('ArrowRight');
-  await page.keyboard.press('ArrowRight');
+  // Sent from the page: on a busy machine, separate presses are too far apart to be a burst.
+  await page.evaluate(async () => {
+    for (let press = 0; press < 5; press += 1) {
+      (document.activeElement ?? document.body).dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowRight', code: 'ArrowRight', bubbles: true, cancelable: true }));
+      await new Promise((resolve) => setTimeout(resolve));
+    }
+  });
   await expect(page.getByRole('dialog', { name: 'sixth.jpg' })).toBeVisible();
   await page.waitForTimeout(200);
 
