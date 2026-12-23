@@ -4,7 +4,7 @@
 
 ### Added
 
-- Smart search finds photos, GIFs, videos and comics by a description such as "red car at night", and **Find similar** in the viewer finds files that look like the open one. The search bar asks once whether to turn it on, and it can be changed under Settings, in **Library**. It runs entirely on the server. Turning it on downloads a 1.4 GB model once; after turning it off, the settings offer to delete the model and the index.
+- Smart search finds photos, GIFs, videos and comics by a description such as "red car at night", and **Find similar** on a file in the library or in the viewer finds files that look like the open one. The search bar asks once whether to turn it on, and it can be changed under Settings, in **Library**. It runs entirely on the server. Turning it on downloads a 1.4 GB model once; after turning it off, the settings offer to delete the model and the index.
 
 ### Changed
 

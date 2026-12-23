@@ -18,7 +18,7 @@
   import { ApiClient, ApiError } from '$lib/api/client';
   import { createFileDownload, type FileDownloadSelector } from '$lib/api/fileDownloads';
   import { createFileSelection, deleteFileSelection, fileSelectionMembers } from '$lib/api/fileSelections';
-  import { hasSmartTerm } from '$lib/search/tokens';
+  import { hasSmartTerm, similarTo } from '$lib/search/tokens';
   import { authState } from '$lib/stores/auth';
   import { runtimeConfig } from '$lib/stores/runtimeConfig';
   import { createFileCountQuery, createFileFacetsQuery, createFilesQuery, createFileRemovalMutation, createFilesRemovalMutation, createTagMutation, pageTokenOffset, type FileSort } from '$lib/queries/files';
@@ -1047,6 +1047,7 @@
         pageCount={pagedPageCount}
         bind:loadMoreSentinel
         onOpen={(file, files) => library.openPreview(file, files, pagedMode ? (library.page - 1) * $runtimeConfig.itemsPerPage : retainedStartIndex, $runtimeConfig.itemsPerPage)}
+        onFindSimilar={(file) => library.runTagSearch(similarTo(file.id))}
         onToggleSelect={library.toggleSelect}
         onExtendSelection={library.extendSelection}
         onSelectAll={selectAllFiles}

@@ -73,10 +73,22 @@ test('the text search bar shows the description and names the other terms', asyn
 test('the viewer finds similar files', async ({ page }) => {
   await openApp(page, '/');
   await page.getByRole('button', { name: 'Preview wave.png' }).click();
-  await page.getByRole('button', { name: 'Find similar' }).click();
+  await page.getByRole('button', { name: 'Find similar', exact: true }).click();
   await expect.poll(() => query(page)).toBe('@similar_to:file_one');
   await expect(page.locator('.lightbox-rail')).toHaveCount(0);
   await expect(page.getByText('similar files')).toBeVisible();
+});
+
+test('a file in the grid finds similar ones, but not while selecting', async ({ page }) => {
+  await openApp(page, '/');
+  const button = page.getByRole('button', { name: 'Find similar to wave.png' });
+  const checkbox = page.getByRole('checkbox', { name: 'Select wave.png' });
+  await checkbox.click();
+  await expect(button).toHaveCount(0);
+  await page.getByRole('checkbox', { name: 'Deselect wave.png' }).click();
+  await button.click();
+  await expect.poll(() => query(page)).toBe('@similar_to:file_one');
+  await expect(page.locator('.lightbox-rail')).toHaveCount(0);
 });
 
 test('without smart search there is no sign of it', async ({ page }) => {

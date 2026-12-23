@@ -10,6 +10,7 @@
   import { ApiClient } from '$lib/api/client';
   import { hasRuntimeCapability, runtimeCapability, runtimeConfig } from '$lib/stores/runtimeConfig';
   import { readViewerSessionPreferences, updateViewerSessionPreferences } from '$lib/state/viewerSessionPreferences';
+  import { canFindSimilar } from '$lib/utils/media';
   import { similarTo } from '$lib/search/tokens';
   import { keepTextDraft } from '$lib/state/textDrafts';
   import { maxEditableBytes } from '$lib/utils/editableText';
@@ -507,7 +508,7 @@
     <a bind:this={openOriginalLink} class="g-btn g-btn-ghost" href={file.media_urls.content} target="_blank" rel="noreferrer" title="Open original in new tab (O)" aria-label={`Open original ${file.name}`}>
       <Icon name="external" size={16} />
     </a>
-    {#if hasRuntimeCapability($runtimeConfig, runtimeCapability.smartSearch) && ['photo', 'gif', 'video', 'comic'].includes(file.media_kind ?? '')}
+    {#if hasRuntimeCapability($runtimeConfig, runtimeCapability.smartSearch) && canFindSimilar(file)}
       <button class="g-btn g-btn-ghost" type="button" title="Find similar" aria-label="Find similar" onclick={() => leaving(() => onTagSearch(similarTo(file.id)))}><Icon name="similar" size={16} /></button>
     {/if}
     <ExternalLinksMenu {file} comicPage={comicEntered ? comicPageIndex : undefined} />

@@ -5,20 +5,21 @@
   import { mediaDimensions, mediaDuration } from '$lib/utils/format';
   import { activateNearViewport } from '$lib/utils/viewportActivation';
   import { activeHoverPreviewID } from '$lib/stores/hoverPreview';
-  import { runtimeConfig } from '$lib/stores/runtimeConfig';
+  import { hasRuntimeCapability, runtimeCapability, runtimeConfig } from '$lib/stores/runtimeConfig';
   import TextThumbnail from './TextThumbnail.svelte';
-  import { isAnimatedGif, isTextMedia } from '$lib/utils/media';
+  import { canFindSimilar, isAnimatedGif, isTextMedia } from '$lib/utils/media';
   import type { FileItem } from '$lib/api/types';
 
   const hoverDwellMs = 150;
 
   let {
     file, cardWidth, cardHeight = cardWidth, fitMedia = false, mediaInset = 0, pixelRatio, viewportRoot, selected,
-    selectionActive, onOpen, onToggleSelect, onThumbnailAspect, onGridKeydown
+    selectionActive, onOpen, onToggleSelect, onFindSimilar, onThumbnailAspect, onGridKeydown
   } = $props<{
     file: FileItem; cardWidth: number; cardHeight?: number; fitMedia?: boolean; mediaInset?: number; pixelRatio: number; viewportRoot?: Element;
     selected: boolean; selectionActive: boolean; onOpen: (file: FileItem) => void;
     onToggleSelect: (file: FileItem, range: boolean) => void;
+    onFindSimilar?: (file: FileItem) => void;
     onThumbnailAspect?: (fileID: string, aspect: number) => void;
     onGridKeydown?: (event: KeyboardEvent) => void;
   }>();
@@ -183,6 +184,7 @@
     <span class="thumb-meta"><span class="thumb-meta-name">{file.name}</span><span>{mediaDimensions(file)}</span></span>
   </button>
   <button class={`thumb-checkbox${selected ? ' is-selected' : ''}`} type="button" role="checkbox" aria-checked={selected} aria-label={`${selected ? 'Deselect' : 'Select'} ${file.name}`} onclick={(event) => onToggleSelect(file, event.shiftKey)}>{#if selected}<Icon name="check" size={12} active />{/if}</button>
+  {#if onFindSimilar && !selectionActive && hasRuntimeCapability($runtimeConfig, runtimeCapability.smartSearch) && canFindSimilar(file)}<button class="thumb-similar" type="button" aria-label={`Find similar to ${file.name}`} title="Find similar" onclick={() => onFindSimilar(file)}><Icon name="similar" size={13} /></button>{/if}
   {#if selectionActive}<button class="thumb-preview" type="button" aria-label={`Preview ${file.name}`} title="Preview" onclick={() => onOpen(file)}><Icon name="search" size={13} /></button>{/if}
 </article>
 

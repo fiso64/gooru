@@ -136,10 +136,44 @@
   color: transparent;
 }
 
+.thumb-similar {
+  position: absolute;
+  z-index: 4;
+  top: 6px;
+  left: 32px;
+  display: grid;
+  place-items: center;
+  width: 20px;
+  height: 20px;
+  padding: 0;
+  border: 1.5px solid rgba(255, 255, 255, 0.55);
+  border-radius: 4px;
+  background: rgba(0, 0, 0, 0.76);
+  color: #fff;
+  cursor: pointer;
+  opacity: 0;
+  transition: opacity .12s, background .12s, border-color .12s;
+}
+
+.thumb-similar:hover {
+  border-color: var(--accent);
+  background: var(--accent);
+  color: var(--accent-ink);
+}
+
+.thumb:hover .thumb-similar,
+.thumb-similar:focus-visible,
 .thumb:hover .thumb-checkbox,
 .thumb.is-selected .thumb-checkbox,
 .thumb-checkbox.is-selected {
   opacity: 1;
+}
+
+/* Without hover it would be an invisible button. */
+@media (hover: none) {
+  .thumb-similar {
+    display: none;
+  }
 }
 
 .thumb.is-selected .thumb-checkbox,
