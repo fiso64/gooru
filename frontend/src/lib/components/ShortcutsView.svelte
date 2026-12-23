@@ -17,6 +17,7 @@
       { keys: ['f'], description: 'Search filenames' },
       ...(hasRuntimeCapability($runtimeConfig, runtimeCapability.smartSearch) ? [{ keys: ['Alt', 's'], description: 'Toggle smart search in the search bar' }] : []),
       { keys: ['b'], description: 'Save current search' },
+      { keys: ['p'], description: 'Open settings' },
       { keys: ['⇧', 'PageUp'], description: 'Previous page' },
       { keys: ['⇧', 'PageDown'], description: 'Next page' },
       { keys: ['?'], description: 'Show shortcuts' }

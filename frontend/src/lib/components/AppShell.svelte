@@ -253,6 +253,12 @@
       onCreateSavedSearch();
       return;
     }
+    if (matchesShortcut(event, 'p') && !document.querySelector('[role="dialog"]')) {
+      event.preventDefault();
+      event.stopPropagation();
+      navigate('settings');
+      return;
+    }
     if (!/^[1-9]$/.test(event.key) || document.querySelector('.lightbox[role="dialog"]')) return;
 
     const index = Number(event.key) - 1;
