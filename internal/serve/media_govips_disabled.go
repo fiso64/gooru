@@ -6,6 +6,8 @@ import "io"
 
 type govipsDisabledThumbnailer struct{}
 
+func keepDecodedImagesInMemory() {}
+
 func newPrimaryImageThumbnailer() Thumbnailer {
 	return govipsDisabledThumbnailer{}
 }

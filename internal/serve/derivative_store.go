@@ -2,6 +2,9 @@ package serve
 
 import (
 	"bytes"
+	"crypto/hmac"
+	"crypto/sha256"
+	"encoding/hex"
 	"errors"
 	"fmt"
 	"io"
@@ -13,7 +16,12 @@ import (
 	"gooru.local/internal/encryptedfile"
 )
 
-const encryptedDerivativeNamespace = "protected-v1"
+const (
+	encryptedDerivativeNamespace = "protected-v2"
+	// The first one named its files so that they could be guessed.
+	guessableDerivativeNamespace = "protected-v1"
+	derivativeTempPrefix         = ".gooru-derivative-"
+)
 
 type derivativeGenerator func(io.Writer) error
 
@@ -33,6 +41,8 @@ func (a *derivativeArtifact) Close() error {
 	return a.close()
 }
 
+// derivativeStore keeps generated pictures. What callers pass is an identity,
+// not a place: each store decides itself what its files are called.
 type derivativeStore interface {
 	GetOrGenerate(relativePath string, generate derivativeGenerator) (*derivativeArtifact, error)
 }
@@ -121,7 +131,7 @@ func (s *persistentDerivativeStore) GetOrGenerate(relativePath string, generate 
 	if err := os.MkdirAll(filepath.Dir(path), 0700); err != nil {
 		return nil, err
 	}
-	tmp, err := os.CreateTemp(filepath.Dir(path), ".gooru-derivative-*")
+	tmp, err := os.CreateTemp(filepath.Dir(path), derivativeTempPrefix+"*")
 	if err != nil {
 		return nil, err
 	}
@@ -147,23 +157,35 @@ func (s *persistentDerivativeStore) GetOrGenerate(relativePath string, generate 
 }
 
 type encryptedDerivativeStore struct {
-	root string
-	key  []byte
+	root    string
+	key     []byte
+	nameKey []byte
 	derivativePathLocker
 }
 
 func newEncryptedDerivativeStore(root string, key []byte) *encryptedDerivativeStore {
+	// HMAC as a derivation: the names get a key that is good for nothing else.
+	mac := hmac.New(sha256.New, key)
+	mac.Write([]byte("gooru derivative names"))
 	return &encryptedDerivativeStore{
-		root: filepath.Join(root, encryptedDerivativeNamespace),
-		key:  append([]byte(nil), key...),
+		root:    filepath.Join(root, encryptedDerivativeNamespace),
+		key:     append([]byte(nil), key...),
+		nameKey: mac.Sum(nil),
 	}
 }
 
+// path says where a picture is kept. relativePath is a hash that anybody can
+// compute who has the file; as a name, it would tell them that the library has
+// it too. With the key in it, the name says nothing.
+func (s *encryptedDerivativeStore) path(relativePath string) string {
+	mac := hmac.New(sha256.New, s.nameKey)
+	mac.Write([]byte(filepath.ToSlash(filepath.Clean(relativePath))))
+	name := hex.EncodeToString(mac.Sum(nil))
+	return filepath.Join(s.root, name[:2], name+filepath.Ext(relativePath))
+}
+
 func (s *encryptedDerivativeStore) GetOrGenerate(relativePath string, generate derivativeGenerator) (*derivativeArtifact, error) {
-	path, err := derivativePath(s.root, relativePath)
-	if err != nil {
-		return nil, err
-	}
+	path := s.path(relativePath)
 	if artifact, err := s.open(path, "hit"); err == nil {
 		return artifact, nil
 	}
@@ -194,7 +216,7 @@ func (s *encryptedDerivativeStore) GetOrGenerate(relativePath string, generate d
 	if err := generate(&plain); err != nil {
 		return nil, err
 	}
-	tmp, err := os.CreateTemp(filepath.Dir(path), ".gooru-derivative-encrypted-*")
+	tmp, err := os.CreateTemp(filepath.Dir(path), derivativeTempPrefix+"encrypted-*")
 	if err != nil {
 		return nil, err
 	}

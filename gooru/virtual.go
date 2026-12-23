@@ -37,7 +37,7 @@ func resolveIfVirtual(absPath string) (string, bool, error) {
 			}
 
 			command := fmt.Sprintf("RESOLVE %s\n", vfsPath)
-			response, err := ipc.SendIPCCommand(mount.Port, command)
+			response, err := ipc.SendIPCCommand(mount.ID, command)
 			if err != nil {
 				return "", true, fmt.Errorf("could not communicate with mount at '%s': %w", mount.MountPoint, err)
 			}

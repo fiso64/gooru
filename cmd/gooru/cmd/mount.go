@@ -3,15 +3,11 @@
 package cmd
 
 import (
-	"bufio"
 	"crypto/sha1"
 	"encoding/hex"
-	"encoding/json"
 	"fmt"
 	"io"
-	"net"
 	"os"
-	"os/exec"
 	"os/signal"
 	"path/filepath"
 	"runtime"
@@ -21,9 +17,9 @@ import (
 
 	"github.com/spf13/cobra"
 	"github.com/winfsp/cgofuse/fuse"
-	"gooru.local/cmd/gooru/config"
 	"gooru.local/cmd/gooru/display"
 	"gooru.local/gooru"
+	"gooru.local/internal/childproc"
 	"gooru.local/internal/ipc"
 	"gooru.local/internal/mount"
 	"gooru.local/types"
@@ -75,32 +71,15 @@ This feature requires a FUSE implementation to be installed on your system:
 		}
 
 		// 2. Setup IPC and runtime registration
-		listener, err := net.Listen("tcp", "127.0.0.1:0")
-		if err != nil {
-			return fmt.Errorf("could not start IPC listener: %w", err)
-		}
-		defer listener.Close()
-		port := listener.Addr().(*net.TCPAddr).Port
-
-		runDir, err := config.GetRunDirPath()
-		if err != nil {
-			return fmt.Errorf("could not get runtime directory: %w", err)
-		}
-
-		mountID := generateMountID(mountpoint)
-		runtimeFile := filepath.Join(runDir, mountID+".json")
-
-		mountInfo := types.MountInfo{
+		registration, err := ipc.Register(types.MountInfo{
 			PID:        os.Getpid(),
 			MountPoint: mountpoint,
-			Port:       port,
-			ID:         mountID,
+			ID:         generateMountID(mountpoint),
+		})
+		if err != nil {
+			return err
 		}
-
-		if err := writeRuntimeFile(runtimeFile, mountInfo); err != nil {
-			return fmt.Errorf("could not write runtime file: %w", err)
-		}
-		defer os.Remove(runtimeFile) // Cleanup on exit
+		defer registration.Close()
 
 		// 3. Get initial file list
 		fmt.Println("Querying database for initial file list...")
@@ -118,7 +97,7 @@ This feature requires a FUSE implementation to be installed on your system:
 		host := fuse.NewFileSystemHost(vfs)
 
 		// 5. Start IPC Server
-		go serveIPC(listener, vfs)
+		go registration.Serve(vfs)
 
 		// 6. Setup signal handling for graceful unmount
 		sigChan := make(chan os.Signal, 1)
@@ -129,7 +108,6 @@ This feature requires a FUSE implementation to be installed on your system:
 		}()
 
 		fmt.Printf("Mounting filesystem at '%s'.\n", mountpoint)
-		fmt.Printf("IPC server listening on 127.0.0.1:%d.\n", port)
 		fmt.Println("Press Ctrl-C to unmount.")
 
 		// This helper will be called in a goroutine before the blocking mount call.
@@ -176,16 +154,16 @@ func init() {
 }
 
 func openExplorer(path string) error {
-	var cmd *exec.Cmd
+	var cmd *childproc.Cmd
 	switch runtime.GOOS {
 	case "windows":
 		// Use `cmd /C start` for robustness, especially with drive letters.
 		// The empty string "" is for the title argument to the start command.
-		cmd = exec.Command("cmd", "/C", "start", "", path)
+		cmd = childproc.Command("cmd", "/C", "start", "", path)
 	case "darwin":
-		cmd = exec.Command("open", path)
+		cmd = childproc.Command("open", path)
 	default: // linux, freebsd, openbsd, netbsd
-		cmd = exec.Command("xdg-open", path)
+		cmd = childproc.Command("xdg-open", path)
 	}
 	return cmd.Start()
 }
@@ -260,69 +238,4 @@ func generateMountID(absPath string) string {
 	hasher := sha1.New()
 	hasher.Write([]byte(absPath))
 	return hex.EncodeToString(hasher.Sum(nil))[:12]
-}
-
-func writeRuntimeFile(path string, info types.MountInfo) error {
-	data, err := json.MarshalIndent(info, "", "  ")
-	if err != nil {
-		return err
-	}
-	return os.WriteFile(path, data, 0644)
-}
-
-func serveIPC(listener net.Listener, vfs *mount.GooruVFS) {
-	for {
-		conn, err := listener.Accept()
-		if err != nil {
-			// Listener was closed, so exit.
-			return
-		}
-		go handleIPCConnection(conn, vfs)
-	}
-}
-
-func handleIPCConnection(conn net.Conn, vfs *mount.GooruVFS) {
-	defer conn.Close()
-	reader := bufio.NewReader(conn)
-	for {
-		line, err := reader.ReadString('\n')
-		if err != nil {
-			return // e.g., client disconnected
-		}
-		line = strings.TrimSpace(line)
-		parts := strings.SplitN(line, " ", 2)
-		cmd := parts[0]
-
-		switch cmd {
-		case "PING":
-			conn.Write([]byte("PONG\n"))
-		case "GET_QUERY":
-			query := vfs.GetCurrentQuery()
-			fmt.Fprintf(conn, "OK %s\n", query)
-		case "SET_QUERY":
-			if len(parts) < 2 {
-				conn.Write([]byte("ERROR missing query expression\n"))
-				continue
-			}
-			query := parts[1]
-			if err := vfs.UpdateQuery(query); err != nil {
-				fmt.Fprintf(conn, "ERROR %v\n", err)
-			} else {
-				conn.Write([]byte("OK\n"))
-			}
-		case "RESOLVE":
-			if len(parts) < 2 {
-				conn.Write([]byte("ERROR missing virtual path\n"))
-				continue
-			}
-			vpath := parts[1]
-			if realPath, ok := vfs.ResolveVirtualPath(vpath); ok {
-				fmt.Fprintf(conn, "OK %s\n", realPath)
-			} else {
-				conn.Write([]byte("ERROR not found\n"))
-			}
-		default:
-			conn.Write([]byte("ERROR unknown command\n"))
-		}
-	}
 }

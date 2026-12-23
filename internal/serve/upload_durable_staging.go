@@ -7,6 +7,7 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"time"
 )
@@ -59,6 +60,59 @@ func prepareDurableUploadStagingDir(root, operationID string) (string, error) {
 	return operationDir, nil
 }
 
+// newDurableUploadRequestDir makes the folder that one request stages its files
+// in. cleanupDurableUploadStagingDirs removes it, and the operation's folder
+// with the last request in it, which may be right before this one is added.
+func newDurableUploadRequestDir(root, operationID string) (string, error) {
+	for attempt := 0; ; attempt++ {
+		operationDir, err := prepareDurableUploadStagingDir(root, operationID)
+		if err != nil {
+			return "", err
+		}
+		dir, err := os.MkdirTemp(operationDir, "request-")
+		if errors.Is(err, os.ErrNotExist) && attempt < 10 {
+			continue
+		}
+		return dir, err
+	}
+}
+
+// removeDurableUploadRequestDir removes the folder of a request that staged
+// nothing after all.
+func removeDurableUploadRequestDir(dir string) {
+	_ = os.RemoveAll(dir)
+	_ = os.Remove(filepath.Dir(dir))
+}
+
+// removeEmptyUploadStaging clears the folders that earlier versions left behind
+// after each upload.
+func removeEmptyUploadStaging(targets []UploadTarget) {
+	for _, target := range targets {
+		if strings.TrimSpace(target.Path) == "" {
+			continue
+		}
+		root := filepath.Join(target.Path, durableUploadStagingRootName)
+		if info, err := os.Lstat(root); err != nil || !info.IsDir() {
+			continue
+		}
+		operations, _ := os.ReadDir(root)
+		for _, operation := range operations {
+			if !operation.IsDir() || !validDurableUploadOperationID(operation.Name()) {
+				continue
+			}
+			operationDir := filepath.Join(root, operation.Name())
+			requests, _ := os.ReadDir(operationDir)
+			for _, request := range requests {
+				if request.IsDir() && strings.HasPrefix(request.Name(), "request-") {
+					_ = os.Remove(filepath.Join(operationDir, request.Name()))
+				}
+			}
+			// Neither goes away while there is something in it.
+			_ = os.Remove(operationDir)
+		}
+	}
+}
+
 func validDurableUploadOperationID(operationID string) bool {
 	return strings.HasPrefix(operationID, "operation-") && filepath.Base(operationID) == operationID && !strings.ContainsAny(operationID, `/\\`)
 }
@@ -72,11 +126,7 @@ func (s *Server) stageDurableMultipartUpload(r *http.Request, operationID string
 	if err != nil {
 		return nil, nil, multipartUploadError{code: "invalid_upload_target", message: err.Error(), err: err}
 	}
-	initialOperationDir, err := prepareDurableUploadStagingDir(stagingTarget.Path, operationID)
-	if err != nil {
-		return nil, nil, multipartUploadError{message: "failed to prepare upload staging directory", err: err}
-	}
-	initialDir, err := os.MkdirTemp(initialOperationDir, "request-")
+	initialDir, err := newDurableUploadRequestDir(stagingTarget.Path, operationID)
 	if err != nil {
 		return nil, nil, multipartUploadError{message: "failed to prepare upload staging directory", err: err}
 	}
@@ -100,7 +150,7 @@ func (s *Server) stageDurableMultipartUpload(r *http.Request, operationID string
 			removeStreamedUploads(streamed)
 			removeSavedUploads(saved)
 			for _, dir := range stagingDirs {
-				_ = os.RemoveAll(dir)
+				removeDurableUploadRequestDir(dir)
 			}
 		}
 	}()
@@ -188,11 +238,7 @@ func (s *Server) stageDurableMultipartUpload(r *http.Request, operationID string
 	}
 	targetDir := initialDir
 	if filepath.Clean(stagingTarget.Path) != filepath.Clean(target.Path) {
-		targetOperationDir, err := prepareDurableUploadStagingDir(target.Path, operationID)
-		if err != nil {
-			return nil, saved, multipartUploadError{message: "failed to prepare upload staging directory", err: err}
-		}
-		targetDir, err = os.MkdirTemp(targetOperationDir, "request-")
+		targetDir, err = newDurableUploadRequestDir(target.Path, operationID)
 		if err != nil {
 			return nil, saved, multipartUploadError{message: "failed to prepare upload staging directory", err: err}
 		}
@@ -248,7 +294,7 @@ func (s *Server) stageDurableMultipartUpload(r *http.Request, operationID string
 		if destinationErr != nil {
 			return nil, saved, uploadFileError{name: file.name, err: destinationErr}
 		}
-		stagedPath, moveErr := moveStreamedUploadIntoDir(file.path, targetDir, file.name)
+		stagedPath, moveErr := moveStreamedUploadIntoDir(file.path, targetDir)
 		if moveErr != nil {
 			return nil, saved, uploadFileError{name: file.name, err: moveErr}
 		}
@@ -257,14 +303,21 @@ func (s *Server) stageDurableMultipartUpload(r *http.Request, operationID string
 			return nil, saved, uploadFileError{name: file.name, err: err}
 		}
 		file.path = ""
-		saved = append(saved, savedUpload{name: file.name, path: stagedPath, destinationPath: path, size: file.size, targetID: target.ID, sourceModTime: file.sourceModTime, addedAt: file.addedAt, addedOrder: file.addedOrder, conflictPolicy: conflictPolicy})
+		landingPath := ""
+		if s.config().Encryption.Enabled {
+			landingPath = durableUploadLandingPath(stagedPath)
+		}
+		saved = append(saved, savedUpload{name: file.name, path: stagedPath, destinationPath: path, landingPath: landingPath, size: file.size, targetID: target.ID, sourceModTime: file.sourceModTime, addedAt: file.addedAt, addedOrder: file.addedOrder, conflictPolicy: conflictPolicy})
 		reserved[path] = struct{}{}
 	}
 	if err := attachUploadItemTags(saved, itemTagValues); err != nil {
 		return nil, saved, err
 	}
 	if filepath.Clean(initialDir) != filepath.Clean(targetDir) {
-		_ = os.Remove(initialDir)
+		removeDurableUploadRequestDir(initialDir)
+	}
+	if !slices.ContainsFunc(saved, func(file savedUpload) bool { return file.path != "" }) {
+		removeDurableUploadRequestDir(targetDir)
 	}
 	if err := r.Context().Err(); err != nil {
 		return nil, saved, errUploadReceivingCanceled

@@ -5,49 +5,76 @@ import (
 	"context"
 	"io"
 	"net/http"
+	"net/url"
 	"strings"
 	"sync"
 	"testing"
 	"time"
 )
 
-func TestLogicalVideoSeekablePathSupportsRangesAndSanitizesName(t *testing.T) {
-	plaintext := []byte("0123456789abcdefghijklmnopqrstuvwxyz")
-	location, cleanup, available, err := logicalVideoSeekablePath("unsafe name?#.MP4", bytes.NewReader(plaintext), int64(len(plaintext)))
+// throughProxy asks for the video the way ffmpeg does, with the settings from
+// the environment it is given.
+func throughProxy(t *testing.T, in videoInput, password bool) *http.Client {
+	t.Helper()
+	setting, ok := strings.CutPrefix(in.env[0], "http_proxy=")
+	if !ok {
+		t.Fatalf("environment starts with %q", in.env[0])
+	}
+	proxy, err := url.Parse(setting)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !available {
+	if !password {
+		proxy.User = nil
+	}
+	return &http.Client{Transport: &http.Transport{Proxy: http.ProxyURL(proxy)}}
+}
+
+func TestServedVideoTakesPasswordThatIsNotInArguments(t *testing.T) {
+	plaintext := []byte("0123456789abcdefghijklmnopqrstuvwxyz")
+	in, closeVideo, ok := serveVideo(bytes.NewReader(plaintext), int64(len(plaintext)))
+	if !ok {
 		t.Skip("loopback listener unavailable")
 	}
-	defer cleanup()
-	if !strings.HasSuffix(location, "/source.mp4") {
-		t.Fatalf("location = %q, want sanitized source.mp4 suffix", location)
+	defer closeVideo()
+
+	args := strings.Join(ffmpegThumbnailArgs(in, 64, "jpeg", time.Second), " ")
+	proxy, _ := url.Parse(strings.TrimPrefix(in.env[0], "http_proxy="))
+	password, _ := proxy.User.Password()
+	if password == "" || strings.Contains(args, password) || strings.Contains(args, proxy.Port()) {
+		t.Fatalf("arguments give away how to get the video: %q", args)
 	}
 
-	req, err := http.NewRequest(http.MethodGet, location, nil)
+	resp, err := throughProxy(t, in, false).Get(in.location)
+	if err != nil {
+		t.Fatal(err)
+	}
+	body, _ := io.ReadAll(resp.Body)
+	resp.Body.Close()
+	if resp.StatusCode != http.StatusProxyAuthRequired || len(body) != 0 {
+		t.Fatalf("without the password: status %d, body %q", resp.StatusCode, body)
+	}
+
+	req, err := http.NewRequest(http.MethodGet, in.location, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
 	req.Header.Set("Range", "bytes=10-14")
-	resp, err := http.DefaultClient.Do(req)
+	resp, err = throughProxy(t, in, true).Do(req)
 	if err != nil {
 		t.Fatal(err)
 	}
 	defer resp.Body.Close()
-	if resp.StatusCode != http.StatusPartialContent {
-		t.Fatalf("status = %d, want %d", resp.StatusCode, http.StatusPartialContent)
-	}
-	body, err := io.ReadAll(resp.Body)
+	body, err = io.ReadAll(resp.Body)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if got, want := string(body), string(plaintext[10:15]); got != want {
-		t.Fatalf("range body = %q, want %q", got, want)
+	if resp.StatusCode != http.StatusPartialContent || string(body) != string(plaintext[10:15]) {
+		t.Fatalf("range: status %d, body %q", resp.StatusCode, body)
 	}
 }
 
-func TestLogicalVideoSeekablePathServesRangeWhileInitialReadIsBlocked(t *testing.T) {
+func TestServedVideoServesRangeWhileInitialReadIsBlocked(t *testing.T) {
 	plaintext := []byte("0123456789abcdefghijklmnopqrstuvwxyz")
 	source := &blockedInitialVideoReaderAt{
 		data:         plaintext,
@@ -56,18 +83,16 @@ func TestLogicalVideoSeekablePathServesRangeWhileInitialReadIsBlocked(t *testing
 	}
 	defer source.unblock()
 
-	location, cleanup, available, err := logicalVideoSeekablePath("clip.mp4", source, int64(len(plaintext)))
-	if err != nil {
-		t.Fatal(err)
-	}
-	if !available {
+	in, closeVideo, ok := serveVideo(source, int64(len(plaintext)))
+	if !ok {
 		t.Skip("loopback listener unavailable")
 	}
-	defer cleanup()
+	defer closeVideo()
+	client := throughProxy(t, in, true)
 
 	initialDone := make(chan error, 1)
 	go func() {
-		resp, err := http.Get(location)
+		resp, err := client.Get(in.location)
 		if err != nil {
 			initialDone <- err
 			return
@@ -85,12 +110,12 @@ func TestLogicalVideoSeekablePathServesRangeWhileInitialReadIsBlocked(t *testing
 
 	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
 	defer cancel()
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, location, nil)
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, in.location, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
 	req.Header.Set("Range", "bytes=10-14")
-	resp, err := http.DefaultClient.Do(req)
+	resp, err := client.Do(req)
 	if err != nil {
 		t.Fatalf("range request blocked behind initial response: %v", err)
 	}

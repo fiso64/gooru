@@ -42,6 +42,7 @@ type backgroundUploadTaskFile struct {
 	Name            string    `json:"name"`
 	Path            string    `json:"path,omitempty"`
 	DestinationPath string    `json:"destination_path,omitempty"`
+	Hidden          bool      `json:"hidden,omitempty"` // has a landing path
 	Size            int64     `json:"size"`
 	TargetID        string    `json:"target_id"`
 	Status          string    `json:"status,omitempty"`
@@ -129,6 +130,7 @@ func backgroundUploadTaskRequest(operationID string, files []savedUpload, tags [
 			Name:            file.name,
 			Path:            file.path,
 			DestinationPath: file.destinationPath,
+			Hidden:          file.landingPath != "",
 			Size:            file.size,
 			TargetID:        file.targetID,
 			Status:          file.status,
@@ -194,10 +196,15 @@ func decodeBackgroundUploadTask(task core.BackgroundTask) ([]savedUpload, []stri
 	}
 	files := make([]savedUpload, 0, len(input.Files))
 	for _, file := range input.Files {
+		landingPath := ""
+		if file.Hidden {
+			landingPath = durableUploadLandingPath(file.Path)
+		}
 		files = append(files, savedUpload{
 			name:            file.Name,
 			path:            file.Path,
 			destinationPath: file.DestinationPath,
+			landingPath:     landingPath,
 			size:            file.Size,
 			targetID:        file.TargetID,
 			status:          file.Status,

@@ -1,8 +1,12 @@
+// Package ipc lets other gooru commands talk to a running mount. They meet at a
+// socket in a folder that only the user can enter, so other users of the
+// computer can neither ask what is mounted nor change it.
 package ipc
 
 import (
 	"bufio"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io/fs"
 	"net"
@@ -12,14 +16,129 @@ import (
 	"strings"
 	"time"
 
-	"gooru.local/types"
 	"gooru.local/internal/config"
+	"gooru.local/types"
 )
 
-// SendIPCCommand connects to a TCP port, sends a command, and returns the response.
-func SendIPCCommand(port int, command string) (string, error) {
-	addr := fmt.Sprintf("127.0.0.1:%d", port)
-	conn, err := net.DialTimeout("tcp", addr, 2*time.Second)
+// View is the mount that commands are for.
+type View interface {
+	GetCurrentQuery() string
+	UpdateQuery(expression string) error
+	ResolveVirtualPath(path string) (string, bool)
+}
+
+func runtimePath(mountID, ext string) (string, error) {
+	if mountID == "" || filepath.Base(mountID) != mountID {
+		return "", errors.New("invalid mount id")
+	}
+	runDir, err := config.GetRunDirPath()
+	if err != nil {
+		return "", fmt.Errorf("could not get runtime directory: %w", err)
+	}
+	return filepath.Join(runDir, mountID+ext), nil
+}
+
+// Register makes a mount known to other gooru commands until it is closed.
+// There must be no active mount with the same id.
+func Register(info types.MountInfo) (*Registration, error) {
+	socket, err := runtimePath(info.ID, ".sock")
+	if err != nil {
+		return nil, err
+	}
+	record, err := runtimePath(info.ID, ".json")
+	if err != nil {
+		return nil, err
+	}
+	data, err := json.MarshalIndent(info, "", "  ")
+	if err != nil {
+		return nil, err
+	}
+	// Left behind if the previous mount was killed.
+	if err := os.Remove(socket); err != nil && !errors.Is(err, fs.ErrNotExist) {
+		return nil, fmt.Errorf("could not remove the previous socket: %w", err)
+	}
+	listener, err := net.Listen("unix", socket)
+	if err != nil {
+		return nil, fmt.Errorf("could not start IPC listener: %w", err)
+	}
+	r := &Registration{listener: listener, record: record}
+	// The folder is private already; this is for systems that ignore that.
+	if err := os.Chmod(socket, 0600); err != nil && runtime.GOOS != "windows" {
+		r.Close()
+		return nil, fmt.Errorf("could not protect the IPC socket: %w", err)
+	}
+	if err := os.WriteFile(record, data, 0600); err != nil {
+		r.Close()
+		return nil, fmt.Errorf("could not write runtime file: %w", err)
+	}
+	return r, nil
+}
+
+// Registration is a mount that others can find.
+type Registration struct {
+	listener net.Listener
+	record   string
+}
+
+func (r *Registration) Close() {
+	_ = os.Remove(r.record)
+	_ = r.listener.Close() // removes the socket
+}
+
+// Serve answers commands until the registration is closed.
+func (r *Registration) Serve(view View) {
+	for {
+		conn, err := r.listener.Accept()
+		if err != nil {
+			return
+		}
+		go serveConnection(conn, view)
+	}
+}
+
+func serveConnection(conn net.Conn, view View) {
+	defer conn.Close()
+	reader := bufio.NewReader(conn)
+	for {
+		line, err := reader.ReadString('\n')
+		if err != nil {
+			return
+		}
+		command, argument, hasArgument := strings.Cut(strings.TrimSpace(line), " ")
+		switch {
+		case command == "PING":
+			fmt.Fprintln(conn, "PONG")
+		case command == "GET_QUERY":
+			fmt.Fprintf(conn, "OK %s\n", view.GetCurrentQuery())
+		case command == "SET_QUERY" && !hasArgument:
+			fmt.Fprintln(conn, "ERROR missing query expression")
+		case command == "SET_QUERY":
+			if err := view.UpdateQuery(argument); err != nil {
+				fmt.Fprintf(conn, "ERROR %v\n", err)
+			} else {
+				fmt.Fprintln(conn, "OK")
+			}
+		case command == "RESOLVE" && !hasArgument:
+			fmt.Fprintln(conn, "ERROR missing virtual path")
+		case command == "RESOLVE":
+			if path, ok := view.ResolveVirtualPath(argument); ok {
+				fmt.Fprintf(conn, "OK %s\n", path)
+			} else {
+				fmt.Fprintln(conn, "ERROR not found")
+			}
+		default:
+			fmt.Fprintln(conn, "ERROR unknown command")
+		}
+	}
+}
+
+// SendIPCCommand sends a command to a mount and returns the response.
+func SendIPCCommand(mountID string, command string) (string, error) {
+	socket, err := runtimePath(mountID, ".sock")
+	if err != nil {
+		return "", err
+	}
+	conn, err := net.DialTimeout("unix", socket, 2*time.Second)
 	if err != nil {
 		return "", fmt.Errorf("could not connect to mount process: %w", err)
 	}
@@ -64,7 +183,7 @@ func FindActiveMounts() ([]types.MountInfo, error) {
 			}
 
 			// Health check
-			resp, err := SendIPCCommand(info.Port, "PING\n")
+			resp, err := SendIPCCommand(info.ID, "PING\n")
 			if err == nil && resp == "PONG" {
 				mounts = append(mounts, info)
 			} else {

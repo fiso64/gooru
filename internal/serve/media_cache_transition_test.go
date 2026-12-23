@@ -11,11 +11,13 @@ func TestCleanupPlaintextMediaCacheRemovesOnlyOwnedDerivatives(t *testing.T) {
 	root := filepath.Join(t.TempDir(), "media-cache")
 	ownedName := strings.Repeat("a", 64) + ".jpg"
 	owned := filepath.Join(root, "aa", ownedName)
+	halfWritten := filepath.Join(root, "aa", ".gooru-derivative-123")
 	unrelated := filepath.Join(root, "keep.txt")
 	unrelatedInShard := filepath.Join(root, "aa", "keep.txt")
 	otherDirFile := filepath.Join(root, "custom", strings.Repeat("b", 64)+".png")
 	for path, content := range map[string]string{
 		owned:            "plaintext derivative",
+		halfWritten:      "plaintext",
 		unrelated:        "unrelated",
 		unrelatedInShard: "unrelated shard content",
 		otherDirFile:     "not a gooru shard",
@@ -31,8 +33,10 @@ func TestCleanupPlaintextMediaCacheRemovesOnlyOwnedDerivatives(t *testing.T) {
 	if err := CleanupPlaintextMediaCache(MediaConfig{CacheDir: root}); err != nil {
 		t.Fatalf("cleanup: %v", err)
 	}
-	if _, err := os.Stat(owned); !os.IsNotExist(err) {
-		t.Fatalf("owned plaintext derivative remains, stat error = %v", err)
+	for _, path := range []string{owned, halfWritten} {
+		if _, err := os.Stat(path); !os.IsNotExist(err) {
+			t.Fatalf("owned plaintext derivative %q remains, stat error = %v", path, err)
+		}
 	}
 	for _, path := range []string{unrelated, unrelatedInShard, otherDirFile} {
 		if _, err := os.Stat(path); err != nil {

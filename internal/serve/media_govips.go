@@ -5,6 +5,7 @@ package serve
 import (
 	"fmt"
 	"io"
+	"os"
 	"sync"
 
 	"github.com/davidbyttow/govips/v2/vips"
@@ -131,6 +132,12 @@ func exportGovipsThumbnail(image *vips.ImageRef, dst io.Writer, format string, q
 	}
 	_, err = dst.Write(data)
 	return err
+}
+
+// keepDecodedImagesInMemory stops libvips from putting large decoded images in
+// a temporary file. It reads the limit once, when it first needs it.
+func keepDecodedImagesInMemory() {
+	_ = os.Setenv("VIPS_DISC_THRESHOLD", "1000000g")
 }
 
 func ensureGovipsStarted() error {

@@ -8,11 +8,11 @@ import (
 	"fmt"
 	"io"
 	"math"
-	"os"
-	"os/exec"
 	"strings"
 	"sync"
 	"time"
+
+	"gooru.local/internal/childproc"
 )
 
 // Command is the hidden gooru command that runs the model.
@@ -41,9 +41,9 @@ var ErrUnreadable = errors.New("unreadable input")
 // Helper runs the model in a process of its own: a crash cannot take the server
 // along, and its memory is free again after a few idle minutes.
 type Helper struct {
-	start func() *exec.Cmd
+	start func() *childproc.Cmd
 	turn  chan struct{} // held while the process is used or changed
-	cmd   *exec.Cmd
+	cmd   *childproc.Cmd
 	in    io.WriteCloser
 	out   *bufio.Reader
 	log   *tail
@@ -53,19 +53,12 @@ type Helper struct {
 
 // NewHelper runs the given gooru program with the model in dir.
 func NewHelper(program, dir string) *Helper {
-	return newHelper(func() *exec.Cmd {
-		cmd := exec.Command(program, Command, dir)
-		// Nothing of the server's is its business, least of all the keys.
-		for _, v := range os.Environ() {
-			if !strings.HasPrefix(v, "GOORU_") {
-				cmd.Env = append(cmd.Env, v)
-			}
-		}
-		return cmd
+	return newHelper(func() *childproc.Cmd {
+		return childproc.Command(program, Command, dir)
 	}, helperIdle)
 }
 
-func newHelper(start func() *exec.Cmd, after time.Duration) *Helper {
+func newHelper(start func() *childproc.Cmd, after time.Duration) *Helper {
 	return &Helper{start: start, turn: make(chan struct{}, 1), after: after}
 }
 

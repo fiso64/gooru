@@ -37,9 +37,9 @@ var remoteListCmd = &cobra.Command{
 
 		w := tabwriter.NewWriter(os.Stdout, 0, 0, 3, ' ', 0)
 		defer w.Flush()
-		fmt.Fprintln(w, "ID\tPID\tPORT\tMOUNT POINT")
+		fmt.Fprintln(w, "ID\tPID\tMOUNT POINT")
 		for _, mount := range mounts {
-			fmt.Fprintf(w, "%s\t%d\t%d\t%s\n", mount.ID, mount.PID, mount.Port, mount.MountPoint)
+			fmt.Fprintf(w, "%s\t%d\t%s\n", mount.ID, mount.PID, mount.MountPoint)
 		}
 		return nil
 	},
@@ -73,7 +73,7 @@ If no expression is provided, the mount's current query is printed.`,
 			command = "GET_QUERY\n"
 		}
 
-		response, err := ipc.SendIPCCommand(mount.Port, command)
+		response, err := ipc.SendIPCCommand(mount.ID, command)
 		if err != nil {
 			return err
 		}

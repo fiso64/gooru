@@ -34,7 +34,8 @@ func TestDiscardDuplicateUploadRemovesRejectedStaging(t *testing.T) {
 		}
 	}
 
-	discardDuplicateUpload(StagedUpload{Path: path, AnalysisPath: analysisPath}, false)
+	discardDuplicateUpload(StagedUpload{Path: path, AnalysisPath: path}, false)
+	discardDuplicateUpload(StagedUpload{Path: filepath.Join(dir, "shown.jpg"), AnalysisPath: analysisPath}, false)
 
 	for _, item := range []string{path, analysisPath} {
 		if _, err := os.Stat(item); !os.IsNotExist(err) {

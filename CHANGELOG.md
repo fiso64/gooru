@@ -1,5 +1,7 @@
 # Changelog
 
+<!-- Only include what an end user would care about, not every tiny change. Keep entries short. -->
+
 ## [Unreleased]
 
 ### Added
@@ -16,6 +18,8 @@
 
 ### Fixed
 
+- With encryption on, unencrypted thumbnails, names of uploaded files and leftovers of interrupted uploads no longer end up on disk.
+- Other users of the computer can no longer read a video while its thumbnail is made, or query and change a `gooru mount`.
 - Excluded tags, such as `-cat`, are completed like other tags.
 - Mistakes in a search are reported right away instead of after several seconds.
 - Background jobs no longer hang after a quick restart of the server.
