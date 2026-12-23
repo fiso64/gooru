@@ -27,7 +27,7 @@
   import { authState } from '$lib/stores/auth';
   import { hasRuntimeCapability, runtimeCapability, runtimeConfig } from '$lib/stores/runtimeConfig';
   import { plainTagSuggestions } from '$lib/utils/tagSuggestions';
-  import { hasCommandModifier, matchesShortcutModifiers, searchShortcutAction } from '$lib/utils/keyboard';
+  import { hasCommandModifier, matchesShortcut, matchesShortcutModifiers, searchShortcutAction } from '$lib/utils/keyboard';
   import { keepActiveCompletionVisible } from '$lib/utils/completionVisibility';
   import { moveCompletionIndex } from '$lib/utils/completionNavigation';
 
@@ -737,6 +737,12 @@
   }
 
   function handleKeydown(event: KeyboardEvent) {
+    // Option+S types ß on a Mac.
+    if (smartAvailable && !event.isComposing && (matchesShortcut(event, 's', { alt: true }) || matchesShortcut(event, 'ß', { alt: true }))) {
+      event.preventDefault();
+      if (!event.repeat) toggleSmart();
+      return;
+    }
     if (smart && !event.isComposing) {
       if (event.key === 'Enter') {
         event.preventDefault();
@@ -913,7 +919,7 @@
     <span class="searchbar-shortcut g-kbd" aria-hidden="true">/</span>
   {/if}
   {#if smartAvailable}
-    <button class="searchbar-smart" type="button" aria-pressed={smart} aria-label="Smart search" title={smart ? 'Search by tags' : 'Search by describing a picture'} onclick={(event) => { event.stopPropagation(); toggleSmart(); }}>
+    <button class="searchbar-smart" type="button" aria-pressed={smart} aria-label="Smart search" aria-keyshortcuts="Alt+S" title={`${smart ? 'Search by tags' : 'Search by describing a picture'} (Alt+S)`} onclick={(event) => { event.stopPropagation(); toggleSmart(); }}>
       <Icon name="imageSearch" size={14} /><span>Smart</span>
     </button>
   {/if}

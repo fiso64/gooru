@@ -70,6 +70,22 @@ test('the text search bar shows the description and names the other terms', asyn
   await expect(input).toHaveValue('type:photo "@smart:red car"');
 });
 
+test('Alt+S switches smart search in the search bar and keeps the text', async ({ page }) => {
+  await openApp(page, '/');
+  const input = page.getByLabel('Search library');
+  const toggle = page.getByRole('button', { name: 'Smart search' });
+  await page.keyboard.press('Alt+s');
+  await expect(toggle).toHaveAttribute('aria-pressed', 'false');
+  await input.fill('red car');
+  await input.press('Alt+s');
+  await expect(toggle).toHaveAttribute('aria-pressed', 'true');
+  await expect(input).toHaveValue('red car');
+  await expect(input).toBeFocused();
+  await input.press('Alt+s');
+  await expect(toggle).toHaveAttribute('aria-pressed', 'false');
+  await expect(input).toHaveValue('red car');
+});
+
 test('the viewer finds similar files', async ({ page }) => {
   await openApp(page, '/');
   await page.getByRole('button', { name: 'Preview wave.png' }).click();

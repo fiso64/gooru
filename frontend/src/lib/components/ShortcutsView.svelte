@@ -1,6 +1,7 @@
 <script lang="ts">
   import { onMount } from 'svelte';
   import Icon from './Icon.svelte';
+  import { hasRuntimeCapability, runtimeCapability, runtimeConfig } from '$lib/stores/runtimeConfig';
   import { claimFocus } from '$lib/utils/focus';
   import { placeModalInFullscreenViewer } from '$lib/utils/modal';
 
@@ -13,6 +14,7 @@
       { keys: ['1–9'], description: 'Open the matching visible sidebar item' },
       { keys: ['/'], description: 'Focus search' },
       { keys: ['f'], description: 'Search filenames' },
+      ...(hasRuntimeCapability($runtimeConfig, runtimeCapability.smartSearch) ? [{ keys: ['Alt', 's'], description: 'Toggle smart search in the search bar' }] : []),
       { keys: ['b'], description: 'Save current search' },
       { keys: ['⇧', 'PageUp'], description: 'Previous page' },
       { keys: ['⇧', 'PageDown'], description: 'Next page' },
