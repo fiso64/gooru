@@ -26,7 +26,7 @@ func TestSearchHandoff(t *testing.T) {
 
 	page := get("/api/v1/files/one/search/saucenao", "same-origin")
 	policy := page.Header().Get("Content-Security-Policy")
-	if page.Code != http.StatusOK || !strings.Contains(page.Body.String(), `action="https://saucenao.com/search.php"`) || !strings.Contains(page.Body.String(), `"/api/v1/files/one/preview"`) {
+	if page.Code != http.StatusOK || !strings.Contains(page.Body.String(), `action="https://saucenao.com/search.php"`) || !strings.Contains(page.Body.String(), `"/api/v1/files/one/preview?v=`) {
 		t.Fatalf("%d %s", page.Code, page.Body)
 	}
 	if !strings.Contains(policy, "form-action https://saucenao.com;") || page.Header().Get("Referrer-Policy") != "no-referrer" {
@@ -51,6 +51,29 @@ func TestSearchHandoff(t *testing.T) {
 	} {
 		if response := get(test.path, test.site); response.Code != test.code {
 			t.Errorf("%s from %s = %d, want %d", test.path, test.site, response.Code, test.code)
+		}
+	}
+}
+
+func TestSearchHandoffUsesTheOpenComicPage(t *testing.T) {
+	server := newMediaTestServer(t, types.FileInfo{ID: 7, Path: "/library/comic.cbz", Hash: "comic"})
+	server.cfg.UI.SearchEngines = []string{"saucenao"}
+	id := fallbackPublicFileID(7)
+	search := func(query string) *httptest.ResponseRecorder {
+		rec := httptest.NewRecorder()
+		server.Handler().ServeHTTP(rec, authedRequest(http.MethodGet, "/api/v1/files/"+id+"/search/saucenao"+query))
+		return rec
+	}
+	page := search("?page=2")
+	if body := page.Body.String(); page.Code != http.StatusOK || !strings.Contains(body, `"/api/v1/comics/`+id+`/2?v=`) || strings.Contains(body, "/thumbnail") {
+		t.Fatalf("page search: %d %s", page.Code, body)
+	}
+	if cover := search("").Body.String(); !strings.Contains(cover, "/thumbnail?v=") || strings.Contains(cover, "/comics/") {
+		t.Fatalf("cover search: %s", cover)
+	}
+	for _, query := range []string{"?page=-1", "?page=x"} {
+		if got := search(query).Code; got != http.StatusBadRequest {
+			t.Fatalf("%s: status %d", query, got)
 		}
 	}
 }

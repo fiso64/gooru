@@ -1864,7 +1864,10 @@ export interface paths {
          */
         get: {
             parameters: {
-                query?: never;
+                query?: {
+                    /** @description Zero-based index of the comic page to search with, instead of the cover. */
+                    page?: number;
+                };
                 header?: never;
                 path: {
                     id: string;

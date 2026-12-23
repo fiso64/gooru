@@ -9,7 +9,7 @@
 - Text and Markdown files open in the viewer, and the library shows the start of their text, formatted for Markdown. They have their own kind, `type:text`. Markdown is formatted; pictures it links to on other sites are shown as links, so opening a file never contacts them.
 - Videos with sound have a volume button in the viewer. It mutes on a click or with `m`, and shows a slider above it. The volume stays the same for the next files.
 - A **View** button in the library changes the grid's layout, thumbnail size, paging and hover playback for the browser session, or for good with **Set as default**. It replaces the Infinite/Paged switch, whose choice was remembered per browser.
-- The viewer can search for a picture with SauceNAO, IQDB, Google Lens, Bing or Yandex, and open custom links with a file's name or tags filled in. Both are off until set up under Settings, in **Viewer**.
+- The viewer can search for a picture with SauceNAO, IQDB, Google Lens, Bing or Yandex, and open custom links with a file's name or tags filled in. While reading a comic, it searches for the open page. Both are off until set up under Settings, in **Viewer**.
 - Links to Danbooru and Gelbooru posts can be pasted too. Gooru downloads the original file and fills in the post's tags; **Tags from booru posts** under Settings decides which kinds.
 - Links to images, videos, audio and comics can be pasted with Ctrl+V anywhere, or with **Paste URL** on the Upload page. Gooru downloads them so they can be viewed and tagged before they are uploaded.
 - Tags can be renamed and hidden from the Tags page.
