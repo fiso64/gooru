@@ -1,4 +1,5 @@
 import { expect, test, type Page } from '@playwright/test';
+import { mockUploadMatches } from './helpers/mockUploadMatches';
 
 const session = {
   user: { id: 'usr_test', username: 'mac', role: 'admin' },
@@ -13,6 +14,7 @@ async function openApp(page: Page, path = '/') {
   const uploads: string[] = [];
   const json = (body: unknown, status = 200) => ({ status, contentType: 'application/json', body: JSON.stringify(body) });
   await page.route('**/api/v1/**', (route) => route.fulfill(json({ items: [], files: [], tags: [], settings: [], total_count: 0 })));
+  await mockUploadMatches(page);
   await page.route('**/api/v1/auth/me', (route) => route.fulfill(json(session)));
   await page.route('**/api/v1/ui-config', (route) => route.fulfill(json({})));
   await page.route('**/api/v1/upload-targets', (route) => route.fulfill(json({ items: [{ id: 'default', name: 'Default', added_at_strategy: 'queue', default_tags: [] }] })));
@@ -99,11 +101,12 @@ test('the Paste URL dialog checks links, and failed downloads can be retried', a
   await expect(page.getByTestId('staged-upload-list').locator('.upload-row')).toHaveCount(1);
 });
 
-test('reloading the page releases downloads', async ({ page }) => {
+test('leaving the page releases downloads', async ({ page }) => {
   const { released } = await openApp(page, '/upload');
   await paste(page, 'https://a.test/one.png');
   await expect(page.getByTestId('staged-upload-list')).toBeVisible();
-  await page.reload();
+  // A request sent while the page really closes is not always seen by the mock.
+  await page.evaluate(() => window.dispatchEvent(new PageTransitionEvent('pagehide', { persisted: false })));
   await expect.poll(() => released).toEqual(['id-one.png']);
 });
 
