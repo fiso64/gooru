@@ -141,8 +141,8 @@
 
 .searchbar-highlight {
   position: absolute;
-  inset: 0;
-  padding: 2px 0;
+  inset: 0 -2px;
+  padding: 2px;
   overflow: hidden;
   white-space: pre;
   color: var(--text);
@@ -153,9 +153,16 @@
   display: inline-block;
 }
 
-/* Only colour changes here: weight or spacing would desync the overlay from the caret. */
+/* Nothing here may take up space, or the overlay would no longer match the caret. */
+.searchbar-highlight :is(.qh-op, .qh-neg, .qh-unmatched) {
+  -webkit-text-stroke: 0.6px currentColor;
+}
+
 .searchbar-highlight .qh-op {
-  color: var(--accent);
+  border-radius: 1px;
+  background: color-mix(in oklab, var(--accent) 38%, transparent);
+  box-shadow: 0 0 0 1.5px color-mix(in oklab, var(--accent) 38%, transparent);
+  color: var(--text);
 }
 
 .searchbar-highlight .qh-neg {
