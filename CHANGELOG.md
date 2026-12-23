@@ -8,6 +8,10 @@
 
 - **Immersive viewer** under Settings, in **Viewer**, shows files on a blurred copy of themselves, with glass panels and controls, also in fullscreen. It is off by default.
 
+### Changed
+
+- The arrows in the viewer only show when the pointer is close to that side.
+
 ## [0.3.0]
 
 ### Added

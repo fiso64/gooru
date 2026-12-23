@@ -263,6 +263,14 @@
 /* Above the picture that covers the stage while the next one loads, like the other controls. */
 .viewer-stage .lightbox-nav-arrow {
   z-index: 3;
+  transition: opacity .16s ease, background .12s, color .12s;
+}
+
+/* Touch screens have no pointer that could come close. */
+@media (hover: hover) {
+  .viewer-stage .lightbox-nav-arrow:not(.near, :focus-visible) {
+    opacity: 0;
+  }
 }
 
 /* Fullscreen is for unobstructed media; navigation remains available via keyboard shortcuts. */

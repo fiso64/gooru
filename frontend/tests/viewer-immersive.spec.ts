@@ -68,3 +68,25 @@ test('the arrows stay above the picture that is held while another one loads', a
   expect(await layer('.lightbox-nav-arrow.prev')).toBeGreaterThan(held);
   expect(await layer('.lightbox-nav-arrow.next')).toBeGreaterThan(held);
 });
+
+test('each arrow shows only while the pointer is close to its side', async ({ page }) => {
+  await mockApp(page, false);
+  const previous = page.locator('.lightbox-nav-arrow.prev');
+  const next = page.locator('.lightbox-nav-arrow.next');
+  const box = (await page.locator('.viewer-stage').boundingBox())!;
+  const middle = box.x + box.width / 2;
+
+  await page.mouse.move(middle, box.y + 100);
+  await expect(previous).toHaveCSS('opacity', '0');
+  await expect(next).toHaveCSS('opacity', '0');
+  // Anywhere along the side, not only next to the arrow.
+  await page.mouse.move(box.x + 40, box.y + 40);
+  await expect(previous).toHaveCSS('opacity', '1');
+  await expect(next).toHaveCSS('opacity', '0');
+  await page.mouse.move(box.x + box.width - 40, box.y + box.height - 40);
+  await expect(previous).toHaveCSS('opacity', '0');
+  await expect(next).toHaveCSS('opacity', '1');
+  // Out of the stage, over the information panel.
+  await page.mouse.move(box.x - 60, box.y + 100);
+  await expect(next).toHaveCSS('opacity', '0');
+});

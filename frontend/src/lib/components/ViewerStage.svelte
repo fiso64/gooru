@@ -137,6 +137,8 @@
   let videoSeekPointerId: number | undefined;
   let videoSeekPlaybackState: { video: HTMLVideoElement; paused: boolean; muted: boolean } | undefined;
   let cursorIdle = $state(false);
+  // The arrow at the side that the pointer is close to.
+  let nearArrow = $state<'prev' | 'next' | undefined>();
   let cursorIdleTimer: ReturnType<typeof setTimeout> | undefined;
   let zoom = $state(1);
   let panX = $state(0);
@@ -791,9 +793,11 @@
 
   function handleStagePointerMove(event: PointerEvent) {
     scheduleCursorIdle(event);
-    if (!playbackControlsActive) return;
     const rect = stageElement?.getBoundingClientRect();
     if (!rect) return;
+    const arrowDistance = Math.min(180, Math.max(90, rect.width * 0.15));
+    nearArrow = event.clientX - rect.left <= arrowDistance ? 'prev' : rect.right - event.clientX <= arrowDistance ? 'next' : undefined;
+    if (!playbackControlsActive) return;
     const height = controlsSideways ? rect.width : rect.height;
     const revealDistance = Math.min(160, Math.max(80, height * 0.22));
     if (pointOnRotated(rect, event.clientX, event.clientY, controlsRotation).y >= 1 - revealDistance / height) showPlaybackControls();
@@ -1189,7 +1193,7 @@
 
 <!-- Pointer motion only tracks fullscreen cursor idleness; keyboard viewer controls are handled globally. -->
 <!-- svelte-ignore a11y_no_static_element_interactions -->
-<div bind:this={stageElement} class:fullscreen={isFullscreen} class:waiting={waitingForTarget} class:cursor-idle={isFullscreen && cursorIdle} class:comic-reading={comicEntered} class:entering={comicTransition === 'entering'} class:exiting={comicTransition === 'exiting'} class:nearest-scaling={scaling === 'nearest'} class="lightbox-stage viewer-stage" tabindex="-1" aria-busy={waitingForTarget} onpointermove={handleStagePointerMove}>
+<div bind:this={stageElement} class:fullscreen={isFullscreen} class:waiting={waitingForTarget} class:cursor-idle={isFullscreen && cursorIdle} class:comic-reading={comicEntered} class:entering={comicTransition === 'entering'} class:exiting={comicTransition === 'exiting'} class:nearest-scaling={scaling === 'nearest'} class="lightbox-stage viewer-stage" tabindex="-1" aria-busy={waitingForTarget} onpointermove={handleStagePointerMove} onpointerleave={() => (nearArrow = undefined)}>
   {#if isFullscreen}{@render backdrop?.()}{/if}
   <!-- Drag panning supplements native viewport scrolling; an interactive ARIA role would misdescribe this surface. -->
   <!-- svelte-ignore a11y_no_static_element_interactions -->
@@ -1334,8 +1338,8 @@
     <button type="button" class="viewer-mode-button" class:active={isFullscreen} aria-label="Toggle fullscreen" title="Fullscreen (F)" onclick={(event) => { void toggleFullscreen(); restoreStageFocusAfterPointer(event); }}>F</button>
   </div>
 
-  <button class="lightbox-nav-arrow prev" type="button" title={`Previous ${navigationUnit} (←)`} aria-label={`Previous ${navigationUnit}`} onclick={(event) => { onPrev(); restoreStageFocusAfterPointer(event); }}><Icon name="chev_left" size={20} /></button>
-  <button class="lightbox-nav-arrow next" type="button" title={`Next ${navigationUnit} (→)`} aria-label={`Next ${navigationUnit}`} onclick={(event) => { onNext(); restoreStageFocusAfterPointer(event); }}><Icon name="chev_right" size={20} /></button>
+  <button class="lightbox-nav-arrow prev" class:near={nearArrow === 'prev'} type="button" title={`Previous ${navigationUnit} (←)`} aria-label={`Previous ${navigationUnit}`} onclick={(event) => { onPrev(); restoreStageFocusAfterPointer(event); }}><Icon name="chev_left" size={20} /></button>
+  <button class="lightbox-nav-arrow next" class:near={nearArrow === 'next'} type="button" title={`Next ${navigationUnit} (→)`} aria-label={`Next ${navigationUnit}`} onclick={(event) => { onNext(); restoreStageFocusAfterPointer(event); }}><Icon name="chev_right" size={20} /></button>
   {/if}
 </div>
 
