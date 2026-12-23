@@ -94,6 +94,12 @@ func (p BasicMediaMetadataProvider) MetadataFromSource(ctx context.Context, file
 		}
 		width := cfg.Width
 		height := cfg.Height
+		if _, err := reader.Seek(0, io.SeekStart); err != nil {
+			return MediaMetadata{}, err
+		}
+		if jpegOrientation(reader) >= 5 {
+			width, height = height, width
+		}
 		return MediaMetadata{ImageWidth: &width, ImageHeight: &height}, nil
 	case "video":
 		return p.videoMetadataFromReader(ctx, reader)
@@ -160,7 +166,7 @@ func (p BasicMediaMetadataProvider) runFFprobe(ctx context.Context, input string
 	cmd := exec.CommandContext(probeCtx, p.FFprobePath,
 		"-v", "error",
 		"-select_streams", "v:0",
-		"-show_entries", "stream=width,height,duration,nb_frames:format=duration",
+		"-show_entries", "stream=width,height,duration,nb_frames:stream_side_data=rotation:format=duration",
 		"-of", "json",
 		input,
 	)
@@ -178,6 +184,9 @@ func (p BasicMediaMetadataProvider) runFFprobe(ctx context.Context, input string
 			Height   int    `json:"height"`
 			Duration string `json:"duration"`
 			Frames   string `json:"nb_frames"`
+			SideData []struct {
+				Rotation int `json:"rotation"`
+			} `json:"side_data_list"`
 		} `json:"streams"`
 		Format struct {
 			Duration string `json:"duration"`
@@ -189,6 +198,12 @@ func (p BasicMediaMetadataProvider) runFFprobe(ctx context.Context, input string
 	meta := MediaMetadata{}
 	if len(payload.Streams) > 0 {
 		stream := payload.Streams[0]
+		for _, side := range stream.SideData {
+			if side.Rotation%180 != 0 {
+				// Phones store upright videos lying on their side.
+				stream.Width, stream.Height = stream.Height, stream.Width
+			}
+		}
 		if stream.Width > 0 {
 			meta.VideoWidth = &stream.Width
 		}

@@ -85,6 +85,10 @@ func (GoImageThumbnailer) ThumbnailSourceQuality(name string, src io.ReadSeeker,
 		return fmt.Errorf("%w: %v", ErrUnsupportedMedia, err)
 	}
 	resized := scaleImage(img, size)
+	if _, err := src.Seek(0, io.SeekStart); err != nil {
+		return err
+	}
+	resized = uprightImage(resized, jpegOrientation(src))
 	switch format {
 	case "jpeg":
 		return jpeg.Encode(dst, resized, &jpeg.Options{Quality: quality})
@@ -334,6 +338,9 @@ func (m *MediaService) derivativeRelativePath(file types.FileInfo, kind string, 
 	backendVersion := m.thumbnailer.BackendVersion()
 	if strings.EqualFold(filepath.Ext(file.Path), ".cbz") {
 		backendVersion += "|cbz-cover-v1"
+	}
+	if mediaTypeForPath(file.Path) == "image/jpeg" {
+		backendVersion += jpegDerivativeVersion
 	}
 	qualityKey := ""
 	if kind == "preview" && format == "jpeg" {

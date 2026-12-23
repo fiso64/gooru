@@ -17,6 +17,9 @@ var (
 	govipsStartupErr  error
 )
 
+// libvips has always turned photos upright.
+const jpegDerivativeVersion = ""
+
 func newPrimaryImageThumbnailer() Thumbnailer {
 	return GovipsImageThumbnailer{}
 }
