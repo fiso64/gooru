@@ -108,9 +108,9 @@ func NewRunner(cfg RunnerConfig) (*Runner, error) {
 	}, nil
 }
 
-// Run recovers expired work once at startup and then continuously claims work from one
-// resource class until ctx is canceled. Resource-class ownership keeps scheduling concerns
-// independent from the user-visible durable operation lifecycle.
+// Run recovers expired work at startup and one lease later, and continuously claims work
+// from one resource class until ctx is canceled. Resource-class ownership keeps scheduling
+// concerns independent from the user-visible durable operation lifecycle.
 func (r *Runner) Run(ctx context.Context) error {
 	var wake <-chan struct{}
 	if r.subscribeWake != nil {
@@ -121,34 +121,21 @@ func (r *Runner) Run(ctx context.Context) error {
 		}
 	}
 
-	leaseRecoveryMu.Lock()
-	var recovered int
-	for {
-		var recoverErr error
-		recovered, recoverErr = r.store.RecoverExpiredBackgroundTaskLeases(r.now())
-		if recoverErr == nil {
-			break
-		}
-		if !database.IsTransientSQLiteContention(recoverErr) {
-			leaseRecoveryMu.Unlock()
-			return fmt.Errorf("recover expired background work: %w", recoverErr)
-		}
-		r.logSQLiteContention(ctx, "startup_recovery", "")
-		if err := wait(ctx, r.pollInterval); err != nil {
-			leaseRecoveryMu.Unlock()
-			return nil
-		}
+	if err := r.recoverExpired(ctx, "startup_recovery", ""); err != nil {
+		return err
 	}
-	leaseRecoveryMu.Unlock()
-	if recovered > 0 {
-		slog.WarnContext(ctx, "recovered expired background task leases",
-			"count", recovered,
-			"startup_worker_id", r.workerID,
-		)
-	}
+	// Work of a process that stopped just before this one started is still leased.
+	// Those leases have all run out after one lease duration.
+	recheckAt := time.Now().Add(r.leaseDuration + r.pollInterval)
 	for {
 		if err := ctx.Err(); err != nil {
 			return nil
+		}
+		if !recheckAt.IsZero() && time.Now().After(recheckAt) {
+			recheckAt = time.Time{}
+			if err := r.recoverExpired(ctx, "restart_recovery", ""); err != nil {
+				return err
+			}
 		}
 		task, ok, err := r.store.ClaimNextBackgroundTask(r.resourceClass, r.workerID, r.now(), r.leaseDuration)
 		if err != nil {
@@ -253,14 +240,19 @@ func (r *Runner) recoverLeaseLoss(ctx context.Context, taskID string) error {
 	if ctx.Err() != nil {
 		return nil
 	}
+	return r.recoverExpired(ctx, "lease_loss_recovery", taskID)
+}
+
+func (r *Runner) recoverExpired(ctx context.Context, stage, taskID string) error {
 	leaseRecoveryMu.Lock()
 	defer leaseRecoveryMu.Unlock()
 	for {
 		recovered, err := r.store.RecoverExpiredBackgroundTaskLeases(r.now())
 		if err == nil {
 			if recovered > 0 {
-				slog.WarnContext(ctx, "recovered expired background task leases after runtime lease loss",
+				slog.WarnContext(ctx, "recovered expired background task leases",
 					"count", recovered,
+					"stage", stage,
 					"task_id", taskID,
 					"resource_class", r.resourceClass,
 					"worker_id", r.workerID,
@@ -269,9 +261,9 @@ func (r *Runner) recoverLeaseLoss(ctx context.Context, taskID string) error {
 			return nil
 		}
 		if !database.IsTransientSQLiteContention(err) {
-			return fmt.Errorf("recover expired background work after lease loss: %w", err)
+			return fmt.Errorf("recover expired background work: %w", err)
 		}
-		r.logSQLiteContention(ctx, "lease_loss_recovery", taskID)
+		r.logSQLiteContention(ctx, stage, taskID)
 		if err := wait(ctx, r.pollInterval); err != nil {
 			return nil
 		}

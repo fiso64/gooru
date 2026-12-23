@@ -112,6 +112,33 @@ func TestRunnerRecoversExpiredLeasesBeforePolling(t *testing.T) {
 	}
 }
 
+// A restart takes less time than a lease lasts, so at startup the interrupted
+// task still seems to be running.
+func TestRunnerRecoversLeasesThatExpireAfterStartup(t *testing.T) {
+	store := &fakeTaskStore{}
+	runner := newTestRunner(t, store, map[string]Handler{"test": func(context.Context, database.BackgroundTask) error { return nil }})
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	done := make(chan error, 1)
+	go func() { done <- runner.Run(ctx) }()
+	for {
+		store.mu.Lock()
+		recovered := store.recovered
+		store.mu.Unlock()
+		if recovered == 2 {
+			break
+		}
+		if ctx.Err() != nil {
+			t.Fatalf("recovered %d times, want again after a lease", recovered)
+		}
+		time.Sleep(time.Millisecond)
+	}
+	cancel()
+	if err := <-done; err != nil {
+		t.Fatal(err)
+	}
+}
+
 func TestRunnerCompletesSuccessfulTask(t *testing.T) {
 	store := &fakeTaskStore{}
 	runner := newTestRunner(t, store, map[string]Handler{"thumbnail": func(context.Context, database.BackgroundTask) error { return nil }})
