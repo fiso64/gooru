@@ -149,10 +149,16 @@
       draft = description || value;
       caret = draft.length;
     } else {
+      const description = smartAvailable ? smartDescription(value) : '';
+      const previous = smartDescription(lastSyncedValue);
+      lastSyncedValue = value;
       items = parseSearchQuery(value);
       cursor = items.length;
       clearSelection();
       draft = '';
+      // One that was turned into a pill stays a pill.
+      if (description && (smart || description !== previous)) editDescription();
+      else if (previous && !description) smart = false;
     }
     open = false;
     lastSyncedValue = value;
@@ -187,9 +193,32 @@
     input.value = '';
   });
 
+  /** Moves the description from its pill into the input. */
+  function editDescription() {
+    smart = true;
+    items = items.filter((item) => item.kind !== 'term' || item.token.ns.toLowerCase() !== '@smart');
+    cursor = items.length;
+    clearSelection();
+    if (!draft.trim()) draft = smartDescription(lastSyncedValue);
+  }
+
+  /** Turns the description into a pill. Text that was never searched stays, to be used for tags. */
+  function leaveDescription() {
+    const searched = Boolean(smartDescription(lastSyncedValue));
+    const rest = searchItemsToQuery(items);
+    const next = searched ? parseSearchQuery(draft.trim() ? withSmartDescription(rest, draft) : rest) : items;
+    smart = false;
+    if (!searched) return;
+    draft = '';
+    setItems(next, next.length);
+  }
+
   function toggleSmart() {
-    smart = !smart;
-    if (textMode) {
+    if (!textMode) {
+      if (smart) leaveDescription();
+      else editDescription();
+    } else {
+      smart = !smart;
       // Text typed in the wrong mode is kept as the description.
       if (smart) draft = draft.trim() === lastSyncedValue ? smartDescription(lastSyncedValue) : draft;
       else draft = lastSyncedValue;
@@ -207,17 +236,11 @@
       onCommit(query);
       return;
     }
-    if (!draft.trim()) return;
-    const next = parseSearchQuery(query);
-    draft = '';
-    setItems(next, next.length);
+    setItems(items, items.length);
   }
 
-  function editDescription(text: string) {
-    smart = true;
-    draft = text;
-    cursor = items.length;
-    clearSelection();
+  function editDescriptionPill() {
+    editDescription();
     void tick().then(() => {
       inputRef?.focus();
       inputRef?.select();
@@ -225,6 +248,7 @@
   }
 
   function beginFilenameSearch() {
+    if (smart && !textMode) leaveDescription();
     smart = false;
     if (!textMode) {
       const retained = items.filter((item) => item.kind !== 'term' || item.token.ns.toLowerCase() !== '@filename_contains');
@@ -395,10 +419,14 @@
 
   /** Updates the token state and commits only when the effective query changed. */
   function setItems(nextItems: SearchItem[], nextCursor: number) {
+    // The description is in the input, not among the items. There can only be one ranked term.
+    const description = smart ? draft.trim() : '';
+    if (description) nextItems = nextItems.filter((item) => item.kind !== 'term' || !isSmartToken(item.token));
     items = nextItems;
     cursor = Math.max(0, Math.min(nextCursor, nextItems.length));
     clearSelection();
-    const query = searchItemsToQuery(nextItems);
+    const rest = searchItemsToQuery(nextItems);
+    const query = description ? withSmartDescription(rest, description) : rest;
     if (query === lastSyncedValue) return;
     lastSyncedValue = query;
     onCommit(query);
@@ -792,6 +820,8 @@
         commitDescription();
         return;
       }
+      // Holding Backspace to clear the text must not go on with the tags.
+      if (!textMode && !draft && event.repeat && event.key === 'Backspace') return;
       // What is typed is plain text. Without any, the keys act on the pills.
       if (event.key !== 'Escape' && (textMode || draft || event.key.length === 1 && !event.ctrlKey && !event.metaKey)) return;
     }
@@ -866,7 +896,7 @@
       event.preventDefault();
       open = false;
       onDraftInput('');
-      if (!textMode) draft = '';
+      if (!textMode) draft = smart ? smartDescription(lastSyncedValue) : '';
       clearSelection();
       if (!embedded) inputRef?.blur();
       return;
@@ -882,7 +912,7 @@
     <span class:neg={item.token.neg} class:is-selected={isSelected(index)} class="searchbar-pill" data-item-index={index}>
       {#if item.token.neg}<span class="neg-symbol">−</span>{/if}
       {#if item.token.ns.toLowerCase() === '@similar_to'}<img src={`/api/v1/files/${encodeURIComponent(item.token.val)}/thumbnail`} alt="" /><span class="searchbar-similar">similar files</span>
-      {:else if smartAvailable && isSmartToken(item.token)}<button class="searchbar-pill-text" type="button" title="Edit description" onclick={(event) => { event.stopPropagation(); if (!suppressClick) editDescription(item.token.val); }}><Icon name="imageSearch" size={12} />{item.token.val}</button>
+      {:else if smartAvailable && isSmartToken(item.token)}<button class="searchbar-pill-text" type="button" title="Edit description" onclick={(event) => { event.stopPropagation(); if (!suppressClick) editDescriptionPill(); }}><Icon name="imageSearch" size={12} />{item.token.val}</button>
       {:else}{#if item.token.ns}<span class="ns">{item.token.ns}:</span>{/if}<span>{item.token.val}</span>{/if}
       <button class="x" type="button" aria-label={`Remove ${searchTokenToString(item.token)}`} onclick={(event) => { event.stopPropagation(); if (!suppressClick) removeItem(index); }}>
         <Icon name="close" size={10} />
@@ -1047,6 +1077,7 @@
   }
 
   .searchbar-field-smart {
+    min-width: min(100%, 220px);
     font-family: var(--font-ui);
   }
 

@@ -44,13 +44,38 @@ test('a description is searched next to the tags and can be edited', async ({ pa
   await expect(page.getByText('Best matches first')).toBeVisible();
   await expect(page.getByLabel('Sort field')).toHaveCount(0);
 
-  await page.getByTitle('Edit description').click();
-  await page.keyboard.type('cat');
+  // It stays text, next to the pills of the tags.
+  await expect(input).toHaveValue('red car (or a bus) | boat');
+  await expect(page.locator('.searchbar-pill')).toHaveCount(1);
+  await input.fill('cat');
   await page.keyboard.press('Enter');
   await expect.poll(() => query(page)).toBe('type:photo @smart:cat');
+  await page.reload();
+  await expect(input).toHaveValue('cat');
+  await expect(toggle).toHaveAttribute('aria-pressed', 'true');
 
-  // With nothing typed, the keys act on the pills as they do for tags.
-  await page.keyboard.press('Backspace');
+  // Escape drops an edit that was not searched.
+  await input.fill('dog');
+  await input.press('Escape');
+  await expect(input).toHaveValue('cat');
+
+  // It is a pill while the input takes tags.
+  await toggle.click();
+  await expect(input).toHaveValue('');
+  await expect(page.locator('.searchbar-pill')).toHaveCount(2);
+  await page.keyboard.type('blue');
+  await page.keyboard.press('Enter');
+  await expect.poll(() => query(page)).toBe('type:photo @smart:cat blue');
+  await expect(page.locator('.searchbar-pill')).toHaveCount(3);
+  await page.getByTitle('Edit description').click();
+  await expect(input).toHaveValue('cat');
+  await expect(toggle).toHaveAttribute('aria-pressed', 'true');
+
+  // Removing a tag keeps the description, and clearing the text removes it.
+  await page.getByRole('button', { name: 'Remove blue' }).click();
+  await expect.poll(() => query(page)).toBe('type:photo @smart:cat');
+  await input.fill('');
+  await input.press('Enter');
   await expect.poll(() => query(page)).toBe('type:photo');
   await toggle.click();
   await page.keyboard.type('dog');
