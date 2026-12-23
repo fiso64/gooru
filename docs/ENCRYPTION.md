@@ -67,6 +67,8 @@ Enabling encryption is not secure erasure. Previous plaintext copies can remain 
 
 Viewed media necessarily exists as plaintext inside the browser while it is being displayed. Gooru minimizes durable client-side traces, but an uncleared browser profile is not an encrypted environment.
 
+Firefox keeps the video it plays in a nameless temporary file, whatever the server asks for, and frees that file afterwards without erasing it. Encrypt the disk of the computer you watch on if that matters to you. Pictures stay in memory, unless the browser runs out of room for them there.
+
 Protected mode defaults `encryption.opaque_url_state` to `true`. Library/search navigation state is represented in browser-visible routes by authenticated opaque tokens rather than readable query text. Tokens are bound to the authenticated user, expire after 30 days, and remain usable across server restarts while the same encryption key remains configured. Reload, back/forward navigation, and bookmarks work while a token remains valid. The plaintext mapping is not stored in browser persistence.
 
 The WebUI also sends free-form protected-mode searches in POST request bodies rather than request URLs. This reduces leakage through browser history, copied URLs, reverse-proxy access logs, and URL-oriented tracing. HTTPS is still required because request bodies and decrypted responses otherwise remain visible in transit.
