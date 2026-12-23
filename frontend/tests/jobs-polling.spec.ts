@@ -162,7 +162,7 @@ test('runs a maintenance job from one dropdown and shows the durable job row', a
   let operationVisible = false;
   await page.route('**/api/v1/operations?**', async (route) => {
     const items = operationVisible
-      ? [{ id: 'op-metadata', kind: 'media.metadata-sweep', status: 'pending', progress_total: 0, progress_completed: 0, progress_failed: 0, created_at: '2026-09-15T06:00:00Z' }]
+      ? [{ id: 'op-metadata', kind: 'media.metadata-sweep', title: 'Extract media metadata', status: 'pending', progress_total: 0, progress_completed: 0, progress_failed: 0, created_at: '2026-09-15T06:00:00Z' }]
       : [];
     await route.fulfill({
       contentType: 'application/json',
@@ -203,4 +203,26 @@ test('runs a maintenance job from one dropdown and shows the durable job row', a
   await runJobButton.click();
   const runningEntry = page.getByRole('menuitem', { name: /Extract media metadata.*Running/i });
   await expect(runningEntry).toBeDisabled();
+});
+
+test('shows what a job is doing, and which one was stopped', async ({ page }) => {
+  await mockAuth(page);
+  await mockShellApis(page, [{ ...maintenanceJob, stopped: true } as typeof maintenanceJob]);
+  await mockOperationEvents(page);
+  const counts = { progress_total: 0, progress_completed: 0, progress_failed: 0, created_at: '2026-09-15T06:00:00Z' };
+  await page.route('**/api/v1/operations?**', (route) => route.fulfill({ json: { active_count: 1, total_count: 2, items: [
+    { id: 'op-1', kind: 'media.embed', title: 'Index for smart search', icon: 'imageSearch', status: 'running', work: { stage: 'Indexing', unit: 'files', done: 118, total: 262, failed: 2 }, ...counts },
+    { id: 'op-2', kind: 'media.metadata-sweep', title: 'Extract media metadata', status: 'completed', outcome: 'partial_success', affected_count: 9, failed_count: 1, work: { stage: 'Reading files', unit: 'files', done: 9, total: 10, failed: 1 }, ...counts }
+  ] } }));
+  await signIn(page);
+  await page.getByRole('complementary').getByRole('button', { name: 'Jobs' }).click();
+  const rows = page.locator('.jobs-card .job-row');
+  await expect(rows.first()).toContainText('Index for smart search');
+  await expect(rows.first()).toContainText('Indexing: 120 of 262 files');
+  await expect(rows.first().getByLabel('45% complete')).toBeVisible();
+  await expect(rows.last()).toContainText('9 files');
+  await expect(rows.last()).toContainText('1 failed');
+  await expect(rows.last()).not.toContainText('Reading files');
+  await page.getByRole('button', { name: 'Run job' }).click();
+  await expect(page.getByRole('menuitem', { name: /Extract media metadata.*Stopped/ })).toBeEnabled();
 });

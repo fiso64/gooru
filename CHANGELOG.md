@@ -10,6 +10,9 @@
 
 ### Changed
 
+- Jobs show what they are doing, such as "Indexing: 120 of 262 files", and how many files they went through once they are done.
+- Reading metadata and indexing new files after an upload only appear among the jobs if they take more than a few seconds or fail.
+- Canceling one of these jobs ends it at once and keeps it stopped. It no longer starts again with the next upload, but waits until it is started with **Run job** on the Jobs page, or with **Continue** in the settings of smart search.
 - Importing a Danbooru or Gelbooru post tags it with `source:danbooru` or `source:gelbooru`, and its link is now a `url:` tag instead of a `source:` tag. Links already saved as `source:` tags are not changed.
 - Building Gooru needs Go 1.27.
 

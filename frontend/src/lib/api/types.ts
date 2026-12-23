@@ -31,9 +31,13 @@ export interface UploadFolder {
 }
 export type JobStatus = 'pending' | 'running' | 'completed' | 'failed' | 'canceled';
 export type JobOutcome = 'success' | 'partial_success' | 'error';
+export type BackgroundWork = components['schemas']['BackgroundWork'];
 export interface Job {
   id: string;
   type: string;
+  title?: string;
+  icon?: string;
+  work?: BackgroundWork;
   status: JobStatus;
   outcome?: JobOutcome;
   affected_count?: number;

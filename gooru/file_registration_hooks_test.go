@@ -162,8 +162,8 @@ func TestKnownFileRegistrationSeparatesMetadataSweepFromParentOperation(t *testi
 	if err := client.store.DB.QueryRow(`SELECT visible FROM background_operations WHERE id = ? AND kind = ?`, metadataOperationID, BackgroundMediaMetadataSweepOperationKind).Scan(&visible); err != nil {
 		t.Fatalf("inspect metadata operation: %v", err)
 	}
-	if visible != 1 {
-		t.Fatalf("upload-triggered metadata operation visible = %d, want visible auxiliary work", visible)
+	if visible != 0 {
+		t.Fatalf("upload-triggered metadata operation visible = %d, want hidden auxiliary work", visible)
 	}
 	var associatedOperationID string
 	if err := client.store.DB.QueryRow(`
@@ -209,7 +209,7 @@ func TestMediaMetadataRegistrationTasksUsesWakeOnlySignal(t *testing.T) {
 	if task.Kind != BackgroundMediaMetadataSweepTaskKind || task.OperationBinding != BackgroundOperationReuseActive {
 		t.Fatalf("registration signal produced unexpected task: %#v", task)
 	}
-	if task.Operation == nil || task.Operation.Kind != BackgroundMediaMetadataSweepOperationKind || !task.Operation.Visible {
+	if task.Operation == nil || task.Operation.Kind != BackgroundMediaMetadataSweepOperationKind || task.Operation.Visible || !task.Operation.Automatic {
 		t.Fatalf("registration signal produced unexpected operation: %#v", task.Operation)
 	}
 	if !task.AvailableAt.IsZero() {
@@ -249,7 +249,7 @@ func TestMediaMetadataRegistrationTasksForAssociatedProducerOperation(t *testing
 	if task.OperationID != "upload-op" {
 		t.Fatalf("producer registration id = %q, want upload-op", task.OperationID)
 	}
-	if task.Operation == nil || task.Operation.Kind != BackgroundMediaMetadataSweepOperationKind || !task.Operation.Visible {
+	if task.Operation == nil || task.Operation.Kind != BackgroundMediaMetadataSweepOperationKind || task.Operation.Visible || !task.Operation.Automatic {
 		t.Fatalf("producer registration produced unexpected auxiliary operation: %#v", task.Operation)
 	}
 	if task.OperationBinding != BackgroundOperationAssociateWithProducer || task.InputKey != mediaMetadataRegistrationInputKey || !task.CoalescePendingEquivalent {

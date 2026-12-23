@@ -84,7 +84,6 @@ type GooruLibrary struct {
 	managedRoots    []string
 	managedTargets  []UploadTarget
 	backgroundTasks func(types.LocationInfo) []core.BackgroundTaskRequest
-	smartSearch     *smartSearch
 }
 
 func NewGooruLibrary(client *core.Client, verbose bool) *GooruLibrary {

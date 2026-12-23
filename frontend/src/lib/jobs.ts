@@ -1,4 +1,21 @@
-import type { Job } from '$lib/api/types';
+import type { BackgroundWork, Job } from '$lib/api/types';
+import { formatBytes } from '$lib/utils/format';
+
+/** What a job is doing, such as "Indexing: 120 of 262 files". */
+export function workLabel(work: BackgroundWork) {
+  if (work.total < 1) return work.stage;
+  const done = work.done + work.failed;
+  const amount =
+    work.unit === 'bytes'
+      ? `${formatBytes(done)} of ${formatBytes(work.total)}`
+      : `${done.toLocaleString()} of ${work.total.toLocaleString()} file${work.total === 1 ? '' : 's'}`;
+  return `${work.stage}: ${amount}`;
+}
+
+export function workPercent(work: BackgroundWork): number | undefined {
+  if (work.total < 1) return undefined;
+  return Math.floor(Math.min(1, (work.done + work.failed) / work.total) * 100);
+}
 
 export function jobAffectedCount(job: Job): number | undefined {
   if (typeof job.affected_count === 'number' && Number.isFinite(job.affected_count) && job.affected_count >= 0) {
@@ -50,6 +67,9 @@ export function jobFailedCount(job: Job): number | undefined {
 
 
 export function jobProgressPercent(job: Job): number | undefined {
+  const counted = job.work && workPercent(job.work);
+  if (counted !== undefined) return counted;
+
   const rawProgress =
     typeof job.progress === 'number' && Number.isFinite(job.progress)
       ? Math.max(0, Math.min(1, job.progress))

@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"io"
 	"path/filepath"
+	"slices"
 	"strings"
 
 	core "gooru.local/gooru"
@@ -113,67 +114,52 @@ func (s *Server) NewBackgroundRuntime(client *core.Client, workerID string) (Bac
 	if err := recoverBackgroundOperationReservations(client, s.config().Uploads.Targets); err != nil {
 		return nil, err
 	}
-	if _, err := client.EnsureMediaMetadataSweep(); err != nil {
-		return nil, fmt.Errorf("recover media metadata sweep: %w", err)
+	// Each resource class does one thing at a time.
+	type worker struct {
+		class, name string
+		handlers    map[string]core.BackgroundTaskHandler
 	}
-	mediaRuntime, err := client.NewBackgroundRuntime(core.BackgroundWorkerConfig{
-		ResourceClass: backgroundThumbnailResourceClass,
-		WorkerID:      workerID + "-media",
-		Handlers: map[string]core.BackgroundTaskHandler{
-			backgroundThumbnailTaskKind:                   s.backgroundThumbnailHandler,
-			backgroundMediaMetadataTaskKind:               s.backgroundMediaMetadataHandler,
-			core.BackgroundMediaMetadataSweepTaskKind:     s.backgroundMediaMetadataSweepHandler,
-		},
-	})
-	if err != nil {
-		return nil, err
-	}
-	storageRuntime, err := client.NewBackgroundRuntime(core.BackgroundWorkerConfig{
-		ResourceClass: backgroundFileRemovalResourceClass,
-		WorkerID:      workerID + "-storage",
-		Handlers: map[string]core.BackgroundTaskHandler{
+	workers := []worker{
+		{backgroundThumbnailResourceClass, "media", map[string]core.BackgroundTaskHandler{
+			backgroundThumbnailTaskKind:     s.backgroundThumbnailHandler,
+			backgroundMediaMetadataTaskKind: s.backgroundMediaMetadataHandler,
+		}},
+		{backgroundFileRemovalResourceClass, "storage", map[string]core.BackgroundTaskHandler{
 			backgroundFileRemovalTaskKind:        s.backgroundFileRemovalHandler,
 			backgroundFileRemovalCleanupTaskKind: s.backgroundFileRemovalCleanupHandler(client),
-		},
-	})
-	if err != nil {
-		return nil, err
-	}
-	uploadRuntime, err := client.NewBackgroundRuntime(core.BackgroundWorkerConfig{
-		ResourceClass: backgroundUploadResourceClass,
-		WorkerID:      workerID + "-upload",
-		Handlers: map[string]core.BackgroundTaskHandler{
+		}},
+		{backgroundUploadResourceClass, "upload", map[string]core.BackgroundTaskHandler{
 			backgroundUploadTaskKind:        s.backgroundUploadHandler(client),
 			backgroundUploadCleanupTaskKind: s.backgroundUploadCleanupHandlerV2(client),
-		},
-	})
-	if err != nil {
-		return nil, err
-	}
-	metadataRuntime, err := client.NewBackgroundRuntime(core.BackgroundWorkerConfig{
-		ResourceClass: core.BackgroundTagMutationResourceClass,
-		WorkerID:      workerID + "-metadata",
-		Handlers: map[string]core.BackgroundTaskHandler{
+		}},
+		{core.BackgroundTagMutationResourceClass, "metadata", map[string]core.BackgroundTaskHandler{
 			core.BackgroundTagMutationTaskKind: s.backgroundTagMutationHandler,
-		},
-	})
-	if err != nil {
-		return nil, err
+		}},
 	}
-	smartRuntime, err := client.NewBackgroundRuntime(core.BackgroundWorkerConfig{
-		ResourceClass: core.BackgroundEmbeddingResourceClass,
-		WorkerID:      workerID + "-smart-search",
-		Handlers: map[string]core.BackgroundTaskHandler{
-			core.BackgroundEmbeddingTaskKind: s.smartSearch.handleTask,
-		},
-	})
-	if err != nil {
-		return nil, err
+	for _, job := range s.jobs {
+		at := slices.IndexFunc(workers, func(w worker) bool { return w.class == job.ResourceClass })
+		if at < 0 {
+			at = len(workers)
+			workers = append(workers, worker{job.ResourceClass, job.ResourceClass, map[string]core.BackgroundTaskHandler{}})
+		}
+		workers[at].handlers[job.Kind] = job.handle
 	}
-	if s.smartSearch.enabled() {
-		if err := s.smartSearch.recover(); err != nil {
-			return nil, fmt.Errorf("resume smart search indexing: %w", err)
+	var runtimes []BackgroundRuntime
+	for _, w := range workers {
+		runtime, err := client.NewBackgroundRuntime(core.BackgroundWorkerConfig{
+			ResourceClass: w.class,
+			WorkerID:      workerID + "-" + w.name,
+			Handlers:      w.handlers,
+		})
+		if err != nil {
+			return nil, err
+		}
+		runtimes = append(runtimes, runtime)
+	}
+	for _, job := range s.jobs {
+		if err := job.recover(); err != nil {
+			return nil, fmt.Errorf("resume background job %s: %w", job.Kind, err)
 		}
 	}
-	return multiBackgroundRuntime{runtimes: []BackgroundRuntime{mediaRuntime, storageRuntime, uploadRuntime, metadataRuntime, smartRuntime}}, nil
+	return multiBackgroundRuntime{runtimes: runtimes}, nil
 }

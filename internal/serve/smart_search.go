@@ -22,12 +22,9 @@ import (
 )
 
 const (
-	smartSearchBatch = 32
 	// How long a search may wait for the model, which is loaded first if needed.
 	smartSearchTimeout = time.Minute
 	smartSearchTexts   = 64
-	// Files can arrive while the job looks for the last time.
-	smartSearchRecheck = 2 * time.Second
 )
 
 var errSmartSearchUnavailable = errors.New("smart search is not available")
@@ -48,16 +45,12 @@ type smartSearch struct {
 	ready   func() bool // whether the model is downloaded
 	index   smartsearch.Index
 
-	working sync.Mutex // held while the job or a deletion uses the model's folder
+	job *job
 
-	mu         sync.Mutex
-	wasOn      bool
-	cancel     context.CancelFunc // stops the running task
-	downloaded int64              // of size, while the model is downloaded
-	size       int64
-	failure    string
-	texts      map[string][]byte
-	order      []string // of texts, oldest first
+	mu    sync.Mutex
+	wasOn bool
+	texts map[string][]byte
+	order []string // of texts, oldest first
 }
 
 func newSmartSearch(s *Server) *smartSearch {
@@ -78,7 +71,32 @@ func newSmartSearch(s *Server) *smartSearch {
 		return smartsearch.PrepareModel(ctx, x.dir, progress)
 	}
 	x.client = library.client
-	library.smartSearch = x
+	x.job = &job{
+		BackgroundJob: core.EmbeddingJob,
+		id:            "smart-search",
+		title:         "Index for smart search",
+		description:   "Look at files that smart search does not know yet, and try files again that could not be read.",
+		icon:          "imageSearch",
+		client:        x.client,
+		enabled:       x.enabled,
+		prepareStage:  "Downloading the model",
+		prepared:      func() bool { return x.ready() },
+		prepare: func(ctx context.Context, progress func(done, total int64)) error {
+			return x.prepare(ctx, progress)
+		},
+		stage: "Indexing",
+		batch: 32,
+		retry: x.client.ForgetUnreadableEmbeddings,
+		// Files that have been looked at are not listed again.
+		pending: func(_ int64, limit int) ([]types.FileInfo, error) {
+			return x.client.ListPendingEmbeddings(smartsearch.ModelName, limit)
+		},
+		count: func(int64) (int, error) {
+			total, done, err := x.client.CountEmbeddings(smartsearch.ModelName)
+			return total - done, err
+		},
+		process: x.learn,
+	}
 	library.client.SetRanker(x.rank)
 	return x
 }
@@ -110,113 +128,34 @@ func (x *smartSearch) configure() {
 	}
 	on := x.enabled()
 	x.mu.Lock()
-	changed, cancel := on != x.wasOn, x.cancel
+	changed := on != x.wasOn
 	x.wasOn = on
 	x.mu.Unlock()
 	switch {
 	case !changed:
 	case on:
-		if _, err := x.run(); err != nil {
+		if _, err := x.job.start(); err != nil {
 			slog.Error("failed to start smart search indexing", "error", err)
 		}
 	default:
-		if cancel != nil {
-			cancel()
-		}
+		x.job.interrupt("")
 		go x.model.Stop()
 	}
 }
 
-// run starts indexing, and gives files that could not be read another chance.
-func (x *smartSearch) run() (bool, error) {
-	x.setFailure(nil)
-	if err := x.client.ForgetUnreadableEmbeddings(); err != nil {
-		return false, err
-	}
-	return x.client.StartEmbedding()
-}
-
-// recover continues after a restart.
-func (x *smartSearch) recover() error {
-	if err := x.client.ForgetUnreadableEmbeddings(); err != nil {
-		return err
-	}
-	return x.startIfPending()
-}
-
-func (x *smartSearch) startIfPending() error {
-	pending, err := x.client.ListPendingEmbeddings(smartsearch.ModelName, 1)
+// learn stores what a file shows.
+func (x *smartSearch) learn(ctx context.Context, file types.FileInfo) error {
+	vector, err := x.look(ctx, file)
 	if err != nil {
 		return err
 	}
-	if len(pending) == 0 && x.ready() {
-		return nil
-	}
-	_, err = x.client.StartEmbedding()
-	return err
-}
-
-// wake indexes new files.
-func (x *smartSearch) wake() {
-	if !x.enabled() {
-		return
-	}
-	if err := x.startIfPending(); err != nil {
-		slog.Error("failed to start smart search indexing", "error", err)
-	}
-}
-
-func (x *smartSearch) handleTask(ctx context.Context, task core.BackgroundTask) error {
-	x.working.Lock()
-	defer x.working.Unlock()
-	if !x.enabled() {
-		return nil
-	}
-	ctx, cancel := context.WithCancel(ctx)
-	defer cancel()
-	x.mu.Lock()
-	x.cancel = cancel
-	x.mu.Unlock()
-	err := x.indexBatch(ctx, task)
-	if !x.enabled() {
-		return nil // turned off meanwhile
-	}
-	if ctx.Err() == nil {
-		x.setFailure(err)
-	}
-	return err
-}
-
-func (x *smartSearch) indexBatch(ctx context.Context, task core.BackgroundTask) error {
-	err := x.prepare(ctx, func(done, total int64) {
-		x.mu.Lock()
-		x.downloaded, x.size = done, total
-		x.mu.Unlock()
-	})
-	x.mu.Lock()
-	x.downloaded, x.size = 0, 0
-	x.mu.Unlock()
-	if err != nil {
+	if err := x.client.PutEmbedding(file.Hash, smartsearch.ModelName, vector); err != nil {
 		return err
 	}
-	files, err := x.client.ListPendingEmbeddings(smartsearch.ModelName, smartSearchBatch)
-	if err != nil {
-		return err
+	if vector == nil {
+		return unreadable(errors.New("smart search cannot look at it"))
 	}
-	if len(files) == 0 {
-		time.AfterFunc(smartSearchRecheck, x.wake)
-		return nil
-	}
-	for _, file := range files {
-		vector, err := x.look(ctx, file)
-		if err != nil {
-			return err
-		}
-		if err := x.client.PutEmbedding(file.Hash, smartsearch.ModelName, vector); err != nil {
-			return err
-		}
-	}
-	return x.client.ContinueEmbedding(task)
+	return nil
 }
 
 // look returns the vector of a file, or nil if the file cannot be read. An error
@@ -308,7 +247,7 @@ func (x *smartSearch) text(value string) ([]byte, error) {
 	if ok {
 		return vector, nil
 	}
-	if !smartsearch.ModelReady(x.dir) {
+	if !x.ready() {
 		return nil, fmt.Errorf("%w yet: the model is still being downloaded", errSmartSearchUnavailable)
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), smartSearchTimeout)
@@ -341,8 +280,8 @@ func (x *smartSearch) discard() error {
 		return nil
 	}
 	// A task that was running when smart search was turned off ends first.
-	x.working.Lock()
-	defer x.working.Unlock()
+	x.job.running.Lock()
+	defer x.job.running.Unlock()
 	if x.enabled() {
 		return errSmartSearchOn
 	}
@@ -356,7 +295,8 @@ func (x *smartSearch) discard() error {
 	x.index.Clear()
 	x.mu.Lock()
 	defer x.mu.Unlock()
-	x.texts, x.order, x.failure = map[string][]byte{}, nil, ""
+	x.texts, x.order = map[string][]byte{}, nil
+	x.job.setFailure(nil)
 	return nil
 }
 
@@ -372,15 +312,6 @@ func (x *smartSearch) modelBytes() int64 {
 	return size
 }
 
-func (x *smartSearch) setFailure(err error) {
-	x.mu.Lock()
-	defer x.mu.Unlock()
-	x.failure = ""
-	if err != nil {
-		x.failure = err.Error()
-	}
-}
-
 type SmartSearchStatusResponse struct {
 	Enabled bool `json:"enabled"`
 	// What the job does: "downloading", "indexing", or nothing.
@@ -390,8 +321,12 @@ type SmartSearchStatusResponse struct {
 	Files           int    `json:"files"`
 	IndexedFiles    int    `json:"indexed_files"`
 	// What the model and the index take up.
-	StoredBytes int64  `json:"stored_bytes"`
-	Error       string `json:"error,omitempty"`
+	StoredBytes int64 `json:"stored_bytes"`
+	// The same as the job shows, while it waits or runs.
+	Work *BackgroundWorkDTO `json:"work,omitempty"`
+	// Whether a user has canceled the job, so it does not start by itself.
+	Stopped bool   `json:"stopped,omitempty"`
+	Error   string `json:"error,omitempty"`
 }
 
 func (s *Server) handleSmartSearch(w http.ResponseWriter, r *http.Request) {
@@ -426,22 +361,27 @@ func (s *Server) handleSmartSearch(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusOK, SmartSearchStatusResponse{Files: total, IndexedFiles: done, StoredBytes: stored})
 		return
 	}
-	running, err := x.client.EmbeddingRunning()
+	operation, running, err := x.client.ActiveBackgroundJob(x.job.Kind)
 	if err != nil {
 		writeError(w, http.StatusInternalServerError, "internal_error", "failed to inspect smart search indexing", nil)
 		return
 	}
-	x.mu.Lock()
-	defer x.mu.Unlock()
-	status := SmartSearchStatusResponse{Enabled: true, Files: total, IndexedFiles: done, StoredBytes: stored, Error: x.failure}
-	switch {
-	case !running:
-	case x.size > 0 && x.downloaded < x.size:
-		status.Activity, status.DownloadedBytes, status.DownloadBytes = "downloading", x.downloaded, x.size
-	case !x.ready():
-		status.Activity = "downloading" // about to start
-	default:
-		status.Activity = "indexing"
+	status := SmartSearchStatusResponse{Enabled: true, Files: total, IndexedFiles: done, StoredBytes: stored, Error: x.job.lastFailure()}
+	if !running {
+		if status.Stopped, err = x.client.BackgroundJobStopped(x.job.Kind); err != nil {
+			writeError(w, http.StatusInternalServerError, "internal_error", "failed to inspect smart search indexing", nil)
+			return
+		}
+		writeJSON(w, http.StatusOK, status)
+		return
+	}
+	status.Activity = "indexing"
+	status.Work = backgroundWorkDTO(operation.Work)
+	if status.Work == nil {
+		status.Work = &BackgroundWorkDTO{Stage: "Starting"}
+	}
+	if operation.Work.Unit == workBytes || !x.ready() {
+		status.Activity, status.DownloadedBytes, status.DownloadBytes = "downloading", operation.Work.Done, operation.Work.Total
 	}
 	writeJSON(w, http.StatusOK, status)
 }

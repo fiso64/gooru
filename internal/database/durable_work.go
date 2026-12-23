@@ -35,6 +35,7 @@ type BackgroundOperation struct {
 	FinishedAt        *time.Time
 	ErrorCode         string
 	ErrorMessage      string
+	Work              BackgroundWork
 }
 
 // BackgroundTask is one durable schedulable unit beneath an operation, or independent

@@ -20,7 +20,7 @@ async function openApp(page: Page, path: string, config: Record<string, unknown>
   await page.route('**/api/v1/files?**', (route) => route.fulfill(json({ files: [file], total_count: 1 })));
   await page.route('**/api/v1/files/file_one', (route) => route.fulfill(json(file)));
   await page.route('**/api/v1/files/file_one/{thumbnail,preview,content}*', (route) => route.fulfill({ contentType: 'image/svg+xml', body: picture }));
-  await page.route('**/api/v1/smart-search', (route) => route.fulfill(json({ enabled: true, activity: 'downloading', downloaded_bytes: 5e8, download_bytes: 15e8, files: 9, indexed_files: 0, stored_bytes: 5e8 })));
+  await page.route('**/api/v1/smart-search', (route) => route.fulfill(json({ enabled: true, activity: 'downloading', work: { stage: 'Downloading the model', unit: 'bytes', done: 5e8, total: 15e8, failed: 0 }, files: 9, indexed_files: 0, stored_bytes: 5e8 })));
   await page.route('**/api/v1/settings', (route) => route.fulfill(json({ policy: 'prefer_ui', settings: [
     { name: 'smart_search.enabled', label: 'Smart search', description: '', group: 'Library', type: 'bool', value: true, fallback: false, stored: true }
   ] })));
@@ -117,7 +117,7 @@ test('without smart search there is no sign of it', async ({ page }) => {
 
 test('the settings show how far it is', async ({ page }) => {
   await openApp(page, '/settings');
-  await expect(page.getByText(/Downloading the model, .* of /)).toBeVisible();
+  await expect(page.getByText(/Downloading the model: .* of /)).toBeVisible();
 });
 
 test.describe('the question whether to use smart search', () => {
@@ -159,7 +159,7 @@ test.describe('the question whether to use smart search', () => {
     await page.keyboard.press('Tab');
     await expect(page.getByRole('button', { name: 'Turn on' })).toBeFocused();
     await page.keyboard.press('Enter');
-    await expect(offer(page).getByText(/Downloading the model, .* of /)).toBeVisible();
+    await expect(offer(page).getByText(/Downloading the model: .* of /)).toBeVisible();
     await expect(page.getByLabel('Search library')).toBeFocused();
     await expect(page.getByRole('button', { name: 'Smart search' })).toBeVisible();
     expect(answers).toEqual([{ name: 'smart_search.enabled', value: true }]);
@@ -199,4 +199,24 @@ test('turning it off offers to delete what it has stored', async ({ page }) => {
   await page.getByRole('button', { name: 'Delete them' }).click();
   await expect(page.getByRole('button', { name: 'Delete them' })).toHaveCount(0);
   expect(stored).toBe(0);
+});
+
+test('indexing that was canceled can be continued', async ({ page }) => {
+  await openApp(page, '/settings');
+  let running = false;
+  await page.route('**/api/v1/smart-search', (route) => route.fulfill({ json: {
+    enabled: true, files: 262, indexed_files: 120, stored_bytes: 1.5e9,
+    ...(running
+      ? { activity: 'indexing', work: { stage: 'Indexing', unit: 'files', done: 0, total: 142, failed: 0 } }
+      : { stopped: true })
+  } }));
+  await page.route('**/api/v1/maintenance-jobs/smart-search', (route) => {
+    running = true;
+    return route.fulfill({ status: 202, json: { created: true, job: { id: 'smart-search', name: 'Index for smart search', description: '', running: true, stopped: false } } });
+  });
+  await page.reload();
+  await expect(page.getByText('Stopped, 120 of 262 files indexed')).toBeVisible();
+  await page.getByRole('button', { name: 'Continue' }).click();
+  await expect(page.getByText('Indexing: 0 of 142 files')).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Continue' })).toHaveCount(0);
 });

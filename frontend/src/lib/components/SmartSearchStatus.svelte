@@ -1,27 +1,42 @@
 <script lang="ts">
   import { useQueryClient } from '@tanstack/svelte-query';
   import { ApiClient } from '$lib/api/client';
+  import { runMaintenanceJob } from '$lib/api/operations';
+  import { workLabel, workPercent } from '$lib/jobs';
   import { createSmartSearchQuery, smartSearchKey } from '$lib/queries/smartSearch';
   import { authState } from '$lib/stores/auth';
   import { errorMessage, formatBytes } from '$lib/utils/format';
 
   const query = createSmartSearchQuery();
   const status = $derived(query.data);
-  const downloading = $derived(status?.activity === 'downloading');
-  const done = $derived((downloading ? status?.downloaded_bytes : status?.indexed_files) ?? 0);
-  const total = $derived((downloading ? status?.download_bytes : status?.files) ?? 0);
+  const indexed = $derived(status?.indexed_files ?? 0);
+  const percent = $derived(status?.work && workPercent(status.work));
 
   const queryClient = useQueryClient();
   let deleting = $state(false);
-  let deleteError = $state('');
+  let starting = $state(false);
+  let actionError = $state('');
+
+  async function start() {
+    starting = true;
+    actionError = '';
+    try {
+      await runMaintenanceJob('smart-search', $authState.csrfToken);
+      await query.refetch();
+    } catch (cause) {
+      actionError = errorMessage(cause);
+    } finally {
+      starting = false;
+    }
+  }
 
   async function deleteData() {
     deleting = true;
-    deleteError = '';
+    actionError = '';
     try {
       queryClient.setQueryData(smartSearchKey, await new ApiClient($authState.csrfToken).deleteSmartSearchData());
     } catch (cause) {
-      deleteError = errorMessage(cause);
+      actionError = errorMessage(cause);
     } finally {
       deleting = false;
     }
@@ -29,21 +44,25 @@
 </script>
 
 {#if status?.enabled}
-  {#if downloading}
-    <p role="status">{#if !total}Starting the download{:else}Downloading the model, {formatBytes(done)} of {formatBytes(total)}{/if}</p>
-  {:else if status.activity}
-    <p role="status">Looking at files, {done.toLocaleString()} of {total.toLocaleString()}</p>
+  {#if status.work}
+    <p role="status">{workLabel(status.work)}</p>
+    {#if percent !== undefined}<div class="progress"><div style:width={`${percent}%`}></div></div>{/if}
+  {:else if status.stopped}
+    <div class="kept">
+      <span role="status">Stopped, {indexed.toLocaleString()} of {status.files.toLocaleString()} files indexed. New files wait too.</span>
+      <button class="g-btn g-btn-sm" type="button" disabled={starting} onclick={start}>Continue</button>
+    </div>
+    {#if actionError}<p class="setting-error" role="alert">{actionError}</p>{/if}
   {:else if !status.error}
-    <p role="status">Ready, {done.toLocaleString()} file{done === 1 ? '' : 's'} indexed</p>
+    <p role="status">Ready, {indexed.toLocaleString()} file{indexed === 1 ? '' : 's'} indexed</p>
   {/if}
-  {#if status.activity && total > 0}<div class="progress"><div style:width={`${(done / total) * 100}%`}></div></div>{/if}
   {#if status.error}<p class="setting-error" role="alert">{status.error}</p>{/if}
 {:else if status && status.stored_bytes > 0}
   <div class="kept">
     <span role="status">The model and the index are kept and take up {formatBytes(status.stored_bytes)}.</span>
     <button class="g-btn g-btn-sm" type="button" disabled={deleting} onclick={deleteData}>{deleting ? 'Deleting…' : 'Delete them'}</button>
   </div>
-  {#if deleteError}<p class="setting-error" role="alert">{deleteError}</p>{/if}
+  {#if actionError}<p class="setting-error" role="alert">{actionError}</p>{/if}
 {/if}
 
 <style>

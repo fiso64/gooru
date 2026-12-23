@@ -51,6 +51,8 @@ type backgroundOperationProducer interface {
 type BackgroundOperationDTO struct {
 	ID                      string                    `json:"id"`
 	Kind                    string                    `json:"kind"`
+	Title                   string                    `json:"title,omitempty"`
+	Icon                    string                    `json:"icon,omitempty"`
 	Status                  core.BackgroundWorkStatus `json:"status"`
 	Stage                   string                    `json:"stage,omitempty"`
 	ProgressTotal           int64                     `json:"progress_total"`
@@ -58,6 +60,7 @@ type BackgroundOperationDTO struct {
 	ProgressCompletedPrefix int64                     `json:"progress_completed_prefix,omitempty"`
 	ProgressFailed          int64                     `json:"progress_failed"`
 	Progress                *float64                  `json:"progress,omitempty"`
+	Work                    *BackgroundWorkDTO        `json:"work,omitempty"`
 	CreatedAt               time.Time                 `json:"created_at"`
 	StartedAt               *time.Time                `json:"started_at,omitempty"`
 	FinishedAt              *time.Time                `json:"finished_at,omitempty"`
@@ -67,6 +70,23 @@ type BackgroundOperationDTO struct {
 	ResultAffectedCount     *int64                    `json:"-"`
 	ResultFailedCount       *int64                    `json:"-"`
 	Result                  json.RawMessage           `json:"result,omitempty"`
+}
+
+// BackgroundWorkDTO is what an operation is doing, or got done, in files or bytes.
+type BackgroundWorkDTO struct {
+	Stage  string `json:"stage"`
+	Unit   string `json:"unit,omitempty"`
+	Done   int64  `json:"done"`
+	Total  int64  `json:"total"`
+	Failed int64  `json:"failed"`
+}
+
+func backgroundWorkDTO(work core.BackgroundWork) *BackgroundWorkDTO {
+	if work.Stage == "" {
+		return nil
+	}
+	dto := BackgroundWorkDTO(work)
+	return &dto
 }
 
 type BackgroundOperationListResponse struct {
@@ -372,14 +392,32 @@ func backgroundOperationDTO(operation core.BackgroundOperationState) BackgroundO
 // imported checkpoint retains the full per-file response for crash recovery,
 // which is useful for explicit operation reads but defeats the bounded list API.
 func (s *Server) backgroundOperationListDTO(operation core.BackgroundOperationState) BackgroundOperationDTO {
-	if operation.Status == core.BackgroundWorkCompleted {
+	if operation.Status == core.BackgroundWorkCompleted && operation.Kind == backgroundUploadImportOperationKind {
 		return backgroundOperationDTO(operation)
 	}
 	return s.backgroundOperationDTO(operation)
 }
 
+// uploadWorkDTO describes an upload that is not finished in the same way as
+// other jobs. The size of an upload in several parts is not known.
+func uploadWorkDTO(dto BackgroundOperationDTO, checkpoint backgroundUploadCheckpoint) *BackgroundWorkDTO {
+	switch {
+	case dto.Status != core.BackgroundWorkPending && dto.Status != core.BackgroundWorkRunning:
+		return nil
+	case dto.Stage == "receiving":
+		return &BackgroundWorkDTO{Stage: "Uploading", Unit: workBytes, Done: min(max(checkpoint.TransportBytesReceived, 0), max(checkpoint.TransportBytesTotal, 0)), Total: max(checkpoint.TransportBytesTotal, 0)}
+	case dto.ProgressTotal > 0 && dto.Progress != nil:
+		return &BackgroundWorkDTO{Stage: "Importing", Unit: workFiles, Done: dto.ProgressCompleted, Total: dto.ProgressTotal, Failed: dto.ProgressFailed}
+	}
+	return &BackgroundWorkDTO{Stage: "Importing"}
+}
+
 func (s *Server) backgroundOperationDTO(operation core.BackgroundOperationState) BackgroundOperationDTO {
 	dto := backgroundOperationDTO(operation)
+	if job := s.jobs.byKind(operation.Kind); job != nil {
+		dto.Title, dto.Icon, dto.Work = job.title, job.icon, backgroundWorkDTO(operation.Work)
+		return dto
+	}
 	if operation.Kind != backgroundUploadImportOperationKind || s.backgroundOperations == nil {
 		return dto
 	}
@@ -413,10 +451,12 @@ func (s *Server) backgroundOperationDTO(operation core.BackgroundOperationState)
 			progress := 0.5 * float64(received) / float64(checkpoint.TransportBytesTotal)
 			dto.Progress = &progress
 		}
+		dto.Work = uploadWorkDTO(dto, checkpoint)
 		return dto
 	}
 	dto.Stage = "importing"
 	if checkpoint.FileTotal <= 0 {
+		dto.Work = uploadWorkDTO(dto, checkpoint)
 		return dto
 	}
 	total := int64(checkpoint.FileTotal)
@@ -449,5 +489,6 @@ func (s *Server) backgroundOperationDTO(operation core.BackgroundOperationState)
 		progress = 1
 	}
 	dto.Progress = &progress
+	dto.Work = uploadWorkDTO(dto, checkpoint)
 	return dto
 }

@@ -169,8 +169,9 @@ func (s *Server) segmentedUploadOperationDTO(operation core.BackgroundOperationS
 		dto.Stage = "importing"
 	}
 
+	countsFiles := admitted == expected && allFileProgress && totalFiles > 0
 	progress := segmentProgress / float64(expected)
-	if admitted == expected && allFileProgress && totalFiles > 0 {
+	if countsFiles {
 		dto.ProgressTotal = totalFiles
 		dto.ProgressCompleted = completedFiles
 		dto.ProgressCompletedPrefix = completedPrefix
@@ -191,6 +192,11 @@ func (s *Server) segmentedUploadOperationDTO(operation core.BackgroundOperationS
 	dto.Progress = &progress
 	if dto.Status == core.BackgroundWorkPending && (admitted > 0 || progress > 0) {
 		dto.Status = core.BackgroundWorkRunning
+	}
+	switch dto.Work = uploadWorkDTO(dto, backgroundUploadCheckpoint{}); {
+	case dto.Work == nil:
+	case dto.Stage == "importing" && !countsFiles:
+		dto.Work = &BackgroundWorkDTO{Stage: dto.Work.Stage}
 	}
 	return dto, true
 }

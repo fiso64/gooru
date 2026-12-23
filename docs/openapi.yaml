@@ -1787,7 +1787,7 @@ paths:
   /operations/cancel-all:
     delete:
       summary: Cancel all visible active durable background operations.
-      description: Cancels every visible pending or running durable operation. Terminal history and hidden implementation operations are not affected.
+      description: Cancels every visible pending or running durable operation. Jobs that start by themselves stay stopped until they are run again through `/maintenance-jobs/{id}`. Terminal history and hidden implementation operations are not affected.
       security:
         - sessionAuth: []
       parameters:
@@ -1842,6 +1842,7 @@ paths:
           $ref: "#/components/responses/NotFound"
     delete:
       summary: Cancel an active durable background operation.
+      description: A job that starts by itself, such as indexing for smart search, stays stopped until it is run again through `/maintenance-jobs/{id}`.
       security:
         - sessionAuth: []
       parameters:
@@ -2421,7 +2422,7 @@ components:
                 description: Visible editable tags and -tag exclusions prefilled for this upload target.
     MaintenanceJob:
       type: object
-      required: [id, name, description, running]
+      required: [id, name, description, running, stopped]
       properties:
         id:
           type: string
@@ -2432,6 +2433,9 @@ components:
         running:
           type: boolean
           description: True when this maintenance job already has a pending or running durable operation.
+        stopped:
+          type: boolean
+          description: True after the job was canceled. It then does not start by itself, for example for new files, until it is run again.
     SmartSearchStatusResponse:
       type: object
       required: [enabled, files, indexed_files, stored_bytes]
@@ -2461,6 +2465,11 @@ components:
         error:
           type: string
           description: Why the background job failed last. It is tried again a few times.
+        work:
+          $ref: "#/components/schemas/BackgroundWork"
+        stopped:
+          type: boolean
+          description: True after indexing was canceled. New files are not looked at until the maintenance job `smart-search` is run again.
     MaintenanceJobListResponse:
       type: object
       required: [items]
@@ -2478,6 +2487,32 @@ components:
         created:
           type: boolean
           description: True when this invocation created new durable maintenance work.
+    BackgroundWork:
+      type: object
+      description: What a job is doing right now or, once it has ended, what it got done. Saved about once a second.
+      required: [stage, done, total, failed]
+      properties:
+        stage:
+          type: string
+          description: Text for the user, such as "Indexing".
+        unit:
+          type: string
+          enum: [files, bytes]
+          description: What is counted. Omitted when nothing is.
+        done:
+          type: integer
+          format: int64
+          minimum: 0
+        total:
+          type: integer
+          format: int64
+          minimum: 0
+          description: 0 while it is not known.
+        failed:
+          type: integer
+          format: int64
+          minimum: 0
+          description: How many files could not be processed. They are part of the total, but not of done.
     BackgroundOperation:
       type: object
       required: [id, kind, status, progress_total, progress_completed, progress_failed, created_at]
@@ -2486,6 +2521,13 @@ components:
           type: string
         kind:
           type: string
+        title:
+          type: string
+          description: Name of the job for the user. Only given for jobs that work through the library.
+        icon:
+          type: string
+        work:
+          $ref: "#/components/schemas/BackgroundWork"
         status:
           type: string
           enum: [pending, running, completed, failed, canceled]

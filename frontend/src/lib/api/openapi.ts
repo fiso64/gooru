@@ -2635,7 +2635,7 @@ export interface paths {
         post?: never;
         /**
          * Cancel all visible active durable background operations.
-         * @description Cancels every visible pending or running durable operation. Terminal history and hidden implementation operations are not affected.
+         * @description Cancels every visible pending or running durable operation. Jobs that start by themselves stay stopped until they are run again through `/maintenance-jobs/{id}`. Terminal history and hidden implementation operations are not affected.
          */
         delete: {
             parameters: {
@@ -2714,7 +2714,10 @@ export interface paths {
         };
         put?: never;
         post?: never;
-        /** Cancel an active durable background operation. */
+        /**
+         * Cancel an active durable background operation.
+         * @description A job that starts by itself, such as indexing for smart search, stays stopped until it is run again through `/maintenance-jobs/{id}`.
+         */
         delete: {
             parameters: {
                 query?: never;
@@ -3003,6 +3006,8 @@ export interface components {
             description: string;
             /** @description True when this maintenance job already has a pending or running durable operation. */
             running: boolean;
+            /** @description True after the job was canceled. It then does not start by itself, for example for new files, until it is run again. */
+            stopped: boolean;
         };
         SmartSearchStatusResponse: {
             enabled: boolean;
@@ -3026,6 +3031,9 @@ export interface components {
             stored_bytes: number;
             /** @description Why the background job failed last. It is tried again a few times. */
             error?: string;
+            work?: components["schemas"]["BackgroundWork"];
+            /** @description True after indexing was canceled. New files are not looked at until the maintenance job `smart-search` is run again. */
+            stopped?: boolean;
         };
         MaintenanceJobListResponse: {
             items: components["schemas"]["MaintenanceJob"][];
@@ -3035,9 +3043,35 @@ export interface components {
             /** @description True when this invocation created new durable maintenance work. */
             created: boolean;
         };
+        /** @description What a job is doing right now or, once it has ended, what it got done. Saved about once a second. */
+        BackgroundWork: {
+            /** @description Text for the user, such as "Indexing". */
+            stage: string;
+            /**
+             * @description What is counted. Omitted when nothing is.
+             * @enum {string}
+             */
+            unit?: "files" | "bytes";
+            /** Format: int64 */
+            done: number;
+            /**
+             * Format: int64
+             * @description 0 while it is not known.
+             */
+            total: number;
+            /**
+             * Format: int64
+             * @description How many files could not be processed. They are part of the total, but not of done.
+             */
+            failed: number;
+        };
         BackgroundOperation: {
             id: string;
             kind: string;
+            /** @description Name of the job for the user. Only given for jobs that work through the library. */
+            title?: string;
+            icon?: string;
+            work?: components["schemas"]["BackgroundWork"];
             /** @enum {string} */
             status: "pending" | "running" | "completed" | "failed" | "canceled";
             /**

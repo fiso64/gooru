@@ -31,12 +31,12 @@ type Server struct {
 	managedFiles         *managedfile.Writer
 	backgroundContent    contentHashLibrary
 	backgroundOperations backgroundOperationReader
-	maintenanceJobs      maintenanceJobRunner
 	configuration        *Configuration
 	live                 liveConfig
 	tagRenames           tagRenames
 	fileReplaceMu        sync.Mutex
 	smartSearch          *smartSearch
+	jobs                 jobs
 }
 
 func NewServer(cfg Config) *Server {
@@ -48,11 +48,9 @@ func NewServerWithLibrary(cfg Config, library Library) *Server {
 	media := newComposedMediaServiceFromConfig(cfg)
 	var backgroundContent contentHashLibrary
 	var backgroundOperations backgroundOperationReader
-	var maintenanceJobs maintenanceJobRunner
 	if gooruLibrary, ok := library.(*GooruLibrary); ok {
 		backgroundContent = gooruLibrary
 		backgroundOperations = &durableFileRemovalOperationStore{GooruLibrary: gooruLibrary}
-		maintenanceJobs = gooruLibrary
 		gooruLibrary.backgroundTasks = media.backgroundTaskRequests
 		gooruLibrary.metadata = metadata
 		gooruLibrary.encryption = cfg.Encryption
@@ -79,9 +77,9 @@ func NewServerWithLibrary(cfg Config, library Library) *Server {
 		managedFiles:         managedFiles,
 		backgroundContent:    backgroundContent,
 		backgroundOperations: backgroundOperations,
-		maintenanceJobs:      maintenanceJobs,
 	}
 	server.smartSearch = newSmartSearch(server)
+	server.jobs = newJobs(server)
 	return server
 }
 

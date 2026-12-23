@@ -43,7 +43,7 @@ func TestTagKnownFilesByHashTagsRollsBackExistingAndNewContentTogether(t *testin
 	if exists {
 		t.Fatal("fresh content committed despite rollback")
 	}
-	operations, err := client.ListBackgroundOperations(BackgroundOperationListOptions{VisibleOnly: true})
+	operations, err := client.ListBackgroundOperations(BackgroundOperationListOptions{})
 	if err != nil {
 		t.Fatalf("ListBackgroundOperations: %v", err)
 	}
@@ -67,12 +67,12 @@ func TestTagKnownFilesByHashTagsSchedulesAggregatedRegistrationSweep(t *testing.
 		t.Fatal("known-file registration did not signal committed background operation change")
 	}
 
-	operations, err := client.ListBackgroundOperations(BackgroundOperationListOptions{VisibleOnly: true})
+	operations, err := client.ListBackgroundOperations(BackgroundOperationListOptions{})
 	if err != nil {
 		t.Fatalf("ListBackgroundOperations(first): %v", err)
 	}
 	if len(operations) != 1 {
-		t.Fatalf("visible operation count = %d, want one registration sweep: %+v", len(operations), operations)
+		t.Fatalf("operation count = %d, want one registration sweep: %+v", len(operations), operations)
 	}
 	operation := operations[0]
 	if operation.Kind != BackgroundMediaMetadataSweepOperationKind || operation.Status != BackgroundWorkPending {
@@ -90,7 +90,7 @@ func TestTagKnownFilesByHashTagsSchedulesAggregatedRegistrationSweep(t *testing.
 	if _, err := client.TagKnownFilesWithBackgroundTasksByHashTags([]types.LocationInfo{second}, nil, nil, nil); err != nil {
 		t.Fatalf("register second known file: %v", err)
 	}
-	operations, err = client.ListBackgroundOperations(BackgroundOperationListOptions{VisibleOnly: true})
+	operations, err = client.ListBackgroundOperations(BackgroundOperationListOptions{})
 	if err != nil {
 		t.Fatalf("ListBackgroundOperations(second): %v", err)
 	}

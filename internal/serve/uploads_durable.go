@@ -318,6 +318,9 @@ func (s *Server) cancelBackgroundOperation(operationID string) (bool, error) {
 	if err != nil {
 		return false, err
 	}
+	if job := s.jobs.byKind(state.Kind); found && job != nil {
+		return job.stop(operationID)
+	}
 	if !found || state.Kind != backgroundUploadImportOperationKind {
 		return s.backgroundOperations.CancelBackgroundOperation(operationID)
 	}

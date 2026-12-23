@@ -29,6 +29,7 @@ type BackgroundOperationState struct {
 	FinishedAt        *time.Time
 	ErrorCode         string
 	ErrorMessage      string
+	Work              BackgroundWork
 }
 
 // BackgroundTaskState is the read model for one durable child task. The embedded

@@ -21,8 +21,8 @@ func mediaMetadataRegistrationTasksForAssociatedProducerOperation(hasRegistratio
 	}
 	wake.OperationID = producerOperationID
 	wake.Operation = &BackgroundOperationRequest{
-		Kind:    BackgroundMediaMetadataSweepOperationKind,
-		Visible: true,
+		Kind:      BackgroundMediaMetadataSweepOperationKind,
+		Automatic: true,
 	}
 	wake.OperationBinding = BackgroundOperationAssociateWithProducer
 	wake.CoalescePendingEquivalent = true
