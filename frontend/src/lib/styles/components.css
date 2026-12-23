@@ -1627,7 +1627,8 @@ button.tagscloud-item {
   overflow-y: auto;
 }
 
-/* Overlay scrollbars flash whenever the next file's tags overflow. */
+/* Overlay scrollbars flash whenever the content starts to overflow, as when tags load. */
+.sidebar:not(:hover),
 .lightbox-aside:not(:hover) {
   scrollbar-color: transparent transparent;
 }
