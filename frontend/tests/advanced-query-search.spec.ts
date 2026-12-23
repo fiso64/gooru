@@ -179,6 +179,64 @@ test('selected pills are wrapped by ( and removed together', async ({ page }) =>
   await expect(page.locator('.searchbar-pill, .searchbar-op')).toHaveCount(0);
 });
 
+test('a minus typed before a tag or group excludes it when the cursor leaves', async ({ page }) => {
+  const { fileQueries } = await mockApp(page, 'default');
+  const search = page.getByLabel('Search library');
+  await search.click();
+  await search.pressSequentially('a b (c | d');
+  await search.press('Enter');
+  await expect.poll(() => fileQueries.at(-1)).toBe('a b (c | d)');
+
+  // Moving on, past the group.
+  await search.press('Home');
+  await search.press('ArrowRight');
+  await search.press('ArrowRight');
+  await search.pressSequentially('-');
+  await search.press('ArrowRight');
+  await expect.poll(() => fileQueries.at(-1)).toBe('a b -(c | d)');
+  await expect(search).toHaveValue('');
+
+  // Leaving the search bar.
+  await search.press('Home');
+  await search.pressSequentially('-');
+  await search.blur();
+  await expect.poll(() => fileQueries.at(-1)).toBe('-a b -(c | d)');
+
+  // Clicking elsewhere in the bar.
+  await search.click();
+  await search.press('Home');
+  await search.press('ArrowRight');
+  await search.pressSequentially('-');
+  const last = (await page.locator('.searchbar-op').last().boundingBox())!;
+  await page.mouse.click(last.x + last.width - 2, last.y + last.height / 2 );
+  await expect.poll(() => fileQueries).toContain('-a -b -(c | d)');
+
+  // A completion chosen after the minus is added instead.
+  await page.route('**/api/v1/search/suggestions?**', async (route) => route.fulfill({
+    contentType: 'application/json',
+    body: JSON.stringify({ items: [], meta_tags: [{ name: 'tagged', syntax: '@tagged', hint: 'has tags', requires_value: false }] })
+  }));
+  await page.keyboard.press('Control+a');
+  await page.keyboard.press('Backspace');
+  await search.pressSequentially('e');
+  await search.press('Enter');
+  await search.press('Home');
+  await search.pressSequentially('-');
+  await page.getByRole('option', { name: /@tagged/ }).click();
+  await expect.poll(() => fileQueries.at(-1)).toBe('-@tagged e');
+
+  // Escape drops the minus.
+  await page.keyboard.press('Control+a');
+  await page.keyboard.press('Backspace');
+  await search.pressSequentially('e');
+  await search.press('Enter');
+  await search.press('Home');
+  await search.pressSequentially('-');
+  await search.press('Escape');
+  await expect(search).toHaveValue('');
+  await expect(page.locator('.searchbar-pill.neg')).toHaveCount(0);
+});
+
 test('selecting an excluded tag is visible', async ({ page }) => {
   await mockApp(page, 'default');
   const search = page.getByLabel('Search library');

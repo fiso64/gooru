@@ -10,6 +10,7 @@
 
 ### Changed
 
+- Typing `-` before a tag or group that is already in the search bar excludes it.
 - `(`, `)` and `|` are boxed in the search bar, so `|` no longer looks like the text cursor.
 - Jobs show what they are doing, such as "Indexing: 120 of 262 files", and how many files they went through once they are done.
 - Reading metadata and indexing new files after an upload only appear among the jobs if they take more than a few seconds or fail.

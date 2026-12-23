@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
+  excludeSearchItem,
   appendQueryTerm,
   balancedRange,
   conjunctionTerms,
@@ -139,6 +140,26 @@ describe('item helpers', () => {
     const result = removeSearchItem(items, 8);
     expect(result.removed).toEqual([1, 8]);
     expect(searchItemsToQuery(result.items)).toBe('a b | c (d) e');
+  });
+});
+
+describe('excludeSearchItem', () => {
+  const exclude = (query: string, index: number) => {
+    const items = excludeSearchItem(parseSearchQuery(query), index);
+    return items && searchItemsToQuery(items);
+  };
+
+  it('excludes the tag or group at the index', () => {
+    expect(exclude('a b', 1)).toBe('a -b');
+    expect(exclude('a (b | c)', 1)).toBe('a -(b | c)');
+    expect(exclude('a -b', 1)).toBe('a -b');
+  });
+
+  it('leaves everything else alone', () => {
+    expect(exclude('a', 1)).toBeNull();
+    expect(exclude('a | b', 1)).toBeNull();
+    expect(exclude('(a b)', 3)).toBeNull();
+    expect(exclude('@smart:cat', 0)).toBeNull();
   });
 });
 

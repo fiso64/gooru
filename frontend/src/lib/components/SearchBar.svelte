@@ -7,6 +7,7 @@
     balancedRange,
     conjunctionTerms,
     enclosingCloseIndex,
+    excludeSearchItem,
     highlightSearchQuery,
     insideQuote,
     isSmartToken,
@@ -424,10 +425,25 @@
   }
 
   function commitString(input: string) {
-    if (!input.trim()) return;
+    if (!input.trim() || (input.trim() === '-' && applyMinus())) return;
     const added = draftItems(input);
     resetDraft();
     if (added.length) setItems(insertAtCursor(items, cursor, added), cursor + added.length);
+  }
+
+  /** A lone `-` typed before a tag or group excludes it, as it would in plain text. */
+  function applyMinus(): boolean {
+    if (textMode || smart || draft.trim() !== '-') return false;
+    const next = excludeSearchItem(items, cursor);
+    if (!next) return false;
+    resetDraft();
+    setItems(next, cursor);
+    return true;
+  }
+
+  function handleBlur() {
+    applyMinus();
+    clearSelection();
   }
 
   function insertOperator(key: string) {
@@ -492,9 +508,11 @@
   /** Mouse down anywhere in the bar starts a pill selection drag; the input keeps focus. */
   function handleRootMouseDown(event: MouseEvent) {
     suppressClick = false;
-    if (textMode || draft || event.button !== 0) return;
+    if (textMode || event.button !== 0) return;
     const target = event.target as HTMLElement;
     if (target.closest('.search-suggestions, .searchbar-clear, .smart-offer')) return;
+    if (target !== inputRef) applyMinus();
+    if (draft) return;
     event.preventDefault();
     inputRef?.focus();
     const point = insertionPointAt(event.clientX, event.clientY);
@@ -772,6 +790,13 @@
       }
       return;
     }
+    const leaving = event.shiftKey ? null : pillMotion(event);
+    if (leaving && applyMinus()) {
+      event.preventDefault();
+      // The minus is now part of the item, so moving left ends up right before it.
+      if (leaving !== 'ArrowLeft') handleTokenNavigationKey(leaving);
+      return;
+    }
     // Word-delete (Ctrl/Alt+Backspace/Delete) removes a whole pill, the same as a plain press.
     const wordDelete = (event.key === 'Backspace' || event.key === 'Delete')
       && (event.ctrlKey || event.altKey) && !event.metaKey && !event.shiftKey;
@@ -907,7 +932,7 @@
       aria-label={label}
       oninput={handleInput}
       onfocus={handleFocus}
-      onblur={clearSelection}
+      onblur={handleBlur}
       onkeydown={handleKeydown}
       onkeyup={syncInputView}
       onclick={syncInputView}

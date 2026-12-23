@@ -238,6 +238,16 @@ export function conjunctionTerms(items: SearchItem[], index: number): SearchToke
   return terms;
 }
 
+/** Excludes the term or group starting at `index`; null when nothing there can be excluded. */
+export function excludeSearchItem(items: SearchItem[], index: number): SearchItem[] | null {
+  const item = items[index];
+  let excluded: SearchItem;
+  if (item?.kind === 'open') excluded = { ...item, neg: true };
+  else if (item?.kind === 'term' && !isSmartToken(item.token)) excluded = { ...item, token: { ...item.token, neg: true } };
+  else return null;
+  return items.map((current, i) => (i === index ? excluded : current));
+}
+
 /** Removes the item at `index`, and its partner when it is a parenthesis. */
 export function removeSearchItem(items: SearchItem[], index: number): { items: SearchItem[]; removed: number[] } {
   const partner = matchingParen(items, index);
