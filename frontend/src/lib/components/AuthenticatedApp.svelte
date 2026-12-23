@@ -18,9 +18,9 @@
   import { ApiClient, ApiError } from '$lib/api/client';
   import { createFileDownload, type FileDownloadSelector } from '$lib/api/fileDownloads';
   import { createFileSelection, deleteFileSelection, fileSelectionMembers } from '$lib/api/fileSelections';
-  import { similarTo, smartOrder } from '$lib/search/tokens';
+  import { canFindSimilarToSearch, similarTo, similarToFiles, similarToSearch, smartOrder } from '$lib/search/tokens';
   import { authState } from '$lib/stores/auth';
-  import { runtimeConfig } from '$lib/stores/runtimeConfig';
+  import { hasRuntimeCapability, runtimeCapability, runtimeConfig } from '$lib/stores/runtimeConfig';
   import { createFileCountQuery, createFileFacetsQuery, createFilesQuery, createFileRemovalMutation, createFilesRemovalMutation, createTagMutation, pageTokenOffset, type FileSort } from '$lib/queries/files';
   import { createCancelJobMutation, createJobQuery, createJobsQuery } from '$lib/queries/jobs';
   import {
@@ -150,6 +150,14 @@
   const retainedStartIndex = $derived(pagedMode ? 0 : pageTokenOffset(String(filesQuery.data?.pageParams[0] ?? '')));
   const activeJobs = $derived((jobsQuery.data?.items ?? []).filter((job) => job.status === 'pending' || job.status === 'running'));
   const ranked = $derived(smartOrder($submittedSearch));
+  const smartSearchOn = $derived(hasRuntimeCapability($runtimeConfig, runtimeCapability.smartSearch));
+  // Selecting everything only keeps the search, so that is what is compared with.
+  const similarToSelection = $derived.by(() => {
+    const { selection } = library;
+    if (!smartSearchOn) return '';
+    if (selection.mode === 'snapshot') return canFindSimilarToSearch(selection.query) ? similarToSearch(selection.query) : '';
+    return selection.ids.size ? similarToFiles([...selection.ids]) : '';
+  });
   const fileMetadataKey = $derived(`${authScope}|${$submittedSearch}|${library.sort}|${library.order}|${$runtimeConfig.paginationMode}`);
   const uploadResultQueryKey = $derived(`${authScope}|${$submittedSearch}`);
   // Keep the grid snapshot separate from server-refreshed counts. Upload-time metadata can
@@ -1040,6 +1048,7 @@
         onBulkDownload={bulkDownloadSelected}
         onBulkTag={bulkTagSelected}
         onBulkUntag={bulkUntagSelected}
+        onSelectionSimilar={similarToSelection ? () => library.runTagSearch(similarToSelection) : undefined}
         onBulkUntrack={bulkUntrackSelected}
         onBulkDelete={bulkDeleteSelected}
         onLoadMore={loadNextFilesPage}
@@ -1052,6 +1061,9 @@
               <button class="g-btn g-btn-sm" type="button" data-testid="refresh-upload-results" onclick={() => void refreshUploadResults()}>
                 {newUploadResultCount.toLocaleString()} new item{newUploadResultCount === 1 ? '' : 's'} · Refresh results
               </button>
+            {/if}
+            {#if smartSearchOn && !selectedCount && canFindSimilarToSearch(library.filterQuery())}
+              <button class="g-btn g-btn-sm" type="button" title="Find other files that look like these results" onclick={() => library.runTagSearch(similarToSearch(library.filterQuery()))}><Icon name="similar" size={14} /> Find similar</button>
             {/if}
             {#if ranked}
               <span class="library-order">{ranked === 'best' ? 'Best matches first' : 'Least similar first'}</span>

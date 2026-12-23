@@ -41,7 +41,23 @@ func expandSavedSearches(expr *Expression, resolve SavedSearchResolver, stack []
 				}
 				continue
 			}
-			if factor.Tag == nil || !strings.HasPrefix(strings.ToLower(*factor.Tag), "@saved:") {
+			if factor.Tag == nil {
+				continue
+			}
+			// The value of this one is a search too.
+			if prefix := "@" + MetaTagSimilarToSearch + ":"; strings.HasPrefix(strings.ToLower(*factor.Tag), prefix) {
+				inner, err := Parse((*factor.Tag)[len(prefix):])
+				if err != nil {
+					return err
+				}
+				if err := expandSavedSearches(inner, resolve, stack); err != nil {
+					return err
+				}
+				expanded := prefix + Format(inner)
+				factor.Tag = &expanded
+				continue
+			}
+			if !strings.HasPrefix(strings.ToLower(*factor.Tag), "@saved:") {
 				continue
 			}
 			meta, err := ParseMetaTag(*factor.Tag)

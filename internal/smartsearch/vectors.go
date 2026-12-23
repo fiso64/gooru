@@ -30,6 +30,7 @@ type Index struct {
 	at     map[string]int
 	data   []int8
 	norms  []float32
+	mean   []float32 // of all vectors at length 1; nil if it is not known
 }
 
 // Refresh adds what read finds after the given id. A content that comes again
@@ -42,6 +43,7 @@ func (x *Index) Refresh(read func(after int64, add func(id int64, hash string, v
 	}
 	return read(x.lastID, func(id int64, hash string, vector []byte) {
 		x.lastID = id
+		x.mean = nil
 		if len(vector) != VectorLen {
 			return
 		}
@@ -64,7 +66,7 @@ func (x *Index) Refresh(read func(after int64, add func(id int64, hash string, v
 func (x *Index) Clear() {
 	x.mu.Lock()
 	defer x.mu.Unlock()
-	x.lastID, x.at, x.data, x.norms = 0, nil, nil, nil
+	x.lastID, x.at, x.data, x.norms, x.mean = 0, nil, nil, nil, nil
 }
 
 // Vector returns the stored vector of a content.
@@ -91,16 +93,112 @@ func (x *Index) Scores(vector []byte) func(hash string) (float32, bool) {
 	}
 	x.mu.RLock()
 	defer x.mu.RUnlock()
-	scores := make([]float32, len(x.norms))
 	scale := norm(query)
+	return x.each(func(row []int8, length float32) float32 {
+		if d := scale * length; d > 0 {
+			return float32(dot(query, row)) / d
+		}
+		return 0
+	})
+}
+
+// SimilarTo compares what some contents have in common with all others. All
+// pictures share a large part of their vectors, which is left out: it says
+// nothing about these. It is false if the index has none of the contents.
+func (x *Index) SimilarTo(hashes []string) (func(hash string) (float32, bool), bool) {
+	x.mu.Lock()
+	defer x.mu.Unlock()
+	if x.mean == nil {
+		x.mean = make([]float32, VectorLen)
+		for i := range x.norms {
+			x.addUnit(x.mean, i, 1/float32(len(x.norms)))
+		}
+	}
+	mean := x.mean
+	sum := make([]float32, VectorLen)
+	found := false
+	for _, hash := range hashes {
+		i, ok := x.at[hash]
+		if !ok {
+			continue
+		}
+		found = true
+		own := make([]float32, VectorLen)
+		x.addUnit(own, i, 1)
+		for j := range own {
+			own[j] -= mean[j]
+		}
+		if length := length(own); length > 0 {
+			for j := range own {
+				sum[j] += own[j] / length
+			}
+		}
+	}
+	if !found {
+		return nil, false
+	}
+	// The rows are not centered. (x-mean)*sum and the length of x-mean both
+	// follow from products with whole numbers, which are fast.
+	sumLength, meanLength := length(sum), length(mean)
+	sumRow, meanRow := quantized(sum), quantized(mean)
+	sumNorm, meanNorm := norm(sumRow), norm(meanRow)
+	var shift float32
+	for j := range mean {
+		shift += mean[j] * sum[j]
+	}
+	if sumLength == 0 {
+		return x.each(func([]int8, float32) float32 { return 0 }), true
+	}
+	shift /= sumLength
+	return x.each(func(row []int8, length float32) float32 {
+		if length == 0 {
+			return 0
+		}
+		along := float32(dot(row, sumRow))/(length*sumNorm) - shift
+		var common float32
+		if meanNorm > 0 {
+			common = float32(dot(row, meanRow)) / (length * meanNorm) * meanLength
+		}
+		return along / float32(math.Sqrt(float64(max(1-2*common+meanLength*meanLength, 1e-6))))
+	}), true
+}
+
+// addUnit adds the vector in a row to a sum, at the given length.
+func (x *Index) addUnit(sum []float32, i int, scale float32) {
+	if x.norms[i] == 0 {
+		return
+	}
+	scale /= x.norms[i]
+	for j, v := range x.data[i*VectorLen : (i+1)*VectorLen] {
+		sum[j] += float32(v) * scale
+	}
+}
+
+func length(v []float32) float32 {
+	var sum float32
+	for _, n := range v {
+		sum += n * n
+	}
+	return float32(math.Sqrt(float64(sum)))
+}
+
+func quantized(v []float32) []int8 {
+	out := make([]int8, len(v))
+	for i, b := range Quantize(v) {
+		out[i] = int8(b)
+	}
+	return out
+}
+
+// each scores all rows. The caller holds the lock.
+func (x *Index) each(score func(row []int8, length float32) float32) func(hash string) (float32, bool) {
+	scores := make([]float32, len(x.norms))
 	workers := min(runtime.GOMAXPROCS(0), 1+len(scores)/4096)
 	var wait sync.WaitGroup
 	for w := range workers {
 		wait.Go(func() {
 			for i := len(scores) * w / workers; i < len(scores)*(w+1)/workers; i++ {
-				if d := scale * x.norms[i]; d > 0 {
-					scores[i] = float32(dot(query, x.data[i*VectorLen:(i+1)*VectorLen])) / d
-				}
+				scores[i] = score(x.data[i*VectorLen:(i+1)*VectorLen], x.norms[i])
 			}
 		})
 	}

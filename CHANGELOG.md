@@ -4,6 +4,10 @@
 
 ## [Unreleased]
 
+### Added
+
+- **Find similar** also works for a selection and for a search. It finds files that look like what these have in common, such as cars that are not tagged yet.
+
 ## [0.3.0]
 
 ### Added

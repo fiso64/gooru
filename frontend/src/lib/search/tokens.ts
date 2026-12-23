@@ -332,11 +332,35 @@ export function topLevelTerms(query: string): string[] | null {
 /** A term that ranks files by what they show; a query has at most one. */
 export function isSmartToken(token: SearchToken): boolean {
   const ns = token.ns.toLowerCase();
-  return ns === '@smart' || ns === '@similar_to';
+  return ns === '@smart' || ns === '@similar_to' || ns === '@similar_to_search';
 }
 
 export function similarTo(fileID: string): string {
   return searchTokenToString({ ns: '@similar_to', val: fileID, neg: false });
+}
+
+// What many files have in common hardly changes with more of them, but the address gets longer.
+const maxSimilarFiles = 50;
+
+/** Files that look like what the given ones have in common. */
+export function similarToFiles(fileIDs: string[]): string {
+  const step = Math.max(1, fileIDs.length / maxSimilarFiles);
+  const some = Array.from({ length: Math.min(fileIDs.length, maxSimilarFiles) }, (_, index) => fileIDs[Math.floor(index * step)]);
+  return similarTo(some.join(','));
+}
+
+/** Files that look like the results of a query, without these results. */
+export function similarToSearch(query: string): string {
+  const [item, ...more] = parseSearchQuery(query);
+  const excluded = item?.kind === 'term' && more.length === 0
+    ? searchTokenToString({ ...item.token, neg: !item.token.neg })
+    : `-(${query})`;
+  return `${searchTokenToString({ ns: '@similar_to_search', val: query, neg: false })} ${excluded}`;
+}
+
+/** Whether a query says enough to look for files like its results. */
+export function canFindSimilarToSearch(query: string): boolean {
+  return Boolean(query.trim()) && query.trim() !== '*' && !hasSmartTerm(query);
 }
 
 /** How the results of a query are ranked, or null if they are sorted. An excluded term ranks backwards. */

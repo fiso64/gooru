@@ -13,10 +13,12 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
+	"strings"
 	"sync"
 	"time"
 
 	core "gooru.local/gooru"
+	"gooru.local/internal/query"
 	"gooru.local/internal/smartsearch"
 	"gooru.local/types"
 )
@@ -211,7 +213,7 @@ func (x *smartSearch) picture(file types.FileInfo) ([]byte, error) {
 }
 
 // rank implements core.Ranker.
-func (x *smartSearch) rank(value string, similar bool) (func(hash string) (float32, bool), error) {
+func (x *smartSearch) rank(metaTag, value string) (func(hash string) (float32, bool), error) {
 	if !x.enabled() {
 		return nil, fmt.Errorf("%w: smart search is turned off", core.ErrInvalidQuery)
 	}
@@ -220,7 +222,24 @@ func (x *smartSearch) rank(value string, similar bool) (func(hash string) (float
 	}); err != nil {
 		return nil, err
 	}
-	if !similar {
+	if metaTag == query.MetaTagSimilarToSearch {
+		hashes, err := x.client.ContentHashesByQuery(value)
+		if err != nil {
+			return nil, err
+		}
+		return x.similarToAll(hashes)
+	}
+	if metaTag == query.MetaTagSimilarTo && strings.Contains(value, ",") {
+		var hashes []string
+		for id := range strings.SplitSeq(value, ",") {
+			// Files that were deleted since do not spoil the rest.
+			if file, err := x.client.GetFileInfoByPublicID(strings.TrimSpace(id)); err == nil {
+				hashes = append(hashes, file.Hash)
+			}
+		}
+		return x.similarToAll(hashes)
+	}
+	if metaTag == query.MetaTagSmart {
 		vector, err := x.text(value)
 		if err != nil {
 			return nil, err
@@ -236,6 +255,15 @@ func (x *smartSearch) rank(value string, similar bool) (func(hash string) (float
 		return nil, fmt.Errorf("%w: smart search has not looked at this file, or cannot read it", core.ErrInvalidQuery)
 	}
 	return x.index.Scores(vector), nil
+}
+
+// similarToAll ranks by what several files have in common.
+func (x *smartSearch) similarToAll(hashes []string) (func(hash string) (float32, bool), error) {
+	scores, ok := x.index.SimilarTo(hashes)
+	if !ok {
+		return nil, fmt.Errorf("%w: smart search knows none of the files to compare with", core.ErrInvalidQuery)
+	}
+	return scores, nil
 }
 
 // text returns the vector of a description. A search asks for the same one
