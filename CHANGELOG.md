@@ -16,6 +16,7 @@
 ### Fixed
 
 - Excluded tags, such as `-cat`, are completed like other tags.
+- Mistakes in a search are reported right away instead of after several seconds.
 - Background jobs no longer hang after a quick restart of the server.
 - `gooru count` and `gooru exists` work with a whole namespace, such as `artist:*`.
 

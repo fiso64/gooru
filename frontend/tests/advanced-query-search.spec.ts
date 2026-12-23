@@ -320,3 +320,24 @@ test('booru text search highlights operators and auto-pairs parentheses', async 
   await expect(input).toHaveValue('(cat | dog) -work');
   await expect(highlight.locator('.qh-op')).toHaveText(['(', '|', ')']);
 });
+
+test('an invalid search is reported at once, and a failing server is asked again', async ({ page }) => {
+  await mockApp(page, 'default');
+  const requests: string[] = [];
+  await page.route('**/api/v1/files?**', (route) => {
+    const query = new URL(route.request().url()).searchParams.get('query') ?? '';
+    requests.push(query);
+    return query === '@cat'
+      ? route.fulfill({ status: 400, json: { error: { code: 'invalid_query', message: 'unsupported meta-tag @cat' } } })
+      : route.fulfill({ status: 503, json: { error: { code: 'service_unavailable', message: 'busy' } } });
+  });
+  const search = page.getByLabel('Search library');
+  await search.fill('@cat');
+  await search.press('Enter');
+  await expect(page.getByText('unsupported meta-tag @cat')).toBeVisible({ timeout: 900 });
+
+  await search.press('Backspace');
+  await search.fill('dog');
+  await search.press('Enter');
+  await expect.poll(() => requests.filter((query) => query === 'dog').length).toBeGreaterThan(1);
+});

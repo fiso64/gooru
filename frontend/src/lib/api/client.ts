@@ -43,6 +43,12 @@ export class ApiError extends Error {
   }
 }
 
+/** Whether a failed query is worth repeating. The server's rejection of a request stays the same. */
+export function retryQuery(failures: number, error: unknown): boolean {
+  const rejected = error instanceof ApiError && error.status >= 400 && error.status < 500 && error.status !== 408 && error.status !== 429;
+  return !rejected && failures < 3;
+}
+
 let unauthorizedHandler: (() => void) | undefined;
 
 export function setUnauthorizedHandler(handler: (() => void) | undefined) {

@@ -3,7 +3,7 @@
   import '@fontsource/comic-neue/700.css';
   import { QueryClient, QueryClientProvider } from '@tanstack/svelte-query';
   import { onMount } from 'svelte';
-  import { setUnauthorizedHandler } from '$lib/api/client';
+  import { retryQuery, setUnauthorizedHandler } from '$lib/api/client';
   import { subscribeJobsEvents } from '$lib/jobsEvents';
   import { authState } from '$lib/stores/auth';
   import '../app.css';
@@ -13,6 +13,7 @@
     defaultOptions: {
       queries: {
         staleTime: 10_000,
+        retry: retryQuery,
         refetchOnWindowFocus: false
       }
     }
