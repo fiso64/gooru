@@ -11,6 +11,7 @@ import (
 	"net/url"
 	"regexp"
 	"slices"
+	"strconv"
 	"strings"
 )
 
@@ -265,11 +266,19 @@ func (s *Server) handleSearchHandoff(w http.ResponseWriter, r *http.Request, pub
 		return
 	}
 
-	base := "/api/v1/files/" + url.PathEscape(publicID)
-	sources := []string{base + "/thumbnail"}
+	base, version := "/api/v1/files/"+url.PathEscape(publicID), "?v="+contentVersion(file)
+	sources := []string{base + "/thumbnail" + version}
 	// With previews off, the preview address leads to the original file.
-	if s.config().Media.PreviewEnabled || strings.HasPrefix(originalContentType(file), "image/") {
-		sources = []string{base + "/preview", base + "/thumbnail"}
+	if rawPage := r.URL.Query().Get("page"); rawPage != "" {
+		// An open comic page. The cover must not stand in for it.
+		page, err := strconv.Atoi(rawPage)
+		if err != nil || page < 0 {
+			writeError(w, http.StatusBadRequest, "invalid_request", "page must be a non-negative integer", nil)
+			return
+		}
+		sources = []string{"/api/v1/comics/" + url.PathEscape(publicID) + "/" + strconv.Itoa(page) + version}
+	} else if s.config().Media.PreviewEnabled || strings.HasPrefix(originalContentType(file), "image/") {
+		sources = []string{base + "/preview" + version, base + "/thumbnail" + version}
 	}
 	engine, nonce := searchEngines[index], rand.Text()
 	var page bytes.Buffer

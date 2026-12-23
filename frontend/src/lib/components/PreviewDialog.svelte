@@ -506,7 +506,7 @@
     <a bind:this={openOriginalLink} class="g-btn g-btn-ghost" href={file.media_urls.content} target="_blank" rel="noreferrer" title="Open original in new tab (O)" aria-label={`Open original ${file.name}`}>
       <Icon name="external" size={16} />
     </a>
-    <ExternalLinksMenu {file} />
+    <ExternalLinksMenu {file} comicPage={comicEntered ? comicPageIndex : undefined} />
     {#if editable}
       <button class="g-btn g-btn-ghost" type="button" title="Edit text (E)" aria-label={`Edit ${file.name}`} aria-pressed={editing} onclick={() => (editing ? leaving(() => undefined) : startEditing())}><Icon name="pencil" size={16} /></button>
     {/if}

@@ -7,7 +7,11 @@
   import Icon from './Icon.svelte';
   import PopupMenu from './PopupMenu.svelte';
 
-  let { file } = $props<{ file: FileItem }>();
+  let { file, comicPage } = $props<{
+    file: FileItem;
+    /** Index of the comic page that is open. */
+    comicPage?: number;
+  }>();
 
   const query = createExternalLinksQuery(() => $authState.user?.username ?? '');
   const engines = $derived(file.media_kind === 'audio' || isTextMedia(file) ? [] : query.data?.search_engines ?? []);
@@ -26,9 +30,9 @@
 {/if}
 <PopupMenu bind:this={menu} bind:open label="Search elsewhere" side="left">
   {#if engines.length}
-    <p>Search with this picture</p>
+    <p>Search with this {comicPage === undefined ? 'picture' : 'page'}</p>
     {#each engines as engine (engine.id)}
-      <a role="menuitem" href={`/api/v1/files/${encodeURIComponent(file.id)}/search/${engine.id}`} target="_blank" rel="noopener" onclick={() => menu.hide()}>{engine.name}</a>
+      <a role="menuitem" href={`/api/v1/files/${encodeURIComponent(file.id)}/search/${engine.id}${comicPage === undefined ? '' : `?page=${comicPage}`}`} target="_blank" rel="noopener" onclick={() => menu.hide()}>{engine.name}</a>
     {/each}
   {/if}
   {#if links.length}

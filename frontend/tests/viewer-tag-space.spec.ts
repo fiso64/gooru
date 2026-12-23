@@ -129,3 +129,19 @@ test('the read button turns with the cover in fullscreen only', async ({ page })
   await read.click();
   await expect(page.locator('.viewer-stage')).toHaveClass(/comic-reading/);
 });
+
+test('a picture search uses the comic page that is open', async ({ page }) => {
+  await page.route('**/api/v1/external-links', (route) => route.fulfill({
+    contentType: 'application/json', body: JSON.stringify({ search_engines: [{ id: 'saucenao', name: 'SauceNAO' }], custom_links: [] })
+  }));
+  await openViewer(page, 'comic');
+  const menu = page.getByRole('button', { name: 'Search elsewhere' });
+  const engine = page.getByRole('menuitem', { name: 'SauceNAO' });
+  await menu.click();
+  await expect(engine).toHaveAttribute('href', /\/search\/saucenao$/);
+  await menu.click();
+  await page.getByRole('button', { name: 'Read comic' }).click();
+  await expect(page.locator('.viewer-stage')).toHaveClass(/comic-reading/);
+  await menu.click();
+  await expect(engine).toHaveAttribute('href', /\/search\/saucenao\?page=0$/);
+});
