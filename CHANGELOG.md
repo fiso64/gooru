@@ -20,6 +20,7 @@
 
 ### Fixed
 
+- The text cursor in the search bar stays visible while it moves between tags.
 - Completions also work for excluded tags, such as `-cat`. They only knew the most common tags.
 - Selected excluded tags are highlighted in the search bar.
 - Background jobs continue after a quick restart of the server. They could hang until the next restart.

@@ -169,6 +169,17 @@
     void tick().then(() => keepActiveCompletionVisible(suggestionsRef));
   });
 
+  // Browsers show the text cursor right after it moves within a text, and only then go
+  // on blinking. Between pills the empty input itself does not change, so make it.
+  $effect(() => {
+    void [cursor, items, selection];
+    const input = inputRef;
+    if (textMode || draft || !input || document.activeElement !== input) return;
+    input.value = ' ';
+    input.setSelectionRange(1, 1);
+    input.value = '';
+  });
+
   function toggleSmart() {
     smart = !smart;
     if (textMode) {
