@@ -2,6 +2,7 @@
   import { getContext } from 'svelte';
   import { useQueryClient } from '@tanstack/svelte-query';
   import { ApiClient } from '$lib/api/client';
+  import { createSmartSearchQuery } from '$lib/queries/smartSearch';
   import { settingsPage } from '$lib/state/settingsPage.svelte';
   import { authState } from '$lib/stores/auth';
   import { refreshRuntimeConfigKey, type RefreshRuntimeConfig } from '$lib/stores/runtimeConfig';
@@ -17,6 +18,7 @@
   } = $props();
 
   const queryClient = useQueryClient();
+  const query = createSmartSearchQuery(() => accepted);
   const refreshRuntimeConfig = getContext<RefreshRuntimeConfig | undefined>(refreshRuntimeConfigKey);
   let saving = $state(false);
   let error = $state('');
@@ -46,7 +48,7 @@
   {#if accepted}
     <strong>Smart search</strong>
     <SmartSearchStatus />
-    <p>This continues in the background. You can follow it in Settings.</p>
+    {#if query.data?.activity}<p>You can keep using Gooru in the meantime.</p>{/if}
   {:else}
     <strong>Search by describing a picture?</strong>
     <p>Smart search finds photos, videos and comics from words like “red car at night”, without any tags.</p>

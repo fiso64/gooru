@@ -165,6 +165,26 @@ test.describe('the question whether to use smart search', () => {
     expect(answers).toEqual([{ name: 'smart_search.enabled', value: true }]);
   });
 
+  test('the progress goes away once it is done', async ({ page }) => {
+    await openUnanswered(page);
+    const input = page.getByLabel('Search library');
+    await input.focus();
+    await page.getByRole('button', { name: 'Turn on' }).click();
+    await expect(offer(page).getByText(/Downloading the model/)).toBeVisible();
+    // Still there while it works.
+    await input.blur();
+    await expect(offer(page)).toHaveCount(0);
+    await input.focus();
+    await expect(offer(page).getByText(/Downloading the model/)).toBeVisible();
+
+    await page.route('**/api/v1/smart-search', (route) => route.fulfill({ json: { enabled: true, files: 9, indexed_files: 9, stored_bytes: 1.5e9 } }));
+    await expect(offer(page).getByText('Ready, 9 files indexed')).toBeVisible();
+    await input.blur();
+    await input.focus();
+    await expect(input).toBeFocused();
+    await expect(offer(page)).toHaveCount(0);
+  });
+
   test('no is stored and not asked again', async ({ page }) => {
     const answers = await openUnanswered(page, 'booru-light');
     const input = page.getByLabel('Search library');

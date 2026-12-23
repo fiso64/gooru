@@ -28,6 +28,7 @@
   import { rankCompletionCandidates } from '$lib/utils/completionRanking';
   import { authState } from '$lib/stores/auth';
   import { hasRuntimeCapability, runtimeCapability, runtimeConfig } from '$lib/stores/runtimeConfig';
+  import { createSmartSearchQuery, smartSearchSettled } from '$lib/queries/smartSearch';
   import { plainTagSuggestions } from '$lib/utils/tagSuggestions';
   import { hasCommandModifier, matchesShortcut, matchesShortcutModifiers, searchShortcutAction } from '$lib/utils/keyboard';
   import { keepActiveCompletionVisible } from '$lib/utils/completionVisibility';
@@ -117,6 +118,8 @@
   let smartAccepted = $state(false);
   const smartOffer = $derived(!embedded && $authState.user?.role === 'admin' && hasRuntimeCapability($runtimeConfig, runtimeCapability.smartSearchOffer));
   const showSmartOffer = $derived(engaged && !draft && items.length === 0 && (smartOffer || smartAccepted));
+  // Followed while the bar is not in use too, so that it does not report old progress.
+  const smartStatus = createSmartSearchQuery(() => smartAccepted);
   // The text input cannot show the other terms next to the description.
   const smartRest = $derived(textMode && smart ? withSmartDescription(lastSyncedValue, '') : '');
   const tagItems = $derived(normalizeTags(tags, suggestions));
@@ -157,6 +160,10 @@
 
   $effect(() => {
     if (smart && !smartAvailable) toggleSmart();
+  });
+
+  $effect(() => {
+    if (smartAccepted && !showSmartOffer && smartStatus.data && smartSearchSettled(smartStatus.data)) smartAccepted = false;
   });
 
   $effect(() => {
