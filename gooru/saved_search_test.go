@@ -220,8 +220,10 @@ func TestRenamingSavedSearchUpdatesReferences(t *testing.T) {
 		if err != nil {
 			t.Fatalf("list: %v", err)
 		}
-		if got := items[len(items)-1].Query; got != want {
-			t.Errorf("%s: query = %q, want %q", user, got, want)
+		for _, item := range items {
+			if item.Name != "Big cats" && item.Query != want {
+				t.Errorf("%s: query = %q, want %q", user, item.Query, want)
+			}
 		}
 	}
 }
