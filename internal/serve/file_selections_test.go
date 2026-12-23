@@ -67,7 +67,7 @@ func (l *snapshotTestLibrary) GetFile(_ context.Context, _ int64) (types.FileInf
 	return types.FileInfo{}, ErrNotFound
 }
 
-func (l *snapshotTestLibrary) ListTags(context.Context, bool, int) ([]TagDTO, error) { return nil, nil }
+func (l *snapshotTestLibrary) ListTags(context.Context, bool, int, []string) ([]TagDTO, error) { return nil, nil }
 func (l *snapshotTestLibrary) PublicFileID(file types.FileInfo) string               { return file.PublicID }
 
 func (l *snapshotTestLibrary) GetFileByPublicID(_ context.Context, id string) (types.FileInfo, error) {

@@ -894,7 +894,7 @@ func (emptyLibrary) GetFile(_ context.Context, _ int64) (types.FileInfo, error) 
 	return types.FileInfo{}, ErrNotFound
 }
 
-func (emptyLibrary) ListTags(_ context.Context, _ bool, _ int) ([]TagDTO, error) {
+func (emptyLibrary) ListTags(_ context.Context, _ bool, _ int, _ []string) ([]TagDTO, error) {
 	return nil, nil
 }
 
@@ -926,7 +926,7 @@ func (errorLibrary) GetFile(_ context.Context, _ int64) (types.FileInfo, error) 
 	return types.FileInfo{}, ErrNotFound
 }
 
-func (errorLibrary) ListTags(_ context.Context, _ bool, _ int) ([]TagDTO, error) {
+func (errorLibrary) ListTags(_ context.Context, _ bool, _ int, _ []string) ([]TagDTO, error) {
 	return nil, nil
 }
 

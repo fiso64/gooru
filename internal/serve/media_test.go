@@ -560,7 +560,7 @@ func (l mediaLibrary) GetFile(_ context.Context, id int64) (types.FileInfo, erro
 	return l.file, nil
 }
 
-func (mediaLibrary) ListTags(_ context.Context, _ bool, _ int) ([]TagDTO, error) {
+func (mediaLibrary) ListTags(_ context.Context, _ bool, _ int, _ []string) ([]TagDTO, error) {
 	return nil, nil
 }
 

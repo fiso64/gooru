@@ -195,8 +195,8 @@ export class ApiClient {
     return this.unwrap(this.client.GET('/tags/namespaces'));
   }
 
-  async listTags(counts = true, limit = 200): Promise<TagListResponse> {
-    return this.unwrap(this.client.GET('/tags', { params: { query: { counts, limit } } }));
+  async listTags(counts = true, limit = 200, unlisted = false): Promise<TagListResponse> {
+    return this.unwrap(this.client.GET('/tags', { params: { query: { counts, limit, unlisted } } }));
   }
 
   async listSavedSearches(): Promise<SavedSearchesResponse> {

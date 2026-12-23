@@ -25,7 +25,8 @@ var ErrNotFound = errors.New("not found")
 type Library interface {
 	ListFiles(ctx context.Context, query string) ([]types.FileInfo, error)
 	GetFile(ctx context.Context, locationID int64) (types.FileInfo, error)
-	ListTags(ctx context.Context, counts bool, limit int) ([]TagDTO, error)
+	// ListTags leaves out the tags of the unlisted namespaces.
+	ListTags(ctx context.Context, counts bool, limit int, unlisted []string) ([]TagDTO, error)
 }
 
 type PagedLibrary interface {
@@ -36,7 +37,8 @@ type SearchLibrary interface {
 	ListFilesSearch(ctx context.Context, query string, page Page, sort string, order string) (PageResult[types.FileInfo], error)
 	LibraryCount(ctx context.Context) (int, error)
 	KindFacets(ctx context.Context, query string) ([]FacetValueDTO, error)
-	TagSuggestions(ctx context.Context, prefix string, existing string, limit int) ([]TagDTO, error)
+	// TagSuggestions only finds tags of the unlisted namespaces by their namespace.
+	TagSuggestions(ctx context.Context, prefix string, existing string, limit int, unlisted []string) ([]TagDTO, error)
 	TagNamespaces(ctx context.Context) ([]string, error)
 	FileMetadata(ctx context.Context, locationID int64) (MediaMetadata, error)
 }
@@ -70,7 +72,8 @@ type FileCountLibrary interface {
 // TagCountLibrary reports the total number of tags ListTags would return
 // without a limit, so clients can show a complete count from a bounded list.
 type TagCountLibrary interface {
-	CountTags(ctx context.Context, counts bool) (int, error)
+	CountTags(ctx context.Context, counts bool, unlisted []string) (int, error)
+	CountTagsInNamespaces(ctx context.Context, namespaces []string) ([]NamespaceCountDTO, error)
 }
 
 type GooruLibrary struct {
@@ -180,12 +183,12 @@ func (l *GooruLibrary) GetFile(ctx context.Context, locationID int64) (types.Fil
 	return l.repairManagedPath(file)
 }
 
-func (l *GooruLibrary) ListTags(ctx context.Context, counts bool, limit int) ([]TagDTO, error) {
+func (l *GooruLibrary) ListTags(ctx context.Context, counts bool, limit int, unlisted []string) ([]TagDTO, error) {
 	if err := ctx.Err(); err != nil {
 		return nil, err
 	}
 	if counts {
-		tags, err := l.client.GetTagsWithCounts(limit)
+		tags, err := l.client.GetTagsWithCounts(limit, unlisted...)
 		if err != nil {
 			return nil, err
 		}
@@ -196,7 +199,7 @@ func (l *GooruLibrary) ListTags(ctx context.Context, counts bool, limit int) ([]
 		}
 		return out, nil
 	}
-	tags, err := l.client.GetTags(limit)
+	tags, err := l.client.GetTags(limit, unlisted...)
 	if err != nil {
 		return nil, err
 	}
@@ -207,11 +210,26 @@ func (l *GooruLibrary) ListTags(ctx context.Context, counts bool, limit int) ([]
 	return out, nil
 }
 
-func (l *GooruLibrary) CountTags(ctx context.Context, counts bool) (int, error) {
+func (l *GooruLibrary) CountTags(ctx context.Context, counts bool, unlisted []string) (int, error) {
 	if err := ctx.Err(); err != nil {
 		return 0, err
 	}
-	return l.client.CountTags(counts)
+	return l.client.CountTags(counts, unlisted...)
+}
+
+func (l *GooruLibrary) CountTagsInNamespaces(ctx context.Context, namespaces []string) ([]NamespaceCountDTO, error) {
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
+	counts, err := l.client.CountTagsInNamespaces(namespaces)
+	if err != nil {
+		return nil, err
+	}
+	out := make([]NamespaceCountDTO, 0, len(counts))
+	for _, item := range counts {
+		out = append(out, NamespaceCountDTO{Namespace: item.Tag, Tags: item.Count})
+	}
+	return out, nil
 }
 
 func (l *GooruLibrary) LibraryCount(ctx context.Context) (int, error) {
@@ -243,7 +261,7 @@ func (l *GooruLibrary) KindFacets(ctx context.Context, query string) ([]FacetVal
 	return out, nil
 }
 
-func (l *GooruLibrary) TagSuggestions(ctx context.Context, prefix string, existing string, limit int) ([]TagDTO, error) {
+func (l *GooruLibrary) TagSuggestions(ctx context.Context, prefix string, existing string, limit int, unlisted []string) ([]TagDTO, error) {
 	if err := ctx.Err(); err != nil {
 		return nil, err
 	}
@@ -257,7 +275,7 @@ func (l *GooruLibrary) TagSuggestions(ctx context.Context, prefix string, existi
 		if err != nil {
 			return nil, err
 		}
-		tagTags, err := l.client.TagSuggestions(prefix, limit)
+		tagTags, err := l.client.TagSuggestions(prefix, limit, unlisted...)
 		if err != nil {
 			return nil, err
 		}
@@ -389,6 +407,13 @@ type TagListResponse struct {
 	Total        int       `json:"total"`
 	LibraryCount int       `json:"library_count"`
 	Facets       FacetsDTO `json:"facets,omitempty"`
+	// The namespaces of ui.unlisted_namespaces that have tags.
+	Unlisted []NamespaceCountDTO `json:"unlisted,omitempty"`
+}
+
+type NamespaceCountDTO struct {
+	Namespace string `json:"namespace"`
+	Tags      int    `json:"tags"`
 }
 
 type FacetsDTO struct {
@@ -677,14 +702,22 @@ func (s *Server) handleListTags(w http.ResponseWriter, r *http.Request) {
 		limit = 500
 	}
 	counts := r.URL.Query().Get("counts") == "true"
-	tags, err := s.library.ListTags(r.Context(), counts, limit)
+	namespaces := s.config().UI.UnlistedNamespaces
+	unlisted := namespaces
+	if r.URL.Query().Get("unlisted") == "true" {
+		unlisted = nil
+	}
+	tags, err := s.library.ListTags(r.Context(), counts, limit, unlisted)
 	if err != nil {
 		writeError(w, http.StatusInternalServerError, "internal_error", "failed to load tags", nil)
 		return
 	}
 	response := TagListResponse{Tags: tags, Total: len(tags)}
 	if counter, ok := s.library.(TagCountLibrary); ok {
-		total, err := counter.CountTags(r.Context(), counts)
+		total, err := counter.CountTags(r.Context(), counts, unlisted)
+		if err == nil {
+			response.Unlisted, err = counter.CountTagsInNamespaces(r.Context(), namespaces)
+		}
 		if err != nil {
 			writeError(w, http.StatusInternalServerError, "internal_error", "failed to count tags", nil)
 			return

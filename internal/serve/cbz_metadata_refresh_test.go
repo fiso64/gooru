@@ -19,7 +19,7 @@ func (l *cbzMetadataRefreshLibrary) ListFiles(context.Context, string) ([]types.
 func (l *cbzMetadataRefreshLibrary) GetFile(context.Context, int64) (types.FileInfo, error) {
 	return types.FileInfo{}, nil
 }
-func (l *cbzMetadataRefreshLibrary) ListTags(context.Context, bool, int) ([]TagDTO, error) {
+func (l *cbzMetadataRefreshLibrary) ListTags(context.Context, bool, int, []string) ([]TagDTO, error) {
 	return nil, nil
 }
 func (l *cbzMetadataRefreshLibrary) ListFilesSearch(context.Context, string, Page, string, string) (PageResult[types.FileInfo], error) {
@@ -29,7 +29,7 @@ func (l *cbzMetadataRefreshLibrary) LibraryCount(context.Context) (int, error) {
 func (l *cbzMetadataRefreshLibrary) KindFacets(context.Context, string) ([]FacetValueDTO, error) {
 	return nil, nil
 }
-func (l *cbzMetadataRefreshLibrary) TagSuggestions(context.Context, string, string, int) ([]TagDTO, error) {
+func (l *cbzMetadataRefreshLibrary) TagSuggestions(context.Context, string, string, int, []string) ([]TagDTO, error) {
 	return nil, nil
 }
 func (l *cbzMetadataRefreshLibrary) TagNamespaces(context.Context) ([]string, error) { return nil, nil }

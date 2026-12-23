@@ -134,7 +134,7 @@ func TestHiddenTagsApplyAtBrowseBoundaryButRemainDiscoverable(t *testing.T) {
 		t.Fatalf("tag-tab library count should honor default exclusions, got %d", tags.LibraryCount)
 	}
 
-	suggestions, err := server.library.(SearchLibrary).TagSuggestions(context.Background(), "bad", "", 10)
+	suggestions, err := server.library.(SearchLibrary).TagSuggestions(context.Background(), "bad", "", 10, nil)
 	if err != nil {
 		t.Fatalf("hidden tag suggestions: %v", err)
 	}

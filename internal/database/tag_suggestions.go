@@ -51,8 +51,9 @@ func (s *Store) hasMany(query string, args ...interface{}) (bool, error) {
 	return count == manyMatches, err
 }
 
-// popularTagSuggestions finds tags of which any part starts with the prefix.
-func (s *Store) popularTagSuggestions(prefix string, limit int) ([]types.TagWithCount, bool, error) {
+// popularTagSuggestions finds tags of which any part starts with the prefix,
+// leaving out those of the unlisted keys.
+func (s *Store) popularTagSuggestions(prefix string, limit int, unlisted []string) ([]types.TagWithCount, bool, error) {
 	like := prefix + "%"
 	if many, err := s.hasMany(`SELECT 1 FROM tag_completion_components WHERE component LIKE ?`, like); err != nil || !many {
 		return nil, false, err
@@ -66,13 +67,13 @@ func (s *Store) popularTagSuggestions(prefix string, limit int) ([]types.TagWith
 			))
 			UNION ALL
 			SELECT t.key || ':' || t.value AS tag_str, t.files_count FROM tags t
-			WHERE t.files_count > ?1 AND t.value != '' AND (t.key LIKE ?2 OR EXISTS (
+			WHERE t.files_count > ?1 AND t.value != '' AND t.key NOT IN (SELECT value FROM json_each(?3)) AND (t.key LIKE ?2 OR EXISTS (
 				SELECT 1 FROM tag_completion_components c WHERE c.tag_id = t.id AND c.component LIKE ?2
 			))
 		)
 		ORDER BY files_count DESC, tag_str ASC
-		LIMIT ?3
-	`, like)
+		LIMIT ?4
+	`, like, jsonList(unlisted))
 }
 
 // popularTagValueSuggestions finds tags of a namespace whose value, or with

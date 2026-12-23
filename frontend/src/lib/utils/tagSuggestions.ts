@@ -130,6 +130,15 @@ export function plainTagSuggestions(
   return rankCompletionCandidates([...namespaces, ...tags], query).slice(0, limit);
 }
 
+/** Completes the part of tags before the colon. */
+export function namespaceSuggestions(draft: string, candidates: TagCandidate[], existing: string[] = []): PlainTagSuggestion[] {
+  return plainTagSuggestions(draft.split(':', 1)[0], candidates, [], Infinity)
+    .filter((item) => item.kind === 'namespace')
+    .map((item) => ({ ...item, name: item.name.slice(0, -1) }))
+    .filter((item) => !existing.some((other) => other.toLowerCase() === item.name.toLowerCase()))
+    .slice(0, 10);
+}
+
 export function isPlainTag(value: string): boolean {
   const tag = value.trim();
   return Boolean(tag) && !tag.endsWith(':') && !tag.startsWith('@') && !tag.startsWith('-') && !/\s/.test(tag);

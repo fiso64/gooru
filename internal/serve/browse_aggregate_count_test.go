@@ -29,7 +29,7 @@ func (l *aggregateCountingLibrary) GetFile(context.Context, int64) (types.FileIn
 	return types.FileInfo{}, ErrNotFound
 }
 
-func (l *aggregateCountingLibrary) ListTags(context.Context, bool, int) ([]TagDTO, error) {
+func (l *aggregateCountingLibrary) ListTags(context.Context, bool, int, []string) ([]TagDTO, error) {
 	return nil, nil
 }
 
@@ -57,7 +57,7 @@ func (l *aggregateCountingLibrary) KindFacets(context.Context, string) ([]FacetV
 	return l.kindFacets, l.kindFacetsErr
 }
 
-func (l *aggregateCountingLibrary) TagSuggestions(context.Context, string, string, int) ([]TagDTO, error) {
+func (l *aggregateCountingLibrary) TagSuggestions(context.Context, string, string, int, []string) ([]TagDTO, error) {
 	return nil, nil
 }
 

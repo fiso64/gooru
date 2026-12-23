@@ -2,6 +2,7 @@ package database
 
 import (
 	"database/sql"
+	"encoding/json"
 	"fmt"
 	"io"
 	"log"
@@ -946,15 +947,16 @@ func (s *Store) GetAllTags() ([]string, error) {
 
 // GetTags retrieves unique tags from the database, optionally bounded by limit.
 // This includes synthesized simple tags for keys that only have key-value pairs.
-func (s *Store) GetTags(limit int) ([]string, error) {
+// Of the unlisted keys, only that simple tag is included.
+func (s *Store) GetTags(limit int, unlisted ...string) ([]string, error) {
 	limitSQL := ""
-	args := []any{}
+	args := []any{jsonList(unlisted)}
 	if limit > 0 {
 		limitSQL = " LIMIT ?"
 		args = append(args, limit)
 	}
 	query := `
-		SELECT key, value FROM tags
+		SELECT key, value FROM tags WHERE key NOT IN (SELECT value FROM json_each(?))
 		UNION
 		SELECT DISTINCT key, '' AS value FROM tags
 		ORDER BY key, value` + limitSQL
@@ -988,9 +990,10 @@ func scanTagWithCounts(rows *sql.Rows) ([]types.TagWithCount, error) {
 
 // GetTagsWithCounts retrieves tags and their usage counts, sorted by count descending.
 // A positive limit constrains the number of returned rows for bounded tag-index UIs.
-func (s *Store) GetTagsWithCounts(limit int) ([]types.TagWithCount, error) {
+// Of the unlisted keys, only the row of the key is included.
+func (s *Store) GetTagsWithCounts(limit int, unlisted ...string) ([]types.TagWithCount, error) {
 	limitSQL := ""
-	args := []any{}
+	args := []any{jsonList(unlisted)}
 	if limit > 0 {
 		limitSQL = " LIMIT ?"
 		args = append(args, limit)
@@ -1002,7 +1005,7 @@ func (s *Store) GetTagsWithCounts(limit int) ([]types.TagWithCount, error) {
 		UNION ALL
 		SELECT key || ':' || value AS tag_str, files_count AS final_count
 		FROM tags
-		WHERE value != '' AND files_count > 0
+		WHERE value != '' AND files_count > 0 AND key NOT IN (SELECT value FROM json_each(?))
 		ORDER BY final_count DESC, tag_str ASC
 	` + limitSQL
 	rows, err := s.Query(query, args...)
@@ -1016,35 +1019,64 @@ func (s *Store) GetTagsWithCounts(limit int) ([]types.TagWithCount, error) {
 
 // CountTagsWithCounts returns the number of rows GetTagsWithCounts would
 // return without a limit, so bounded tag lists can still report the total.
-func (s *Store) CountTagsWithCounts() (int, error) {
+func (s *Store) CountTagsWithCounts(unlisted ...string) (int, error) {
 	var total int
 	err := s.QueryRow(`
 		SELECT
 			(SELECT COUNT(*) FROM tag_key_counts WHERE files_count > 0) +
-			(SELECT COUNT(*) FROM tags WHERE value != '' AND files_count > 0)
-	`).Scan(&total)
+			(SELECT COUNT(*) FROM tags WHERE value != '' AND files_count > 0 AND key NOT IN (SELECT value FROM json_each(?)))
+	`, jsonList(unlisted)).Scan(&total)
 	return total, err
 }
 
 // CountTags returns the number of rows GetTags would return without a limit.
-func (s *Store) CountTags() (int, error) {
+func (s *Store) CountTags(unlisted ...string) (int, error) {
 	var total int
 	err := s.QueryRow(`
 		SELECT COUNT(*) FROM (
-			SELECT key, value FROM tags
+			SELECT key, value FROM tags WHERE key NOT IN (SELECT value FROM json_each(?))
 			UNION
 			SELECT DISTINCT key, '' AS value FROM tags
 		)
-	`).Scan(&total)
+	`, jsonList(unlisted)).Scan(&total)
 	return total, err
 }
 
-func (s *Store) ListTagSuggestions(prefix string, limit int) ([]types.TagWithCount, error) {
+// CountTagsOfKeys returns how many tags with a value are in use for each key.
+func (s *Store) CountTagsOfKeys(keys []string) ([]types.TagWithCount, error) {
+	rows, err := s.Query(`
+		SELECT key, COUNT(*) FROM tags
+		WHERE value != '' AND files_count > 0 AND key IN (SELECT value FROM json_each(?))
+		GROUP BY key ORDER BY key
+	`, jsonList(keys))
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	return scanTagWithCounts(rows)
+}
+
+// jsonList passes strings to SQLite's json_each.
+func jsonList(items []string) string {
+	if len(items) == 0 {
+		return "[]"
+	}
+	data, _ := json.Marshal(items)
+	return string(data)
+}
+
+// ListTagSuggestions finds tags that start with the prefix, or without a colon in
+// it, of which any part does. Tags of the unlisted keys are only found by a
+// prefix that names their key and a colon.
+func (s *Store) ListTagSuggestions(prefix string, limit int, unlisted ...string) ([]types.TagWithCount, error) {
 	if limit <= 0 || limit > 100 {
 		limit = 20
 	}
 	prefix = strings.TrimSpace(prefix)
 	like := prefix + "%"
+	if strings.Contains(prefix, ":") {
+		unlisted = nil
+	}
 
 	var rows *sql.Rows
 	var err error
@@ -1064,10 +1096,11 @@ func (s *Store) ListTagSuggestions(prefix string, limit int) ([]types.TagWithCou
 				UNION ALL
 				SELECT key || ':' || value AS tag_str, files_count FROM tags
 				WHERE value != '' AND key LIKE ? AND key || ':' || value LIKE ?
+				  AND key NOT IN (SELECT value FROM json_each(?))
 			)
 			ORDER BY files_count DESC, tag_str ASC
 			LIMIT ?
-		`, like, like, wildcardKeyPrefix(prefix)+"%", like, limit)
+		`, like, like, wildcardKeyPrefix(prefix)+"%", like, jsonList(unlisted), limit)
 	case strings.Contains(prefix, ":"):
 		namespace, valuePrefix, _ := strings.Cut(prefix, ":")
 		namespace, valuePrefix = strings.TrimSpace(namespace), strings.TrimSpace(valuePrefix)
@@ -1082,7 +1115,7 @@ func (s *Store) ListTagSuggestions(prefix string, limit int) ([]types.TagWithCou
 			LIMIT ?
 		`, namespace, valuePrefix+"%", limit)
 	default:
-		if tags, ok, err := s.popularTagSuggestions(prefix, limit); err != nil || ok {
+		if tags, ok, err := s.popularTagSuggestions(prefix, limit, unlisted); err != nil || ok {
 			return tags, err
 		}
 		rows, err = s.Query(`
@@ -1095,7 +1128,7 @@ func (s *Store) ListTagSuggestions(prefix string, limit int) ([]types.TagWithCou
 				  AND NOT EXISTS (SELECT 1 FROM tag_key_counts k WHERE k.key = t.key AND k.files_count > 0)
 				UNION ALL
 				SELECT key || ':' || value AS tag_str, files_count FROM tags
-				WHERE value != '' AND key LIKE ?
+				WHERE value != '' AND key LIKE ? AND key NOT IN (SELECT value FROM json_each(?))
 				UNION ALL
 				-- Use the maintained component index for names separated by ':' or '_'.
 				-- An IN subquery yields each tag once even when multiple components match.
@@ -1104,13 +1137,14 @@ func (s *Store) ListTagSuggestions(prefix string, limit int) ([]types.TagWithCou
 				FROM tags t
 				LEFT JOIN tag_key_counts k ON t.value = '' AND k.key = t.key
 				WHERE t.files_count > 0 AND NOT (t.key LIKE ?)
+				  AND (t.value = '' OR t.key NOT IN (SELECT value FROM json_each(?)))
 				  AND t.id IN (
 				      SELECT tag_id FROM tag_completion_components WHERE component LIKE ?
 				  )
 			)
 			ORDER BY files_count DESC, tag_str ASC
 			LIMIT ?
-		`, like, like, like, like, like, limit)
+		`, like, like, like, jsonList(unlisted), like, jsonList(unlisted), like, limit)
 	}
 	if err != nil {
 		return nil, err

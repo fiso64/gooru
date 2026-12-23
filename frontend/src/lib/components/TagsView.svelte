@@ -22,11 +22,15 @@
     onNamespace: (namespace: string) => void;
   }>();
 
+  let showUnlisted = $state(false);
   const allTagsQuery = createAllTagsQuery(
     () => Boolean($authState.user),
-    () => $authState.user?.username ?? ''
+    () => $authState.user?.username ?? '',
+    () => showUnlisted
   );
   const tags = $derived(allTagsQuery.data?.tags ?? []);
+  const unlisted = $derived(allTagsQuery.data?.unlisted ?? []);
+  const unlistedCount = $derived(unlisted.reduce((total, item) => total + item.tags, 0));
   const loading = $derived(allTagsQuery.isLoading);
   const error = $derived(allTagsQuery.isError ? errorMessage(allTagsQuery.error) : '');
   const completeLibraryCount = $derived(allTagsQuery.data?.library_count ?? libraryCount);
@@ -121,10 +125,12 @@
       groups.set(key, items);
     }
 
+    // Unlisted tags come first once they are asked for.
+    const first = [...unlisted.map((item) => item.namespace), ...preferredNamespaces];
     const ordered = [
-      ...preferredNamespaces.filter((namespace) => groups.has(namespace)),
+      ...first.filter((namespace) => groups.has(namespace)),
       ...Array.from(groups.keys())
-        .filter((namespace) => !preferredNamespaces.includes(namespace))
+        .filter((namespace) => !first.includes(namespace))
         .sort((a, b) => a.localeCompare(b))
     ];
 
@@ -190,6 +196,12 @@
     <div class="page-header">
       <div class="g-eyebrow g-eyebrow-accent">Tags</div>
       <h1>{tags.length.toLocaleString()} tags across {completeLibraryCount.toLocaleString()} files</h1>
+      {#if unlistedCount}
+        <p class="tags-unlisted">
+          {#if showUnlisted}Including{:else}Not listed:{/if} {unlistedCount.toLocaleString()} {unlistedCount === 1 ? 'tag' : 'tags'} in {unlisted.map((item) => item.namespace).join(', ')}
+          <button type="button" class="g-btn g-btn-sm" aria-pressed={showUnlisted} disabled={allTagsQuery.isPlaceholderData} onclick={() => { showUnlisted = !showUnlisted; tileLimit = tileStep; }}>{showUnlisted ? 'Hide' : 'Show'}</button>
+        </p>
+      {/if}
     </div>
 
     <div class="tag-filter-sticky">
@@ -261,6 +273,13 @@
 {/if}
 
 <style>
+  .tags-unlisted {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 4px 10px;
+  }
+
   .tag-tile {
     position: relative;
     min-width: 0;

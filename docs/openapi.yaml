@@ -1302,6 +1302,13 @@ paths:
             default: 200
             minimum: 0
             maximum: 500
+        - name: unlisted
+          in: query
+          required: false
+          description: Whether to include the tags of the namespaces in `ui.unlisted_namespaces`.
+          schema:
+            type: boolean
+            default: false
       responses:
         "200":
           description: Tags, optionally with counts.
@@ -1438,7 +1445,7 @@ paths:
           required: false
           schema:
             type: string
-          description: Current token prefix. Use namespace:value prefixes such as `kind:` for value suggestions.
+          description: Current token prefix. Tags in `ui.unlisted_namespaces` are only found with their namespace. Use namespace:value prefixes such as `kind:` for value suggestions.
         - name: existing
           in: query
           required: false
@@ -1963,7 +1970,7 @@ components:
         group: { type: string }
         type:
           type: string
-          enum: [bool, int, bytes, string, choice, color, strings, ints, tags, upload_targets, choices, links]
+          enum: [bool, int, bytes, string, choice, color, strings, ints, tags, namespaces, upload_targets, choices, links]
         choices:
           type: array
           items: { type: string }
@@ -2725,6 +2732,15 @@ components:
           description: Total tracked files in the library.
         facets:
           $ref: "#/components/schemas/Facets"
+        unlisted:
+          type: array
+          description: The namespaces in `ui.unlisted_namespaces` that have tags. Only `unlisted=true` includes those tags.
+          items:
+            type: object
+            required: [namespace, tags]
+            properties:
+              namespace: { type: string }
+              tags: { type: integer }
     Tag:
       type: object
       required: [name]

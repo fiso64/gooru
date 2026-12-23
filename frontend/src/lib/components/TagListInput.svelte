@@ -13,6 +13,7 @@
     stagedCandidates = [],
     placeholder = 'add tag',
     busy = false,
+    namespaces = false,
     onChange
   } = $props<{
     label: string;
@@ -23,6 +24,8 @@
     stagedCandidates?: TagCandidate[];
     placeholder?: string;
     busy?: boolean;
+    /** The list holds namespaces instead of tags. */
+    namespaces?: boolean;
     onChange: (tags: string[]) => void;
   }>();
 
@@ -57,6 +60,7 @@
     existing={tags}
     {placeholder}
     readOnly={busy}
+    {namespaces}
     ariaLabel={label}
     onInput={(value) => (draft = value)}
     onCommit={commit}

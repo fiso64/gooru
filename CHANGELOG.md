@@ -6,14 +6,18 @@
 
 - Smart search finds photos, GIFs, videos and comics by a description such as "red car at night", and **Find similar** on a file in the library or in the viewer finds files that look like it. Alt+S in the search bar switches between tags and a description. The search bar asks once whether to turn it on, and it can be changed under Settings, in **Library**. It runs entirely on the server. Turning it on downloads a 1.4 GB model once; after turning it off, the settings offer to delete the model and the index.
 
+- Namespaces can be left out of completions and the Tags page with **Unlisted namespaces** under Settings, in **Library** (`ui.unlisted_namespaces`). It starts with `url`, so links do not crowd out other tags. The Tags page can still show them, and searching for them works as before.
+
 ### Changed
 
+- Importing a Danbooru or Gelbooru post tags it with `source:danbooru` or `source:gelbooru`, and its link is now a `url:` tag instead of a `source:` tag. Links already saved as `source:` tags are not changed.
 - Building Gooru needs Go 1.27.
 
 ### Fixed
 
 - Background jobs continue after a quick restart of the server. They could hang until the next restart.
 - Dots are readable with the comic font.
+- `gooru count` and `gooru exists` no longer find nothing for a whole namespace, such as `artist:*`.
 - The checksum files of a release work with `sha256sum -c` next to the downloaded package.
 
 ## [0.2.0]

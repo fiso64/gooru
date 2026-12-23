@@ -221,7 +221,7 @@ func (l failingPhysicalDeleteLibrary) ListFiles(context.Context, string) ([]type
 func (l failingPhysicalDeleteLibrary) GetFile(context.Context, int64) (types.FileInfo, error) {
 	return l.file, nil
 }
-func (l failingPhysicalDeleteLibrary) ListTags(context.Context, bool, int) ([]TagDTO, error) {
+func (l failingPhysicalDeleteLibrary) ListTags(context.Context, bool, int, []string) ([]TagDTO, error) {
 	return nil, nil
 }
 func (l failingPhysicalDeleteLibrary) PublicFileID(types.FileInfo) string { return "public" }

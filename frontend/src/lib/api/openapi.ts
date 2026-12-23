@@ -1841,6 +1841,8 @@ export interface paths {
                     counts?: boolean;
                     /** @description Maximum tags to return. Defaults to 200 and is capped at 500; `0` returns every tag. */
                     limit?: number;
+                    /** @description Whether to include the tags of the namespaces in `ui.unlisted_namespaces`. */
+                    unlisted?: boolean;
                 };
                 header?: never;
                 path?: never;
@@ -2061,7 +2063,7 @@ export interface paths {
         get: {
             parameters: {
                 query?: {
-                    /** @description Current token prefix. Use namespace:value prefixes such as `kind:` for value suggestions. */
+                    /** @description Current token prefix. Tags in `ui.unlisted_namespaces` are only found with their namespace. Use namespace:value prefixes such as `kind:` for value suggestions. */
                     q?: string;
                     /** @description Existing query expression; already-present tags are filtered from suggestions when parseable. */
                     existing?: string;
@@ -2764,7 +2766,7 @@ export interface components {
             description: string;
             group: string;
             /** @enum {string} */
-            type: "bool" | "int" | "bytes" | "string" | "choice" | "color" | "strings" | "ints" | "tags" | "upload_targets" | "choices" | "links";
+            type: "bool" | "int" | "bytes" | "string" | "choice" | "color" | "strings" | "ints" | "tags" | "namespaces" | "upload_targets" | "choices" | "links";
             choices?: string[];
             /** Format: int64 */
             min?: number;
@@ -3168,6 +3170,11 @@ export interface components {
             /** @description Total tracked files in the library. */
             library_count: number;
             facets?: components["schemas"]["Facets"];
+            /** @description The namespaces in `ui.unlisted_namespaces` that have tags. Only `unlisted=true` includes those tags. */
+            unlisted?: {
+                namespace: string;
+                tags: number;
+            }[];
         };
         Tag: {
             name: string;

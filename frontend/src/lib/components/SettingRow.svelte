@@ -106,6 +106,8 @@
       <UploadFoldersEditor folders={setting.value as UploadFolder[]} disabled={busy} onSave={onStore} />
     {:else if setting.type === 'tags'}
       <TagListInput label={`Add to ${setting.label.toLowerCase()}`} tags={list} {busy} onChange={storeList} />
+    {:else if setting.type === 'namespaces'}
+      <TagListInput label={`Add to ${setting.label.toLowerCase()}`} tags={list} placeholder="add namespace" namespaces {busy} onChange={storeList} />
     {:else if setting.type === 'strings' || setting.type === 'ints'}
       <SettingListInput label={`Add to ${setting.label.toLowerCase()}`} items={list} disabled={busy} numeric={setting.type === 'ints'} onChange={storeList} />
     {:else}

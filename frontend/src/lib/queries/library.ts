@@ -1,4 +1,4 @@
-import { createMutation, createQuery } from '@tanstack/svelte-query';
+import { createMutation, createQuery, keepPreviousData } from '@tanstack/svelte-query';
 import { ApiClient } from '$lib/api/client';
 import { uploadSegmentedFiles } from '$lib/api/segmentedUploads';
 import type { SavedSearch, SavedSearchRequest, UploadImportResponse } from '$lib/api/types';
@@ -12,7 +12,7 @@ export const libraryKeys = {
   savedSearchesRoot: ['library', 'saved-searches'] as const,
   savedSearches: (scope: number) => ['library', 'saved-searches', scope] as const,
   tags: (scope: number) => ['library', 'tags', 'common', scope] as const,
-  allTags: (username: string) => ['library', 'tags', 'all', username] as const,
+  allTags: (username: string, unlisted: boolean) => ['library', 'tags', 'all', username, unlisted] as const,
   uploadTargets: (scope: number) => ['library', 'upload-targets', scope] as const,
   suggestionsRoot: ['library', 'suggestions'] as const,
   suggestions: (scope: number | string, q: string, existing: string) => ['library', 'suggestions', scope, q, existing] as const
@@ -42,11 +42,12 @@ export function createTagsQuery(getAuthenticated: () => boolean, getAuthScope: (
   }));
 }
 
-export function createAllTagsQuery(getAuthenticated: () => boolean, getUsername: () => string) {
+export function createAllTagsQuery(getAuthenticated: () => boolean, getUsername: () => string, getUnlisted: () => boolean) {
   return createQuery(() => ({
-    queryKey: libraryKeys.allTags(getUsername()),
+    queryKey: libraryKeys.allTags(getUsername(), getUnlisted()),
     enabled: getAuthenticated(),
-    queryFn: () => new ApiClient().listTags(true, 0)
+    queryFn: () => new ApiClient().listTags(true, 0, getUnlisted()),
+    placeholderData: keepPreviousData
   }));
 }
 

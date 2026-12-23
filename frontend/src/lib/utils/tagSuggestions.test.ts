@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { isPlainTag, mergeTagCandidateCounts, mergeTagCandidateOccurrenceCounts, plainTagSuggestions, plainTagsFromInput } from './tagSuggestions';
+import { isPlainTag, mergeTagCandidateCounts, mergeTagCandidateOccurrenceCounts, namespaceSuggestions, plainTagSuggestions, plainTagsFromInput } from './tagSuggestions';
 
 const tags = [
   { name: 'artist:alice', count: 8 },
@@ -126,5 +126,14 @@ describe('isPlainTag', () => {
 describe('plainTagsFromInput', () => {
   it('preserves multi-tag entry while excluding search-only syntax and namespace prefixes', () => {
     expect(plainTagsFromInput('artist:alice landscape artist: @rating:5 -exclude landscape')).toEqual(['artist:alice', 'landscape']);
+  });
+});
+
+describe('namespaceSuggestions', () => {
+  it('completes only the part before the colon', () => {
+    const candidates = [{ name: 'artist:', count: 4 }, { name: 'artist:art', count: 1 }, { name: 'art', count: 9 }, { name: 'part:one', count: 2 }];
+    expect(namespaceSuggestions('art', candidates).map((item) => item.name)).toEqual(['artist', 'part']);
+    expect(namespaceSuggestions('artist:x', candidates, ['Part']).map((item) => item.name)).toEqual(['artist']);
+    expect(namespaceSuggestions('art', candidates, ['Artist']).map((item) => item.name)).toEqual(['part']);
   });
 });

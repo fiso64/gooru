@@ -83,7 +83,7 @@ type limitRecordingTagLibrary struct {
 	limits *[]int
 }
 
-func (l limitRecordingTagLibrary) ListTags(_ context.Context, _ bool, limit int) ([]TagDTO, error) {
+func (l limitRecordingTagLibrary) ListTags(_ context.Context, _ bool, limit int, _ []string) ([]TagDTO, error) {
 	*l.limits = append(*l.limits, limit)
 	return nil, nil
 }

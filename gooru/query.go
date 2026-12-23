@@ -47,7 +47,7 @@ func (c *Client) simpleUserTagCount(ast *query.Expression) (int, bool, error) {
 		return 0, false, nil
 	}
 	parsedTag := query.ParseTag(tagStr)
-	if parsedTag.Key == "ext" || parsedTag.Key == "type" || (parsedTag.Value == "" && !strings.HasSuffix(tagStr, ":")) {
+	if parsedTag.Key == "ext" || parsedTag.Key == "type" || parsedTag.Value == "*" || (parsedTag.Value == "" && !strings.HasSuffix(tagStr, ":")) {
 		return 0, false, nil
 	}
 	count, err := c.store.GetCountForTag(parsedTag.Key, parsedTag.Value)
@@ -550,8 +550,8 @@ func (c *Client) KindFacetsByQuery(expression string, verbose bool) ([]types.Tag
 	return c.store.KindFacetsByLocationQuery(sqlQuery, args)
 }
 
-func (c *Client) TagSuggestions(prefix string, limit int) ([]types.TagWithCount, error) {
-	return c.store.ListTagSuggestions(prefix, limit)
+func (c *Client) TagSuggestions(prefix string, limit int, unlisted ...string) ([]types.TagWithCount, error) {
+	return c.store.ListTagSuggestions(prefix, limit, unlisted...)
 }
 
 func (c *Client) NamespaceSuggestions(prefix string, limit int) ([]types.TagWithCount, error) {
@@ -603,9 +603,10 @@ func (c *Client) GetAllTags() ([]string, error) {
 	return c.GetTags(0)
 }
 
-// GetTags retrieves tags from the database, optionally bounded by limit.
-func (c *Client) GetTags(limit int) ([]string, error) {
-	return c.store.GetTags(limit)
+// GetTags retrieves tags from the database, optionally bounded by limit. Tags
+// of the unlisted namespaces are left out, except for the plain key.
+func (c *Client) GetTags(limit int, unlisted ...string) ([]string, error) {
+	return c.store.GetTags(limit, unlisted...)
 }
 
 // GetAllTagsWithCounts retrieves all tags and their usage counts, sorted by count descending.
@@ -614,17 +615,23 @@ func (c *Client) GetAllTagsWithCounts() ([]types.TagWithCount, error) {
 }
 
 // GetTagsWithCounts retrieves tags and counts, optionally bounded by limit.
-func (c *Client) GetTagsWithCounts(limit int) ([]types.TagWithCount, error) {
-	return c.store.GetTagsWithCounts(limit)
+// Tags of the unlisted namespaces are left out, except for the plain key.
+func (c *Client) GetTagsWithCounts(limit int, unlisted ...string) ([]types.TagWithCount, error) {
+	return c.store.GetTagsWithCounts(limit, unlisted...)
 }
 
 // CountTags returns the total number of tags GetTags (or GetTagsWithCounts,
 // when counts is true) would return without a limit.
-func (c *Client) CountTags(counts bool) (int, error) {
+func (c *Client) CountTags(counts bool, unlisted ...string) (int, error) {
 	if counts {
-		return c.store.CountTagsWithCounts()
+		return c.store.CountTagsWithCounts(unlisted...)
 	}
-	return c.store.CountTags()
+	return c.store.CountTags(unlisted...)
+}
+
+// CountTagsInNamespaces returns how many tags each of the namespaces has.
+func (c *Client) CountTagsInNamespaces(namespaces []string) ([]types.TagWithCount, error) {
+	return c.store.CountTagsOfKeys(namespaces)
 }
 
 // GetFilesInfoByQueryAround resolves both sides of a file within the complete

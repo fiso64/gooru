@@ -2,7 +2,7 @@
   import { tick } from 'svelte';
   import { createSuggestionsQuery } from '$lib/queries/library';
   import { authState } from '$lib/stores/auth';
-  import { mergeTagCandidateOccurrenceCounts, plainTagSuggestions, plainTagsFromInput, type PlainTagSuggestion, type TagCandidate } from '$lib/utils/tagSuggestions';
+  import { mergeTagCandidateOccurrenceCounts, namespaceSuggestions, plainTagSuggestions, plainTagsFromInput, type PlainTagSuggestion, type TagCandidate } from '$lib/utils/tagSuggestions';
   import { keepActiveCompletionVisible } from '$lib/utils/completionVisibility';
   import { moveCompletionIndex } from '$lib/utils/completionNavigation';
   import { isEmptyViewerTagShortcut } from '$lib/utils/viewerTagKeyRouting';
@@ -20,6 +20,7 @@
     disabled = false,
     readOnly = false,
     commitOnBlur = true,
+    namespaces = false,
     ariaLabel = 'Tag',
     onInput,
     onCommit,
@@ -37,6 +38,8 @@
     disabled?: boolean;
     readOnly?: boolean;
     commitOnBlur?: boolean;
+    /** Completes and commits namespaces instead of tags. */
+    namespaces?: boolean;
     ariaLabel?: string;
     onInput: (value: string) => void;
     onCommit: (value: string) => void;
@@ -58,7 +61,8 @@
   const completionCandidates = $derived(localOnly || !$authState.user
     ? tags
     : mergeTagCandidateOccurrenceCounts(indexedSuggestions.data?.items ?? [], stagedCandidates));
-  const suggestions = $derived(readOnly || !value.trim() ? [] : plainTagSuggestions(value, completionCandidates, existing));
+  const suggestions = $derived(readOnly || !value.trim() ? []
+    : namespaces ? namespaceSuggestions(value, completionCandidates, existing) : plainTagSuggestions(value, completionCandidates, existing));
 
   $effect(() => {
     if (active >= suggestions.length) active = 0;
@@ -73,7 +77,8 @@
 
   function commit(raw: string) {
     if (readOnly) return;
-    const nextTags = plainTagsFromInput(raw).filter((tag) => !existing.includes(tag));
+    const text = namespaces ? raw.replace(/:\S*/g, '') : raw;
+    const nextTags = plainTagsFromInput(text).filter((tag) => !existing.includes(tag));
     open = false;
     active = 0;
     if (!nextTags.length) return;
@@ -82,7 +87,7 @@
 
   function selectSuggestion(suggestion: PlainTagSuggestion) {
     if (readOnly) return;
-    if (suggestion.kind === 'namespace') {
+    if (suggestion.kind === 'namespace' && !namespaces) {
       onInput(suggestion.name);
       open = true;
       active = 0;
@@ -144,7 +149,7 @@
       event.preventDefault();
       if (event.key === 'Tab') {
         onInput(suggestions[active].name);
-        open = suggestions[active].kind === 'namespace';
+        open = suggestions[active].kind === 'namespace' && !namespaces;
         active = 0;
       } else {
         selectSuggestion(suggestions[active]);

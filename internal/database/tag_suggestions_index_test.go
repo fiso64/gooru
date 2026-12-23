@@ -318,7 +318,7 @@ func TestSuggestionsInALargeLibraryMatchACompleteSearch(t *testing.T) {
 		if got, want := names(store.ListTagSuggestions(prefix, 20)), complete(found); got != want {
 			t.Errorf("%q:\n got %s\nwant %s", prefix, got, want)
 		}
-		if _, ok, _ := store.popularTagSuggestions(prefix, 20); ok {
+		if _, ok, _ := store.popularTagSuggestions(prefix, 20, nil); ok {
 			popular++
 		}
 	}
