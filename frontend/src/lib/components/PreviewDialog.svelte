@@ -508,7 +508,7 @@
       <Icon name="external" size={16} />
     </a>
     {#if hasRuntimeCapability($runtimeConfig, runtimeCapability.smartSearch) && ['photo', 'gif', 'video', 'comic'].includes(file.media_kind ?? '')}
-      <button class="g-btn g-btn-ghost" type="button" title="Find similar" aria-label="Find similar" onclick={() => leaving(() => onTagSearch(similarTo(file.id)))}><Icon name="smart" size={16} /></button>
+      <button class="g-btn g-btn-ghost" type="button" title="Find similar" aria-label="Find similar" onclick={() => leaving(() => onTagSearch(similarTo(file.id)))}><Icon name="similar" size={16} /></button>
     {/if}
     <ExternalLinksMenu {file} comicPage={comicEntered ? comicPageIndex : undefined} />
     {#if editable}

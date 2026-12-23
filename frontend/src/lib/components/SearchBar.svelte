@@ -826,7 +826,7 @@
     <span class:neg={item.token.neg} class:is-selected={isSelected(index)} class="searchbar-pill" data-item-index={index}>
       {#if item.token.neg}<span class="neg-symbol">−</span>{/if}
       {#if item.token.ns.toLowerCase() === '@similar_to'}<img src={`/api/v1/files/${encodeURIComponent(item.token.val)}/thumbnail`} alt="" /><span class="searchbar-similar">similar files</span>
-      {:else if smartAvailable && isSmartToken(item.token)}<button class="searchbar-pill-text" type="button" title="Edit description" onclick={(event) => { event.stopPropagation(); if (!suppressClick) editDescription(item.token.val); }}><Icon name="smart" size={12} />{item.token.val}</button>
+      {:else if smartAvailable && isSmartToken(item.token)}<button class="searchbar-pill-text" type="button" title="Edit description" onclick={(event) => { event.stopPropagation(); if (!suppressClick) editDescription(item.token.val); }}><Icon name="imageSearch" size={12} />{item.token.val}</button>
       {:else}{#if item.token.ns}<span class="ns">{item.token.ns}:</span>{/if}<span>{item.token.val}</span>{/if}
       <button class="x" type="button" aria-label={`Remove ${searchTokenToString(item.token)}`} onclick={(event) => { event.stopPropagation(); if (!suppressClick) removeItem(index); }}>
         <Icon name="close" size={10} />
@@ -914,7 +914,7 @@
   {/if}
   {#if smartAvailable}
     <button class="searchbar-smart" type="button" aria-pressed={smart} aria-label="Smart search" title={smart ? 'Search by tags' : 'Search by describing a picture'} onclick={(event) => { event.stopPropagation(); toggleSmart(); }}>
-      <Icon name="smart" size={14} /><span>Smart</span>
+      <Icon name="imageSearch" size={14} /><span>Smart</span>
     </button>
   {/if}
   {#if smartRest}
@@ -965,14 +965,18 @@
     gap: 4px;
     flex: 0 0 auto;
     margin: 0 -7px 0 0;
-    padding: 2px 9px 2px 7px;
-    border: 1px solid transparent;
+    padding: 2px 9px;
+    border: 1px solid var(--border-strong);
     border-radius: 12px;
     background: transparent;
     color: var(--text-3);
     font-size: 12px;
     line-height: 1.5;
     cursor: pointer;
+  }
+
+  .searchbar-smart :global(svg) {
+    display: none;
   }
 
   .searchbar-smart:hover {
@@ -1045,13 +1049,21 @@
     display: none;
   }
 
+  :global(.gooru-theme-booru-style) .searchbar-smart :global(svg) {
+    display: block;
+  }
+
   @media (max-width: 700px) {
     .searchbar-smart span {
       display: none;
     }
 
+    .searchbar-smart :global(svg) {
+      display: block;
+    }
+
     .searchbar-smart {
-      padding-right: 7px;
+      padding-inline: 7px;
     }
   }
 </style>

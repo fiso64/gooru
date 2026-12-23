@@ -15,6 +15,7 @@ A new page must look like it was always part of Gooru. Working is not enough: a 
 - Two to five fixed choices: `.seg`, not a dropdown. On/off: a switch. A bounded size: a slider with a number field.
 - An input that takes tags has completions. Use `TagListInput` for a list of tags and `TagAutocompleteInput` for a single input; both get suggestions from `utils/tagSuggestions.ts`. If they cannot do what you need, extend them instead of writing a plain input or a second version. The one exception is a name that must not exist yet, as when renaming a tag.
 - One `.g-btn-primary` per view at most. The accent color marks what is selected or primary, nothing else.
+- An icon shows what the button does. No sparkles or stars for "smart" features. Leave the icon out where a label says it already.
 - Controls in a list share their right edge; labels share their left edge.
 
 ## Text
