@@ -265,6 +265,11 @@
   color: var(--danger);
 }
 
+.searchbar-pill.neg.is-selected {
+  background: color-mix(in oklab, var(--danger) 45%, transparent);
+  color: var(--text);
+}
+
 .searchbar-pill .neg-symbol {
   opacity: 0.7;
 }

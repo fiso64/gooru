@@ -179,6 +179,20 @@ test('selected pills are wrapped by ( and removed together', async ({ page }) =>
   await expect(page.locator('.searchbar-pill, .searchbar-op')).toHaveCount(0);
 });
 
+test('selecting an excluded tag is visible', async ({ page }) => {
+  await mockApp(page, 'default');
+  const search = page.getByLabel('Search library');
+  await search.click();
+  await search.pressSequentially('a -b');
+  await search.press('Enter');
+  const pill = page.locator('.searchbar-pill.neg');
+  const background = () => pill.evaluate((element) => getComputedStyle(element).backgroundColor);
+  const before = await background();
+  await search.press('Shift+ArrowLeft');
+  await expect(pill).toHaveClass(/is-selected/);
+  expect(await background()).not.toBe(before);
+});
+
 test('ctrl+arrows move between pills and ctrl+shift+arrows select them', async ({ page }) => {
   const { fileQueries } = await mockApp(page, 'default');
   const search = page.getByLabel('Search library');
