@@ -4,6 +4,8 @@
 
 ## [Unreleased]
 
+## [0.3.0]
+
 ### Added
 
 - Smart search finds photos, GIFs, videos and comics by a description such as "red car at night", and **Find similar** finds files that look like the one you picked. It runs entirely on your server and needs a 1.4 GB download once. Turn it on from the search bar or under Settings, in **Library**.
