@@ -39,7 +39,8 @@
     onComicPageSelect,
     onPresented,
     placeholderSource = '',
-    editor
+    editor,
+    backdrop
   } = $props<{
     file: ViewerStageMedia;
     imageSource: string;
@@ -67,6 +68,8 @@
     placeholderSource?: string;
     /** Takes the place of a text file while it is edited. */
     editor?: Snippet;
+    /** Fills the stage behind the file in fullscreen, where nothing outside of the stage shows. */
+    backdrop?: Snippet;
   }>();
 
   const initialViewerPreferences = readViewerSessionPreferences({
@@ -1187,6 +1190,7 @@
 <!-- Pointer motion only tracks fullscreen cursor idleness; keyboard viewer controls are handled globally. -->
 <!-- svelte-ignore a11y_no_static_element_interactions -->
 <div bind:this={stageElement} class:fullscreen={isFullscreen} class:waiting={waitingForTarget} class:cursor-idle={isFullscreen && cursorIdle} class:comic-reading={comicEntered} class:entering={comicTransition === 'entering'} class:exiting={comicTransition === 'exiting'} class:nearest-scaling={scaling === 'nearest'} class="lightbox-stage viewer-stage" tabindex="-1" aria-busy={waitingForTarget} onpointermove={handleStagePointerMove}>
+  {#if isFullscreen}{@render backdrop?.()}{/if}
   <!-- Drag panning supplements native viewport scrolling; an interactive ARIA role would misdescribe this surface. -->
   <!-- svelte-ignore a11y_no_static_element_interactions -->
   <div

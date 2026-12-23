@@ -2,6 +2,7 @@
   import { untrack } from 'svelte';
   import Icon from './Icon.svelte';
   import PreviewDialog from './PreviewDialog.svelte';
+  import ViewerBackdrop from './ViewerBackdrop.svelte';
   import ViewerSidebar from './ViewerSidebar.svelte';
   import ViewerStage from './ViewerStage.svelte';
   import { ApiClient } from '$lib/api/client';
@@ -311,6 +312,7 @@
   <div
     bind:this={dialogElement}
     class="lightbox upload-viewer-backdrop"
+    class:immersive={$runtimeConfig.immersiveViewer}
     role="dialog"
     aria-modal="true"
     aria-labelledby="upload-viewer-title"
@@ -318,6 +320,11 @@
     onclick={(event) => { if (event.target === event.currentTarget) onClose(); }}
     onkeydown={handleBackdropKeydown}
   >
+    {#snippet backdrop()}
+      <ViewerBackdrop file={localMedia} source={localMedia?.media_kind === 'photo' || localMedia?.media_kind === 'gif' ? imageSource : ''} />
+    {/snippet}
+    {#if $runtimeConfig.immersiveViewer}{@render backdrop()}{/if}
+
     <ViewerSidebar
       titleID="upload-viewer-title"
       eyebrow={`${scope === 'staged' ? 'Staged' : 'Queue'} · ${kindLabel}`}
@@ -351,6 +358,7 @@
           onNext={() => move(1)}
           keyboardNavigation
           onFullscreenExit={onClose}
+          backdrop={$runtimeConfig.immersiveViewer ? backdrop : undefined}
         />
       {:else if remoteLoading}
         <div class="upload-viewer-message" role="status">Loading imported media…</div>

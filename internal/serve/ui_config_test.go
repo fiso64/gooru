@@ -132,6 +132,7 @@ func TestUIConfigIsPublicAndContainsRuntimePreferences(t *testing.T) {
 	cfg.UI.AccentColor = "#2f80ed"
 	cfg.UI.LoadFullMediaByDefault = true
 	cfg.UI.FullscreenMediaByDefault = true
+	cfg.UI.ImmersiveViewer = true
 	cfg.UI.ViewerFitMode = "original_size_if_fit"
 	cfg.UI.ViewerActualSizeFitCap = false
 	cfg.UI.ViewerScaling = "nearest"
@@ -153,6 +154,12 @@ func TestUIConfigIsPublicAndContainsRuntimePreferences(t *testing.T) {
 	}
 	if !strings.Contains(rec.Body.String(), `"fullscreen_media_by_default":true`) {
 		t.Fatalf("response missing fullscreen-media preference: %s", rec.Body.String())
+	}
+	if !strings.Contains(rec.Body.String(), `"immersive_viewer":true`) {
+		t.Fatalf("response missing immersive viewer preference: %s", rec.Body.String())
+	}
+	if DefaultConfig("gooru.db").UI.ImmersiveViewer {
+		t.Fatal("ui.immersive_viewer should default disabled")
 	}
 	if !strings.Contains(rec.Body.String(), `"viewer_fit_mode":"original_size_if_fit"`) {
 		t.Fatalf("response missing viewer fit mode: %s", rec.Body.String())

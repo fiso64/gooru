@@ -21,6 +21,7 @@
     font_style_configured?: boolean;
     load_full_media_by_default?: boolean;
     fullscreen_media_by_default?: boolean;
+    immersive_viewer?: boolean;
     hover_play_videos?: boolean;
     hover_play_gifs?: boolean;
     viewer_fit_mode?: ViewerConfiguredFitMode;
@@ -64,6 +65,7 @@
       capabilities: Array.isArray(config.capabilities) ? config.capabilities : [runtimeCapability.previewImages],
       loadFullMediaByDefault: config.load_full_media_by_default ?? false,
       fullscreenMediaByDefault: config.fullscreen_media_by_default ?? false,
+      immersiveViewer: config.immersive_viewer ?? false,
       hoverPlayVideos: config.hover_play_videos ?? false,
       hoverPlayGifs: config.hover_play_gifs ?? true,
       viewerFitMode: config.viewer_fit_mode ?? 'fit_window',

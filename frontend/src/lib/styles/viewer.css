@@ -260,6 +260,11 @@
   display: none !important;
 }
 
+/* Above the picture that covers the stage while the next one loads, like the other controls. */
+.viewer-stage .lightbox-nav-arrow {
+  z-index: 3;
+}
+
 /* Fullscreen is for unobstructed media; navigation remains available via keyboard shortcuts. */
 .viewer-stage:fullscreen .lightbox-nav-arrow {
   display: none;

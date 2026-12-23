@@ -5,6 +5,7 @@
   import Icon from './Icon.svelte';
   import ReplaceFileDialog from './ReplaceFileDialog.svelte';
   import TextEditor from './TextEditor.svelte';
+  import ViewerBackdrop from './ViewerBackdrop.svelte';
   import ViewerSidebar from './ViewerSidebar.svelte';
   import ViewerStage from './ViewerStage.svelte';
   import { ApiClient } from '$lib/api/client';
@@ -21,7 +22,7 @@
   import { hasBlockingModal } from '$lib/utils/modal';
   import { isEmptyViewerTagShortcut } from '$lib/utils/viewerTagKeyRouting';
   import { isTextMedia, canUseOriginalInViewer, viewerImageSource } from '$lib/utils/media';
-  import { clearViewerPreloadCache, preloadViewerMediaSource, retainViewerPreloads, type ViewerPreloadOptions, type ViewerPreloadTarget } from '$lib/utils/viewerPreload';
+  import { clearViewerPreloadCache, preloadViewerMediaSource, preparedViewerFrame, retainViewerPreloads, type ViewerPreloadOptions, type ViewerPreloadTarget } from '$lib/utils/viewerPreload';
   import type { ComicManifest, FileItem } from '$lib/api/types';
 
   let {
@@ -93,6 +94,8 @@
   let comicController: AbortController | undefined;
   let navigationDirection: -1 | 1 = 1;
   let presentedSource = $state('');
+  // The comic page that the background shows. It stays until the next page is there.
+  let backdropPage = $state('');
   let primedNeighbors = '';
   let primeGeneration = 0;
   let stage = $state<ViewerStage | undefined>();
@@ -151,6 +154,7 @@
       comicManifest = null;
       comicPageIndex = 0;
       comicEntered = false;
+      backdropPage = '';
       comicLoading = false;
       comicError = '';
       tagMode = 'add';
@@ -291,6 +295,7 @@
   function primeAfterPresentation(source: string) {
     if (source !== imageSource) return;
     presentedSource = source;
+    if (comicEntered && preparedViewerFrame(file.id, source)) backdropPage = source;
     // Reading a comic starts with its list of pages.
     if (comicAvailable && !comicManifest) {
       const fileID = file.id;
@@ -494,6 +499,7 @@
 <div
   bind:this={dialogElement}
   class="lightbox"
+  class:immersive={$runtimeConfig.immersiveViewer}
   role="dialog"
   aria-modal="true"
   aria-labelledby="preview-title"
@@ -501,6 +507,11 @@
   onclick={(event) => { if (event.target === event.currentTarget) leaving(onClose); }}
   onkeydown={handleBackdropKeydown}
 >
+  {#snippet backdrop()}
+    <ViewerBackdrop {file} source={(comicEntered && backdropPage) || placeholderSource(file)} />
+  {/snippet}
+  {#if $runtimeConfig.immersiveViewer}{@render backdrop()}{/if}
+
   <ViewerSidebar
     titleID="preview-title"
     eyebrow={file.media_kind}
@@ -550,6 +561,7 @@
     }}
     onPresented={primeAfterPresentation}
     editor={editing ? textEditor : undefined}
+    backdrop={$runtimeConfig.immersiveViewer ? backdrop : undefined}
   />
 
   <aside class="lightbox-rail">

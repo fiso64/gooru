@@ -126,6 +126,7 @@ type UIConfig struct {
 	CustomLinks              []CustomLink `yaml:"custom_links"`
 	LoadFullMediaByDefault   bool         `yaml:"load_full_media_by_default"`
 	FullscreenMediaByDefault bool         `yaml:"fullscreen_media_by_default"`
+	ImmersiveViewer          bool         `yaml:"immersive_viewer"`
 	HoverPlayVideos          bool         `yaml:"hover_play_videos"`
 	HoverPlayGIFs            bool         `yaml:"hover_play_gifs"`
 	ViewerFitMode            string       `yaml:"viewer_fit_mode"`
