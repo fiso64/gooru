@@ -187,7 +187,8 @@ function preloadFrame(source: string, box: { width: number; height: number }, { 
   const makeFrame = async () => {
     const response = await fetch(source, { signal: controller.signal });
     if (!response.ok) throw new Error(`Unable to preload image ${source}`);
-    const blob = await response.blob();
+    // Not as a blob right away: browsers write large ones to a file, also those of an encrypted library.
+    const blob = new Blob([await response.arrayBuffer()], { type: response.headers.get('content-type') ?? '' });
     // Only decoding is limited, not downloads. Small stills must not wait behind large originals.
     const release = still ? undefined : await acquireImageDecodeSlot();
     try {

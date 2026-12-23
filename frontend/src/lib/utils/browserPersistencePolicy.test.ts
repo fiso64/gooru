@@ -10,7 +10,9 @@ const forbiddenBrowserPersistence = [
   /\b(?:window\.)?sessionStorage\b/,
   /\b(?:window\.)?indexedDB\b/,
   /\b(?:window\.)?caches\b/,
-  /\bnavigator\.serviceWorker\b/
+  /\bnavigator\.serviceWorker\b/,
+  // Browsers write large downloads to a temporary file this way. arrayBuffer() stays in memory.
+  /\.blob\(\)/
 ];
 
 function productionSourceFiles(directory: string): string[] {
