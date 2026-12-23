@@ -54,7 +54,7 @@ test('staged files the library has show its tags and are not uploaded again', as
     { method: 'POST', body: { file_ids: ['file-known'], tags: ['dog'], verbose: false } },
     { method: 'DELETE', body: { file_ids: ['file-known'], tags: ['cat'], verbose: false } }
   ]);
-  expect(uploads).toHaveLength(1);
+  await expect.poll(() => uploads.length).toBe(1);
   expect(uploads[0]).not.toContain('known.jpg');
   await expect(page.getByText('1 duplicate existing / 1 imported')).toBeVisible();
 });

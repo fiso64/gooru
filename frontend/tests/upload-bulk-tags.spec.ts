@@ -1,4 +1,5 @@
 import { expect, test, type Page } from '@playwright/test';
+import { mockUploadMatches } from './helpers/mockUploadMatches';
 
 const session = {
   user: { id: 'usr_test', username: 'tester', role: 'admin' },
@@ -24,6 +25,7 @@ async function mockApp(page: Page) {
   }));
   await page.route('**/api/v1/operations**', (route) => route.fulfill({ contentType: 'application/json', body: JSON.stringify({ items: [] }) }));
   await page.route('**/api/v1/saved-searches', (route) => route.fulfill({ contentType: 'application/json', body: JSON.stringify({ items: [] }) }));
+  await mockUploadMatches(page);
   await page.route('**/api/v1/upload-targets', (route) => route.fulfill({
     contentType: 'application/json',
     body: JSON.stringify({ items: [{ id: 'default', name: 'Default inbox' }] })
