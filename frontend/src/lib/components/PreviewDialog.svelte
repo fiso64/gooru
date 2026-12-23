@@ -82,6 +82,8 @@
   });
 
   let dialogElement = $state<HTMLDivElement | undefined>();
+  let fullscreen = $state(false);
+  const immersive = $derived($runtimeConfig.immersiveViewer && (!fullscreen || $runtimeConfig.immersiveFullscreen));
   let downloadLink = $state<HTMLAnchorElement | undefined>();
   let openOriginalLink = $state<HTMLAnchorElement | undefined>();
   let preferOriginal = $state(initialViewerPreferences.preferOriginal);
@@ -499,7 +501,7 @@
 <div
   bind:this={dialogElement}
   class="lightbox"
-  class:immersive={$runtimeConfig.immersiveViewer}
+  class:immersive={immersive}
   role="dialog"
   aria-modal="true"
   aria-labelledby="preview-title"
@@ -561,7 +563,8 @@
     }}
     onPresented={primeAfterPresentation}
     editor={editing ? textEditor : undefined}
-    backdrop={$runtimeConfig.immersiveViewer ? backdrop : undefined}
+    backdrop={immersive ? backdrop : undefined}
+    bind:isFullscreen={fullscreen}
   />
 
   <aside class="lightbox-rail">

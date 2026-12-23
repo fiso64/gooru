@@ -158,6 +158,9 @@ func TestUIConfigIsPublicAndContainsRuntimePreferences(t *testing.T) {
 	if !strings.Contains(rec.Body.String(), `"immersive_viewer":true`) {
 		t.Fatalf("response missing immersive viewer preference: %s", rec.Body.String())
 	}
+	if !strings.Contains(rec.Body.String(), `"immersive_fullscreen":true`) {
+		t.Fatalf("immersive fullscreen should default enabled: %s", rec.Body.String())
+	}
 	if DefaultConfig("gooru.db").UI.ImmersiveViewer {
 		t.Fatal("ui.immersive_viewer should default disabled")
 	}

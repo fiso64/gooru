@@ -26,6 +26,7 @@ export type RuntimeConfig = {
   loadFullMediaByDefault: boolean;
   fullscreenMediaByDefault: boolean;
   immersiveViewer: boolean;
+  immersiveFullscreen: boolean;
   hoverPlayVideos: boolean;
   hoverPlayGifs: boolean;
   viewerFitMode: ViewerConfiguredFitMode;
@@ -81,6 +82,7 @@ export const runtimeConfig = writable<RuntimeConfig>({
   loadFullMediaByDefault: false,
   fullscreenMediaByDefault: false,
   immersiveViewer: false,
+  immersiveFullscreen: true,
   hoverPlayVideos: true,
   hoverPlayGifs: true,
   viewerFitMode: 'fit_window',

@@ -96,6 +96,8 @@ var settingDefinitions = []settingDefinition{
 		Description: ""},
 	{Name: "ui.immersive_viewer", Label: "Immersive viewer", Group: groupViewer, Type: SettingBool,
 		Description: "Shows files on a blurred copy of themselves, with controls that look like glass."},
+	{Name: "ui.immersive_fullscreen", Label: "Immersive fullscreen", Group: groupViewer, Type: SettingBool,
+		Description: "Uses the immersive viewer in fullscreen too. When off, the background there is black."},
 
 	{Name: "ui.search_engines", Label: "Reverse image search", Group: groupViewer, Type: SettingChoices, Choices: searchEngineIDs(),
 		Description: "Adds these to the viewer. Choosing one there sends it a small copy of the picture."},

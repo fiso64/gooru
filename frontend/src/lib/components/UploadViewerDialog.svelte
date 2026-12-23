@@ -47,6 +47,8 @@
   }>();
 
   let dialogElement = $state<HTMLDivElement | undefined>();
+  let fullscreen = $state(false);
+  const immersive = $derived($runtimeConfig.immersiveViewer && (!fullscreen || $runtimeConfig.immersiveFullscreen));
   let localURL = $state('');
   let remoteFile = $state<FileItem | undefined>();
   let remoteLoading = $state(false);
@@ -312,7 +314,7 @@
   <div
     bind:this={dialogElement}
     class="lightbox upload-viewer-backdrop"
-    class:immersive={$runtimeConfig.immersiveViewer}
+    class:immersive={immersive}
     role="dialog"
     aria-modal="true"
     aria-labelledby="upload-viewer-title"
@@ -358,7 +360,8 @@
           onNext={() => move(1)}
           keyboardNavigation
           onFullscreenExit={onClose}
-          backdrop={$runtimeConfig.immersiveViewer ? backdrop : undefined}
+          backdrop={immersive ? backdrop : undefined}
+          bind:isFullscreen={fullscreen}
         />
       {:else if remoteLoading}
         <div class="upload-viewer-message" role="status">Loading imported media…</div>

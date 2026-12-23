@@ -40,7 +40,8 @@
     onPresented,
     placeholderSource = '',
     editor,
-    backdrop
+    backdrop,
+    isFullscreen = $bindable(false)
   } = $props<{
     file: ViewerStageMedia;
     imageSource: string;
@@ -70,6 +71,7 @@
     editor?: Snippet;
     /** Fills the stage behind the file in fullscreen, where nothing outside of the stage shows. */
     backdrop?: Snippet;
+    isFullscreen?: boolean;
   }>();
 
   const initialViewerPreferences = readViewerSessionPreferences({
@@ -119,7 +121,6 @@
   let scaling = $state<ViewerScaling>(initialViewerPreferences.scaling);
   let fitModeFeedback = $state('');
   let fitModeFeedbackTimer: ReturnType<typeof setTimeout> | undefined;
-  let isFullscreen = $state(false);
   let keepViewerAfterFullscreenExit = false;
   let stageWidth = $state(0);
   let stageHeight = $state(0);

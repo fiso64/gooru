@@ -15,9 +15,9 @@ const files = ['one', 'two'].map((id) => ({
     [type, '/api/v1/files/' + id + '/' + type]))
 }));
 
-async function mockApp(page: Page, immersive: boolean) {
+async function mockApp(page: Page, immersive: boolean, fullscreen = true) {
   await page.route('**/api/v1/ui-config', (route) =>
-    route.fulfill({ json: { immersive_viewer: immersive } }));
+    route.fulfill({ json: { immersive_viewer: immersive, immersive_fullscreen: fullscreen } }));
   await page.route('**/api/v1/auth/me', (route) => route.fulfill({ json: session }));
   await page.route('**/api/v1/saved-searches', (route) => route.fulfill({ json: { items: [] } }));
   await page.route('**/api/v1/upload-targets', (route) => route.fulfill({ json: { items: [] } }));
@@ -89,4 +89,16 @@ test('each arrow shows only while the pointer is close to its side', async ({ pa
   // Out of the stage, over the information panel.
   await page.mouse.move(box.x - 60, box.y + 100);
   await expect(next).toHaveCSS('opacity', '0');
+});
+
+test('fullscreen can stay black while the viewer is immersive', async ({ page }) => {
+  await mockApp(page, true, false);
+  await expect(page.locator('.lightbox.immersive > .viewer-backdrop')).toHaveCount(1);
+  await page.keyboard.press('f');
+  const stage = page.locator('.viewer-stage:fullscreen');
+  await expect(stage).toHaveCSS('background-color', 'rgb(0, 0, 0)');
+  await expect(stage.locator('.viewer-backdrop')).toHaveCount(0);
+  await expect(page.locator('.lightbox.immersive')).toHaveCount(0);
+  await page.keyboard.press('f');
+  await expect(page.locator('.lightbox.immersive > .viewer-backdrop')).toHaveCount(1);
 });

@@ -175,7 +175,8 @@ Tool paths may be executable names resolved through `PATH` or explicit paths app
 | `ui.viewer_scaling` | `smooth` | Browser-side image interpolation: `smooth` uses normal browser filtering and `nearest` uses nearest-neighbor/pixelated scaling. Press `S` in the viewer to toggle it for the current browser session. |
 | `ui.load_full_media_by_default` | `false` | Start image viewers on the original/full media instead of the derived preview when an original is available. The viewer button remains available to switch back to the preview for the current viewer session. |
 | `ui.fullscreen_media_by_default` | `false` | Request browser fullscreen for the media viewer whenever a file is opened. Browsers may deny fullscreen when the opening interaction does not provide user activation; the viewer remains usable normally in that case. |
-| `ui.immersive_viewer` | `false` | Fill the viewer, also in fullscreen, with a blurred copy of the open file's thumbnail, and show its panels and controls as glass. Files without a thumbnail get a plain background. |
+| `ui.immersive_viewer` | `false` | Fill the viewer with a blurred copy of the open file's thumbnail, and show its panels and controls as glass. Files without a thumbnail get a plain background. |
+| `ui.immersive_fullscreen` | `true` | Use the immersive viewer in fullscreen too. When disabled, fullscreen has a black background and the usual controls. Has no effect unless `ui.immersive_viewer` is enabled. |
 | `ui.hover_play_videos` | `false` | Play muted, inline, looping video previews after the grid hover dwell. Playback stops when the pointer leaves, is limited to near-viewport media, and is disabled when the browser requests reduced motion. |
 | `ui.hover_play_gifs` | `true` | Play animated GIF previews after the grid hover dwell. Playback stops when the pointer leaves, is limited to near-viewport media, and is disabled when the browser requests reduced motion. |
 
@@ -267,6 +268,7 @@ ui:
   load_full_media_by_default: false
   fullscreen_media_by_default: false
   immersive_viewer: false
+  immersive_fullscreen: true
   hover_play_videos: false
   hover_play_gifs: true
 ```
