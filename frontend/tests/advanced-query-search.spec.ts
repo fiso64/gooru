@@ -78,7 +78,7 @@ test('token search bar builds grouped OR queries and saves them', async ({ page 
   await search.pressSequentially('-(bird|fish');
   await search.press('Enter');
   await expect.poll(() => fileQueries.at(-1)).toBe('cat | -(bird | fish)');
-  await expect(page.locator('.searchbar-op.neg')).toHaveText('−(');
+  await expect(page.locator('.searchbar-op.neg')).toHaveText(['−(', ')']);
 
   await page.getByRole('button', { name: 'Save current search' }).click();
   const dialog = page.getByRole('dialog');

@@ -11,6 +11,7 @@
     insideQuote,
     isSmartToken,
     lexSearchQuery,
+    matchingParen,
     parseSearchQuery,
     parseSearchToken,
     removeSearchItem,
@@ -521,6 +522,12 @@
     drag = null;
   }
 
+  /** Both parentheses of an excluded group look excluded. */
+  function isExcludedParen(index: number) {
+    const item = items[items[index]?.kind === 'close' ? matchingParen(items, index) : index];
+    return item?.kind === 'open' && item.neg;
+  }
+
   function removeItem(index: number) {
     const result = removeSearchItem(items, index);
     setItems(result.items, cursor - result.removed.filter((removed) => removed < cursor).length);
@@ -842,14 +849,14 @@
     {@const label = item.kind === 'or' ? 'Remove OR' : 'Remove group'}
     <button
       class={`searchbar-op searchbar-op-${item.kind}`}
-      class:neg={item.kind === 'open' && item.neg}
+      class:neg={isExcludedParen(index)}
       class:is-selected={isSelected(index)}
       type="button"
       aria-label={label}
       title={label}
       data-item-index={index}
       onclick={() => !suppressClick && removeItem(index)}
-    >{#if item.kind === 'open'}{item.neg ? '−(' : '('}{:else if item.kind === 'close'}){:else}|{/if}</button>
+    >{#if item.kind === 'open'}{#if item.neg}<span class="neg-symbol">−</span>{/if}({:else if item.kind === 'close'}){:else}|{/if}</button>
   {/if}
 {/snippet}
 

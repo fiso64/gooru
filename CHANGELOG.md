@@ -10,6 +10,7 @@
 
 ### Changed
 
+- `(`, `)` and `|` are boxed in the search bar, so `|` no longer looks like the text cursor.
 - Jobs show what they are doing, such as "Indexing: 120 of 262 files", and how many files they went through once they are done.
 - Reading metadata and indexing new files after an upload only appear among the jobs if they take more than a few seconds or fail.
 - Canceling one of these jobs ends it at once and keeps it stopped. It no longer starts again with the next upload, but waits until it is started with **Run job** on the Jobs page, or with **Continue** in the settings of smart search.
