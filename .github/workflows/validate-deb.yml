@@ -68,7 +68,7 @@ jobs:
           test "$(dpkg-deb -f "$artifact" Architecture)" = "${{ matrix.arch }}"
           dpkg-deb -f "$artifact" Depends | grep -F libvips
           dpkg-deb -f "$artifact" Depends | grep -Eq '(^|, )ffmpeg(,|[[:space:]]|$)'
-          sha256sum -c "$artifact.sha256"
+          (cd dist && sha256sum -c "${artifact#dist/}.sha256")
           dpkg-deb -c "$artifact" | grep -F '/usr/share/gooru/frontend/index.html'
           dpkg-deb -c "$artifact" | grep -F '/lib/systemd/system/gooru@.service'
           stage="$(mktemp -d)"

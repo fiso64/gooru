@@ -25,4 +25,4 @@ printf 'Package: gooru\nVersion: %s\nSection: web\nPriority: optional\nArchitect
 mkdir -p dist
 artifact="dist/gooru_${version}_linux_${arch}.deb"
 dpkg-deb --build --root-owner-group "$root" "$artifact"
-sha256sum "$artifact" > "$artifact.sha256"
+(cd dist && sha256sum "${artifact#dist/}" > "${artifact#dist/}.sha256")

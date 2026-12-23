@@ -33,4 +33,4 @@ fi
 
 artifact="dist/gooru_${version}_${os}_${arch}.tar.gz"
 if [[ "$os" == windows ]]; then artifact="dist/gooru_${version}_${os}_${arch}.zip"; fi
-sha256sum "$artifact" > "$artifact.sha256"
+(cd dist && sha256sum "${artifact#dist/}" > "${artifact#dist/}.sha256")

@@ -2,6 +2,10 @@
 
 ## [Unreleased]
 
+### Fixed
+
+- The checksum files of a release work with `sha256sum -c` next to the downloaded package.
+
 ## [0.2.0]
 
 ### Added

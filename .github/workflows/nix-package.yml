@@ -14,19 +14,15 @@ on:
       - 'flake.nix'
       - 'nix/**'
       - 'flake.lock'
-      # release.yml validates VERSION-bump PRs across both Nix platforms.
       - 'internal/buildinfo/**'
       - '.github/workflows/nix-package.yml'
-  push:
-    branches: [main]
 
 permissions:
   contents: read
 
 concurrency:
   group: nix-package-${{ github.workflow }}-${{ github.ref }}
-  # Preserve publication on main; cancel only obsolete PR validation.
-  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+  cancel-in-progress: true
 
 jobs:
   package:
@@ -40,55 +36,3 @@ jobs:
         run: nix build .#checks.x86_64-linux.nixos-module --print-build-logs
       - name: Validate default package build identity
         run: nix build .#checks.x86_64-linux.build-identity --print-build-logs
-
-  publish-main:
-    name: Cache main (${{ matrix.system }})
-    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          - system: x86_64-linux
-            runner: [self-hosted, gooru]
-          - system: aarch64-linux
-            runner: ubuntu-24.04-arm
-    runs-on: ${{ matrix.runner }}
-    steps:
-      - uses: actions/checkout@v4
-      - name: Install Nix on native arm64
-        if: matrix.system == 'aarch64-linux'
-        uses: cachix/install-nix-action@v31
-      - name: Resolve Cachix CLI from pinned nixpkgs
-        id: cachix-cli
-        shell: bash
-        run: |
-          set -euo pipefail
-          client="$(nix build --impure --no-link --print-out-paths --expr 'let flake = builtins.getFlake (toString ./.); in flake.inputs.nixpkgs.legacyPackages.${{ matrix.system }}.cachix')"
-          test -x "$client/bin/cachix"
-          echo "bin=$client/bin/cachix" >> "$GITHUB_OUTPUT"
-          echo "$client/bin" >> "$GITHUB_PATH"
-      - name: Configure Cachix for main package publication
-        uses: cachix/cachix-action@v17
-        with:
-          name: ${{ vars.CACHIX_CACHE_NAME }}
-          authToken: ${{ secrets.CACHIX_AUTH_TOKEN }}
-          cachixBin: ${{ steps.cachix-cli.outputs.bin }}
-          skipPush: true
-          skipAddingSubstituter: true
-      - name: Require release build on main
-        run: test "$(nix eval --impure --json --expr 'import ./nix/build-channel.nix')" = "false"
-      - name: Build native package and validate NixOS module
-        shell: bash
-        run: |
-          nix build .#packages.${{ matrix.system }}.default --out-link result --print-build-logs
-          nix build .#checks.${{ matrix.system }}.nixos-module --no-link --print-build-logs
-      - name: Publish native package and runtime closure to Cachix
-        env:
-          CACHIX_CACHE_NAME: ${{ vars.CACHIX_CACHE_NAME }}
-          CACHIX_AUTH_TOKEN: ${{ secrets.CACHIX_AUTH_TOKEN }}
-        shell: bash
-        run: |
-          set -euo pipefail
-          test -n "$CACHIX_CACHE_NAME"
-          test -n "$CACHIX_AUTH_TOKEN"
-          cachix push "$CACHIX_CACHE_NAME" "$(readlink -f result)"

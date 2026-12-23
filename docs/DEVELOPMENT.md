@@ -96,8 +96,23 @@ go build -tags govips -o gooru ./cmd/gooru
 
 Requires libvips development files at build time and the shared library at runtime.
 
-## Release policy
+## Releases
 
-`develop` is the integration and PR branch; `main` is the stable released branch and must **not** be updated merely because work passes CI on `develop`. Prepare and validate a complete release candidate, including installable Debian packages, portable archives, documentation, and both native Nix/Cachix builds, before promoting it to `main` as part of the release. `VERSION` defines the canonical version. Before promoting a release to `main`, set `nix/build-channel.nix` to `false`; keep it `true` on `develop`. Tag reviewed releases on `main` using `vMAJOR.MINOR.PATCH` and keep tags immutable. Maintain `CHANGELOG.md` as changes land, moving Unreleased notes to the matching version heading before tagging. The tag-triggered release workflow validates the version and notes; ordinary push/PR CI does not require release notes. NixOS users track stable `main` with a locked flake input and update it with `nix flake update gooru` after a release. The Nix package workflow publishes native x86_64/aarch64 packages to Cachix on `main` pushes made for release publication; the tag-triggered workflow separately publishes matching release artifacts. If any publication step fails, fix the incomplete release rather than advancing `main` again.
+`develop` is the integration branch. `main` only ever holds released versions, because NixOS users track it; do not push to it by hand. Add notes under **Unreleased** in `CHANGELOG.md` as changes land.
 
-Official native Linux Debian and Nix packages dynamically link libvips. Portable Linux archives and the Windows zip are built without libvips; these builds do not include optional libvips-backed thumbnail support. To enable it in a source build, install libvips development files and build with `go build -tags govips -o gooru ./cmd/gooru` as shown above.
+To release what is on `origin/develop`:
+
+```bash
+scripts/release.sh 0.3.0
+```
+
+The script:
+
+1. waits for the tests of `develop` and stops if they fail;
+2. pushes `candidate/v0.3.0`: `develop` with the new version, its notes and the stable Nix channel, merged into `main`;
+3. waits for the [Release workflow](../.github/workflows/release.yml), which builds and checks the Debian, portable and Nix packages from that commit once, uploads the Nix packages to Cachix and drafts the GitHub release;
+4. moves `main`, `develop` and the tag in one push, and publishes the draft.
+
+Until step 4, nothing users can see changes. If something fails, fix `develop` and run the same command again; if nothing on `develop` changed, it continues with the same candidate and repeats only the failed jobs. Published tags never move.
+
+The script needs `git`, `node` and a logged-in `gh`. To check all packages without a release, run the Release workflow by hand on any branch: `gh workflow run release.yml --ref develop`.

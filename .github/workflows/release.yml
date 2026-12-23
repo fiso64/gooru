@@ -1,22 +1,23 @@
 name: Release
 
+# scripts/release.sh pushes candidate/vX.Y.Z: the exact commit main will get.
+# Tests are not repeated here. The script requires them to have passed on
+# develop, and the candidate differs from it only in its version.
 on:
   push:
-    tags:
-      - 'v*'
-  # A version-bump PR is a release candidate: build/verify all five packages
-  # and both Nix platforms without publishing or requiring release credentials.
-  pull_request:
-    branches: [develop]
-    paths: [VERSION]
+    branches: ['candidate/v*']
+  # Builds and checks everything from any branch without publishing.
   workflow_dispatch:
 
 permissions:
   contents: read
 
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: true
+
 jobs:
   portable:
-    if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository
     runs-on: [self-hosted, gooru]
     env:
       GOTOOLCHAIN: local
@@ -29,32 +30,21 @@ jobs:
           node-version: 24
           cache: npm
           cache-dependency-path: frontend/package-lock.json
-      - name: Validate tag, version and release notes
-        if: github.event_name != 'pull_request'
+      - name: Validate version, channel and release notes
+        if: github.event_name == 'push'
         shell: bash
         run: |
           set -euo pipefail
           version="$(tr -d '\n' < VERSION)"
           [[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]
-          [[ "$GITHUB_REF_NAME" == "v$version" ]]
+          [[ "$GITHUB_REF_NAME" == "candidate/v$version" ]]
           [[ "$(nix eval --impure --json --expr 'import ./nix/build-channel.nix')" == "false" ]]
           node scripts/release-notes.mjs > /dev/null
-      - name: Test Go
-        run: go test -count=1 ./...
       - name: Build frontend
         working-directory: frontend
         run: |
           npm ci --prefer-offline --no-audit
-          npm run check
-          npm run test:unit
           npm run build
-      - name: Browser regressions
-        working-directory: frontend
-        run: |
-          npx playwright install chromium
-          GOORU_E2E_PREBUILT=1 npm run test:e2e -- --max-failures=3 --workers=3
-      - name: Validate Nix package
-        run: nix build .#packages.x86_64-linux.default --print-build-logs
       - name: Build all three portable release archives
         shell: bash
         run: |
@@ -63,9 +53,12 @@ jobs:
             IFS=/ read -r os arch <<< "$target"
             bash scripts/build-portable.sh "$os" "$arch"
           done
-          for artifact in dist/*.tar.gz dist/*.zip; do
-            sha256sum -c "$artifact.sha256"
-          done
+          (cd dist && sha256sum -c ./*.sha256)
+          version="$(tr -d '\n' < VERSION)"
+          stage="$(mktemp -d)"
+          trap 'rm -rf "$stage"' EXIT
+          tar -xzf "dist/gooru_${version}_linux_amd64.tar.gz" -C "$stage"
+          "$stage/gooru_${version}_linux_amd64/gooru" --version | grep -F "v$version"
       - uses: actions/upload-artifact@v4
         with:
           name: release-portable
@@ -74,7 +67,6 @@ jobs:
           retention-days: 7
 
   deb:
-    if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository
     strategy:
       fail-fast: false
       matrix:
@@ -114,7 +106,7 @@ jobs:
           test "$(dpkg-deb -f "$artifact" Architecture)" = "${{ matrix.arch }}"
           dpkg-deb -f "$artifact" Depends | grep -F libvips
           dpkg-deb -f "$artifact" Depends | grep -Eq '(^|, )ffmpeg(,|[[:space:]]|$)'
-          sha256sum -c "$artifact.sha256"
+          (cd dist && sha256sum -c "${artifact#dist/}.sha256")
           dpkg-deb -c "$artifact" | grep -F '/usr/share/gooru/frontend/index.html'
           dpkg-deb -c "$artifact" | grep -F '/lib/systemd/system/gooru@.service'
           stage="$(mktemp -d)"
@@ -148,7 +140,6 @@ jobs:
           retention-days: 7
 
   nix:
-    if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository
     strategy:
       fail-fast: false
       matrix:
@@ -164,7 +155,7 @@ jobs:
         if: matrix.system == 'aarch64-linux'
         uses: cachix/install-nix-action@v31
       - name: Resolve Cachix CLI from pinned nixpkgs
-        if: startsWith(github.ref, 'refs/tags/v')
+        if: github.event_name == 'push'
         id: cachix-cli
         shell: bash
         run: |
@@ -173,8 +164,8 @@ jobs:
           test -x "$client/bin/cachix"
           echo "bin=$client/bin/cachix" >> "$GITHUB_OUTPUT"
           echo "$client/bin" >> "$GITHUB_PATH"
-      - name: Configure Cachix publication for release tags
-        if: startsWith(github.ref, 'refs/tags/v')
+      - name: Configure Cachix publication
+        if: github.event_name == 'push'
         uses: cachix/cachix-action@v17
         with:
           name: ${{ vars.CACHIX_CACHE_NAME }}
@@ -185,9 +176,9 @@ jobs:
       - name: Build native Nix package and module check
         run: |
           nix build .#packages.${{ matrix.system }}.default --out-link result --print-build-logs
-          nix build .#checks.${{ matrix.system }}.nixos-module --no-link --print-build-logs
+          nix build .#checks.${{ matrix.system }}.nixos-module .#checks.${{ matrix.system }}.build-identity --no-link --print-build-logs
       - name: Publish native package and runtime closure to Cachix
-        if: startsWith(github.ref, 'refs/tags/v')
+        if: github.event_name == 'push'
         env:
           CACHIX_CACHE_NAME: ${{ vars.CACHIX_CACHE_NAME }}
           CACHIX_AUTH_TOKEN: ${{ secrets.CACHIX_AUTH_TOKEN }}
@@ -199,7 +190,6 @@ jobs:
           cachix push "$CACHIX_CACHE_NAME" "$(readlink -f result)"
 
   assemble:
-    if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository
     needs: [portable, deb, nix]
     runs-on: [self-hosted, gooru]
     permissions:
@@ -222,14 +212,18 @@ jobs:
           node-version: 24
       - name: Render release notes
         run: node scripts/release-notes.mjs > "$RUNNER_TEMP/release-notes.md"
-      - name: Publish verified packages and checksums as GitHub Release
-        if: startsWith(github.ref, 'refs/tags/v')
+      # The script publishes the draft together with main and the tag.
+      - name: Draft the GitHub Release
+        if: github.event_name == 'push'
         env:
           GH_TOKEN: ${{ github.token }}
         shell: bash
         run: |
           set -euo pipefail
-          version="$(tr -d '\n' < VERSION)"
-          [[ "$GITHUB_REF_NAME" == "v$version" ]]
-          gh release create "$GITHUB_REF_NAME" dist/* \
-            --verify-tag --notes-file "$RUNNER_TEMP/release-notes.md" --title "$GITHUB_REF_NAME"
+          tag="v$(tr -d '\n' < VERSION)"
+          # An earlier attempt may have left a draft.
+          if draft="$(gh release view "$tag" --json isDraft --jq .isDraft 2>/dev/null)"; then
+            [[ "$draft" == true ]]
+            gh release delete "$tag" --yes
+          fi
+          gh release create "$tag" dist/* --draft --notes-file "$RUNNER_TEMP/release-notes.md" --title "$tag"
