@@ -33,6 +33,7 @@ func recoverBackgroundOperationReservations(recovery backgroundOperationReservat
 	if err := reclaimInterruptedUploadStaging(uploadTargets, operationIDs); err != nil {
 		return fmt.Errorf("reclaim interrupted upload staging: %w", err)
 	}
+	removeEmptyUploadStaging(uploadTargets)
 	if _, err := recovery.CancelUnattachedBackgroundOperationIDs(backgroundUploadImportOperationKind); err != nil {
 		return fmt.Errorf("cancel recovered upload background operation reservations: %w", err)
 	}

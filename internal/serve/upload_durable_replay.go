@@ -25,12 +25,12 @@ func restoreDurableNonreplacementDestinations(files []savedUpload) error {
 			return uploadFileError{name: file.name, err: errors.New("durable upload activation marker is missing")}
 		}
 
-		destinationExists, err := durableUploadPathExists(file.destinationPath)
+		destinationExists, err := durableUploadPathExists(file.landing())
 		if err != nil {
 			return uploadFileError{name: file.name, err: errors.New("failed to inspect durable upload destination")}
 		}
 		if destinationExists {
-			same, sameErr := durableUploadSameFile(markerPath, file.destinationPath)
+			same, sameErr := durableUploadSameFile(markerPath, file.landing())
 			if sameErr != nil {
 				return uploadFileError{name: file.name, err: errors.New("failed to inspect durable upload destination ownership")}
 			}
@@ -40,9 +40,9 @@ func restoreDurableNonreplacementDestinations(files []savedUpload) error {
 			continue
 		}
 
-		if err := os.Link(markerPath, file.destinationPath); err != nil {
+		if err := os.Link(markerPath, file.landing()); err != nil {
 			if errors.Is(err, os.ErrExist) {
-				same, sameErr := durableUploadSameFile(markerPath, file.destinationPath)
+				same, sameErr := durableUploadSameFile(markerPath, file.landing())
 				if sameErr != nil {
 					return uploadFileError{name: file.name, err: errors.New("failed to inspect durable upload destination ownership")}
 				}

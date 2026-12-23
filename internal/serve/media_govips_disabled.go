@@ -10,6 +10,8 @@ const jpegDerivativeVersion = "|upright-v1"
 
 type govipsDisabledThumbnailer struct{}
 
+func keepDecodedImagesInMemory() {}
+
 func newPrimaryImageThumbnailer() Thumbnailer {
 	return govipsDisabledThumbnailer{}
 }

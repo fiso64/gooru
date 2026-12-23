@@ -162,6 +162,5 @@ type TagWithCount struct {
 type MountInfo struct {
 	PID        int    `json:"pid"`
 	MountPoint string `json:"mount_point"`
-	Port       int    `json:"port"`
 	ID         string `json:"id"`
 }

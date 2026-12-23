@@ -7,7 +7,6 @@ import (
 	"image"
 	"io"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"strconv"
 	"strings"
@@ -17,6 +16,7 @@ import (
 	_ "image/jpeg"
 	_ "image/png"
 
+	"gooru.local/internal/childproc"
 	"gooru.local/types"
 )
 
@@ -163,7 +163,7 @@ func (p BasicMediaMetadataProvider) videoMetadataFromReader(ctx context.Context,
 func (p BasicMediaMetadataProvider) runFFprobe(ctx context.Context, input string, stdin io.Reader) (MediaMetadata, error) {
 	probeCtx, cancel := context.WithTimeout(ctx, 15*time.Second)
 	defer cancel()
-	cmd := exec.CommandContext(probeCtx, p.FFprobePath,
+	cmd := childproc.CommandContext(probeCtx, p.FFprobePath,
 		"-v", "error",
 		"-select_streams", "v:0",
 		"-show_entries", "stream=width,height,duration,nb_frames:stream_side_data=rotation:format=duration",

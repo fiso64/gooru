@@ -141,7 +141,7 @@ func newMediaSourceResolver(cfg Config) (*filesource.Resolver, error) {
 }
 
 func newDerivativeStore(cfg Config) (derivativeStore, error) {
-	root, err := derivativeCacheRoot(cfg)
+	root, err := mediaCacheRoot(cfg.Media)
 	if err != nil {
 		return nil, err
 	}
@@ -149,17 +149,6 @@ func newDerivativeStore(cfg Config) (derivativeStore, error) {
 		return newEncryptedDerivativeStore(root, cfg.Encryption.Key), nil
 	}
 	return newPersistentDerivativeStore(root), nil
-}
-
-func derivativeCacheRoot(cfg Config) (string, error) {
-	if strings.TrimSpace(cfg.Media.CacheDir) != "" {
-		return cfg.Media.CacheDir, nil
-	}
-	dir, err := os.UserCacheDir()
-	if err != nil {
-		dir = os.TempDir()
-	}
-	return filepath.Join(dir, "gooru", "media-cache"), nil
 }
 
 func (m *MediaService) ServeContent(w http.ResponseWriter, r *http.Request, file types.FileInfo) {

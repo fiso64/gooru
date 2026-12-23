@@ -7,10 +7,17 @@ import (
 	"path/filepath"
 )
 
-const durableUploadActivatedMarkerSuffix = ".activated"
+const (
+	durableUploadActivatedMarkerSuffix = ".activated"
+	durableUploadLandingSuffix         = ".landed"
+)
+
+func durableUploadLandingPath(stagedPath string) string {
+	return stagedPath + durableUploadLandingSuffix
+}
 
 func durableUploadNeedsActivation(file savedUpload) bool {
-	return file.status != "error" && file.status != "skipped" && file.destinationPath != "" && filepath.Clean(file.path) != filepath.Clean(file.destinationPath)
+	return file.status != "error" && file.status != "skipped" && file.destinationPath != "" && filepath.Clean(file.path) != filepath.Clean(file.landing())
 }
 
 func activateSavedDurableUploads(files []savedUpload) error {
@@ -24,6 +31,14 @@ func activateSavedDurableUploads(files []savedUpload) error {
 	for i := range files {
 		file := &files[i]
 		if !durableUploadNeedsActivation(*file) {
+			continue
+		}
+
+		if file.landingPath != "" {
+			// Nobody else uses that path, so there are no conflicts to solve.
+			if err := activateDurableUploadDestination(file.path, file.landingPath); err != nil {
+				return durableUploadActivationFailure(files, *file, err)
+			}
 			continue
 		}
 
@@ -296,19 +311,19 @@ func restoreDurableNonreplacementActivations(files []savedUpload) error {
 			continue
 		}
 
-		destinationExists, destinationErr := durableUploadPathExists(file.destinationPath)
+		destinationExists, destinationErr := durableUploadPathExists(file.landing())
 		if destinationErr != nil {
 			failures++
 			continue
 		}
 		if destinationExists {
-			same, sameErr := durableUploadSameFile(markerPath, file.destinationPath)
+			same, sameErr := durableUploadSameFile(markerPath, file.landing())
 			if sameErr != nil {
 				failures++
 				continue
 			}
 			if same {
-				if err := os.Remove(file.destinationPath); err != nil && !errors.Is(err, os.ErrNotExist) {
+				if err := os.Remove(file.landing()); err != nil && !errors.Is(err, os.ErrNotExist) {
 					failures++
 					continue
 				}
@@ -337,19 +352,19 @@ func rollbackDurableNonreplacementActivations(files []savedUpload) error {
 			continue
 		}
 		if markerExists {
-			destinationExists, destinationErr := durableUploadPathExists(file.destinationPath)
+			destinationExists, destinationErr := durableUploadPathExists(file.landing())
 			if destinationErr != nil {
 				failures++
 				continue
 			}
 			if destinationExists {
-				same, sameErr := durableUploadSameFile(markerPath, file.destinationPath)
+				same, sameErr := durableUploadSameFile(markerPath, file.landing())
 				if sameErr != nil {
 					failures++
 					continue
 				}
 				if same {
-					if err := os.Remove(file.destinationPath); err != nil && !errors.Is(err, os.ErrNotExist) {
+					if err := os.Remove(file.landing()); err != nil && !errors.Is(err, os.ErrNotExist) {
 						failures++
 						continue
 					}
@@ -363,8 +378,8 @@ func rollbackDurableNonreplacementActivations(files []savedUpload) error {
 		if err := os.Remove(file.path); err != nil && !errors.Is(err, os.ErrNotExist) {
 			failures++
 		}
-		cleanupDurableUploadStagingParents(file.path)
 	}
+	_ = cleanupDurableUploadStagingDirs(files)
 	if failures > 0 {
 		return fmt.Errorf("rollback %d durable upload activation artifacts", failures)
 	}
@@ -378,11 +393,17 @@ func settleDurableNonreplacementActivations(files []savedUpload) error {
 			continue
 		}
 		markerPath := file.path + durableUploadActivatedMarkerSuffix
+		if file.landingPath != "" {
+			// Still there if the file could not be imported.
+			if err := os.Remove(file.landingPath); err != nil && !errors.Is(err, os.ErrNotExist) {
+				failures++
+			}
+		}
 		if err := os.Remove(markerPath); err != nil && !errors.Is(err, os.ErrNotExist) {
 			failures++
 		}
-		cleanupDurableUploadStagingParents(file.path)
 	}
+	_ = cleanupDurableUploadStagingDirs(files)
 	var result error
 	if failures > 0 {
 		result = fmt.Errorf("settle %d durable upload activation artifacts", failures)
@@ -396,18 +417,10 @@ func durableStagedUploads(files []savedUpload) []StagedUpload {
 		if durableUploadNeedsActivation(file) {
 			staged[i].Name = filepath.Base(file.destinationPath)
 			staged[i].Path = file.destinationPath
-			staged[i].AnalysisPath = file.destinationPath
+			staged[i].AnalysisPath = file.landing()
 		}
 	}
 	return staged
-}
-
-func cleanupDurableUploadStagingParents(stagedPath string) {
-	dir := filepath.Dir(stagedPath)
-	_ = os.Remove(dir)
-	if filepath.Base(filepath.Dir(dir)) == durableUploadStagingRootName {
-		_ = os.Remove(filepath.Dir(dir))
-	}
 }
 
 func durableUploadPathExists(path string) (bool, error) {

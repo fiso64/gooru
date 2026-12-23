@@ -171,19 +171,39 @@ func (s *Server) uploadTarget(id string) (UploadTarget, error) {
 }
 
 type savedUpload struct {
-	name            string
-	path            string
+	name string
+	path string
+	// destinationPath is where the library shows the file.
 	destinationPath string
-	size            int64
-	targetID        string
-	status          string
-	error           string
-	sourceModTime   time.Time
-	addedAt         time.Time
-	addedOrder      int64
-	conflictPolicy  string
-	tags            *[]string
-	ownershipPath   string
+	// landingPath is where the file waits for the import if that is not at
+	// destinationPath: in protected mode, its name must not appear on disk.
+	landingPath    string
+	size           int64
+	targetID       string
+	status         string
+	error          string
+	sourceModTime  time.Time
+	addedAt        time.Time
+	addedOrder     int64
+	conflictPolicy string
+	tags           *[]string
+	ownershipPath  string
+}
+
+// landing is where the file is on disk when it is imported.
+func (f savedUpload) landing() string {
+	if f.landingPath != "" {
+		return f.landingPath
+	}
+	return f.destinationPath
+}
+
+// onDisk is where the file is; Path is only where the library will show it.
+func (f StagedUpload) onDisk() string {
+	if f.AnalysisPath != "" {
+		return f.AnalysisPath
+	}
+	return f.Path
 }
 
 var (
@@ -606,6 +626,13 @@ func (l *GooruLibrary) importUploadedFiles(ctx context.Context, files []StagedUp
 			identityHashes = append(identityHashes, hash)
 		}
 	}
+	// The names that this batch gives out, and to which file.
+	plannedPaths := make(map[string]string, len(files))
+	for _, file := range files {
+		if file.Status != "error" && file.Status != "skipped" {
+			plannedPaths[file.Path] = file.onDisk()
+		}
+	}
 	trackedByHash, lookupErr := l.client.GetFileInfosByContentHashes(identityHashes)
 	if lookupErr != nil {
 		return UploadImportResponse{}, fmt.Errorf("resolve existing upload identities: %w", lookupErr)
@@ -658,9 +685,9 @@ func (l *GooruLibrary) importUploadedFiles(ctx context.Context, files []StagedUp
 			response.Files = append(response.Files, dto)
 			continue
 		}
-		retryPath := file.Path
-		if file.ConflictPolicy == "rename" && l.encryption.Enabled && IsManagedUploadPath(l.managedTargets, file.Path) {
-			resolvedPath, err := l.resolveProtectedUploadRename(file.Path)
+		protected := l.encryption.Enabled && IsManagedUploadPath(l.managedTargets, file.Path)
+		if protected && (file.ConflictPolicy == "rename" || file.ConflictPolicy == "error") {
+			resolvedPath, err := l.chooseProtectedUploadPath(file, plannedPaths)
 			if err != nil {
 				dto.Status = "error"
 				dto.Error = err.Error()
@@ -669,11 +696,12 @@ func (l *GooruLibrary) importUploadedFiles(ctx context.Context, files []StagedUp
 				continue
 			}
 			file.Path = resolvedPath
+			plannedPaths[resolvedPath] = file.onDisk()
 			dto.Name = filepath.Base(resolvedPath)
 		}
 		storagePath := ""
-		if l.encryption.Enabled && IsManagedUploadPath(l.managedTargets, file.Path) {
-			movedStoragePath, moveErr := moveManagedFileToOpaqueStorage(file.Path, info.Hash, l.encryption.Key)
+		if protected {
+			movedStoragePath, moveErr := moveManagedFileToOpaqueStorage(file.onDisk(), file.Path)
 			if moveErr != nil {
 				dto.Status = "error"
 				dto.Error = moveErr.Error()
@@ -681,7 +709,7 @@ func (l *GooruLibrary) importUploadedFiles(ctx context.Context, files []StagedUp
 				continue
 			}
 			storagePath = movedStoragePath
-			opaqueStorageByLogical[file.Path] = protectedUploadMove{storagePath: storagePath, retryPath: retryPath}
+			opaqueStorageByLogical[file.Path] = protectedUploadMove{storagePath: storagePath, retryPath: file.onDisk()}
 			analysisPath = storagePath
 		}
 		dto.Status = "imported"
@@ -770,45 +798,58 @@ func (l *GooruLibrary) importUploadedFiles(ctx context.Context, files []StagedUp
 	return response, nil
 }
 
-func (l *GooruLibrary) resolveProtectedUploadRename(path string) (string, error) {
-	ext := filepath.Ext(path)
-	base := strings.TrimSuffix(filepath.Base(path), ext)
+// chooseProtectedUploadPath finds the path that the library shows an upload at.
+// Nothing on disk reserves it, so the database is asked, as are the uploads
+// that are imported together with this one. One import runs at a time.
+func (l *GooruLibrary) chooseProtectedUploadPath(file StagedUpload, planned map[string]string) (string, error) {
+	taken := func(path string) (bool, error) {
+		if owner, ok := planned[path]; ok && owner != file.onDisk() {
+			return true, nil
+		}
+		_, err := l.client.GetFileInfoByPath(path)
+		if err == nil {
+			return true, nil
+		}
+		if !errors.Is(err, sql.ErrNoRows) {
+			return false, fmt.Errorf("check protected upload name: %w", err)
+		}
+		if path == file.onDisk() {
+			return false, nil
+		}
+		// A file that is not in the library, whose place must not be taken.
+		if _, err := os.Lstat(path); err == nil {
+			return true, nil
+		} else if !errors.Is(err, os.ErrNotExist) {
+			return false, errors.New("failed to inspect upload destination")
+		}
+		return false, nil
+	}
+
+	ext := filepath.Ext(file.Path)
+	base := strings.TrimSuffix(filepath.Base(file.Path), ext)
 	if base == "" {
 		base = "upload"
 	}
-	dir := filepath.Dir(path)
-	for i := 0; i < 10_000; i++ {
-		name := filepath.Base(path)
-		if i > 0 {
-			name = fmt.Sprintf("%s-%d%s", base, i, ext)
-		}
-		candidate := filepath.Join(dir, name)
-		_, err := l.client.GetFileInfoByPath(candidate)
-		if err == nil {
-			continue
-		}
-		if !errors.Is(err, sql.ErrNoRows) {
-			return "", fmt.Errorf("check protected upload name: %w", err)
-		}
-		if candidate == path {
-			return path, nil
-		}
-		if err := commitUploadDestination(path, candidate); err != nil {
-			if errors.Is(err, errUploadConflict) {
-				continue
-			}
+	candidate := file.Path
+	for i := 1; i <= 10_000; i++ {
+		used, err := taken(candidate)
+		if err != nil {
 			return "", err
 		}
-		return candidate, nil
+		if !used {
+			return candidate, nil
+		}
+		if file.ConflictPolicy == "error" {
+			return "", errUploadConflict
+		}
+		candidate = filepath.Join(filepath.Dir(file.Path), fmt.Sprintf("%s-%d%s", base, i, ext))
 	}
 	return "", errors.New("could not choose a non-conflicting protected upload filename")
 }
 
 func removeRejectedStagedUpload(file StagedUpload) {
-	removeStagedUploadPath(file.Path, file.OwnershipPath)
-	if file.AnalysisPath != "" && file.AnalysisPath != file.Path {
-		removeStagedUploadPath(file.AnalysisPath, file.OwnershipPath)
-	}
+	// Not file.Path: something else may be there that is not in the library.
+	removeStagedUploadPath(file.onDisk(), file.OwnershipPath)
 }
 
 func removeStagedUploadPath(path, ownershipPath string) {

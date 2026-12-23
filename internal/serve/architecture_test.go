@@ -38,15 +38,16 @@ func TestServeStorageArchitectureBoundaries(t *testing.T) {
 		"file_removal_staging_safety.go": {
 			"ensureDeletionStagingDirectory": true,
 		},
-		"media_thumbnailers.go": {
-			"commandThumbnailer.Thumbnail": true,
-		},
 		"opaque_storage.go": {
 			"protectedManagedStoragePathForRoot": true,
+		},
+		"protected_cache_transition.go": {
+			"RenameGuessableDerivatives": true, // folders for files that are encrypted
 		},
 		"upload_durable_staging.go": {
 			"(*Server).stageDurableMultipartUpload": true,
 			"prepareDurableUploadStagingDir":        true,
+			"newDurableUploadRequestDir":            true,
 		},
 		"upload_stream.go": {
 			"(*Server).stageMultipartUpload": true,

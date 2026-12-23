@@ -47,13 +47,19 @@ When protected mode is enabled, Gooru encrypts:
 
 When an existing plaintext installation first enters protected mode, Gooru migrates the database and registered files under configured upload targets before serving requests. Plaintext derivative-cache entries from ordinary mode are removed on the transition. Protected derivatives persist only as authenticated encrypted cache entries; cache hits are decrypted in memory and protected responses use private/no-store cache policy.
 
+Uploads and other work of Gooru's that was interrupted before is encrypted at the same time, and at every later start. Files in an upload folder that are neither in the library nor Gooru's own are left as they are; the log says how many there are.
+
+Thumbnails of videos are made by ffmpeg. It reads the decrypted video from Gooru through a connection on the same computer that takes a password, and hands the picture back through memory. Neither is written to disk, and programs that Gooru starts are not given its `GOORU_*` environment variables, so they never get the key.
+
+With `--verbose`, Gooru prints how searches are run, but not what is searched for.
+
 Upload targets can only be changed in the config file while protected mode is on. If they were set in the web interface before, they stay in use, unless the config file sets `uploads.targets` too. See [CONFIG.md](CONFIG.md#settings-page-and-config-file).
 
 Arbitrary external or indexed library files are intentionally not rewritten or encrypted. They remain whatever they already are on disk.
 
 ## What is not hidden
 
-The managed-file format protects file contents, not filesystem metadata. Protected mode does not hide filenames, directory layout, extensions, file existence/count, filesystem timestamps, or all size information. It also does not encrypt unrelated files elsewhere on the host.
+The managed-file format protects file contents, not filesystem metadata. Files under upload targets are stored under random names, and cached thumbnails under names that cannot be computed without the key. Protected mode does not hide how many files there are, their approximate sizes, or filesystem timestamps, and it does not change the names of files outside of upload targets. It also does not encrypt unrelated files elsewhere on the host.
 
 Enabling encryption is not secure erasure. Previous plaintext copies can remain in old backups, filesystem snapshots/history, externally managed caches, browser traces, or other copies made before protected mode was enabled. Review those separately when the threat model requires it.
 

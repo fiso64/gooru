@@ -19,10 +19,6 @@ type thumbnailGenerationPolicy func(*MediaService, types.FileInfo, io.Writer, in
 // can preserve the ordinary thumbnail fallback when it does not.
 type thumbnailQualityGenerationPolicy func(*MediaService, types.FileInfo, io.Writer, int, string, int) (bool, error)
 
-type videoPathThumbnailer interface {
-	ThumbnailVideoPath(src string, dst io.Writer, size int, format string) error
-}
-
 func newThumbnailGenerationPolicy(protected bool) thumbnailGenerationPolicy {
 	if protected {
 		return generateThumbnailFromLogicalSource
@@ -69,24 +65,14 @@ func generateThumbnailFromLogicalSource(m *MediaService, file types.FileInfo, ds
 
 	switch support.protectedAccess {
 	case protectedThumbnailSeekableVideo:
-		// Every declared video container reaches the same ffmpeg pathname backend.
-		// Protected mode differs only in how that seekable logical location is
-		// supplied: the authenticated random-access reader is exposed through a
-		// short-lived range-capable loopback URL, preserving #466's bounded chunk
-		// working set without plaintext disk materialization.
-		if pathThumbnailer, ok := m.thumbnailer.(videoPathThumbnailer); ok {
-			path, cleanup, available, err := logicalVideoSeekablePath(file.Path, source, source.size)
-			if err != nil {
-				return err
-			}
-			if available {
-				pathErr := pathThumbnailer.ThumbnailVideoPath(path, dst, size, format)
-				cleanup()
-				if pathErr == nil {
+		// ffmpeg seeks in the video as it would in a file. A stream is the
+		// fallback, because some containers can only be read with seeking.
+		if thumbnailer, ok := m.thumbnailer.(videoThumbnailer); ok {
+			if in, closeVideo, ok := serveVideo(source, source.size); ok {
+				err := thumbnailer.ThumbnailVideo(in, dst, size, format)
+				closeVideo()
+				if err == nil {
 					return nil
-				}
-				if _, err := source.Seek(0, io.SeekStart); err != nil {
-					return pathErr
 				}
 			}
 		}

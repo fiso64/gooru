@@ -168,7 +168,9 @@ func TestGooruUploadImportSeparatesAnalysisSourceFromRegisteredDestination(t *te
 	}
 }
 
-func TestRejectedStagedUploadRemovesDistinctAnalysisSource(t *testing.T) {
+// In protected mode, an upload waits elsewhere than where the library will show
+// it. What is at that path is not the upload.
+func TestRejectedStagedUploadRemovesOnlyTheUpload(t *testing.T) {
 	dir := t.TempDir()
 	source := filepath.Join(dir, "analysis.tmp")
 	destination := filepath.Join(dir, "stored.enc")
@@ -180,9 +182,10 @@ func TestRejectedStagedUploadRemovesDistinctAnalysisSource(t *testing.T) {
 	}
 
 	removeRejectedStagedUpload(StagedUpload{Path: destination, AnalysisPath: source})
-	for _, path := range []string{source, destination} {
-		if _, err := os.Stat(path); !os.IsNotExist(err) {
-			t.Fatalf("rejected staged upload left %s, err=%v", path, err)
-		}
+	if _, err := os.Stat(source); !os.IsNotExist(err) {
+		t.Fatalf("rejected staged upload left %s, err=%v", source, err)
+	}
+	if got := mustReadFile(t, destination); string(got) != "destination" {
+		t.Fatalf("a file that is not the upload became %q", got)
 	}
 }

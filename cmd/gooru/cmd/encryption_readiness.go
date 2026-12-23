@@ -3,6 +3,7 @@ package cmd
 import (
 	"errors"
 	"fmt"
+	"log/slog"
 	"os"
 	"path/filepath"
 
@@ -24,10 +25,11 @@ type managedStorageRegistry interface {
 }
 
 // ensureStorageEncryptionReady migrates registered files owned by configured
-// upload targets and removes plaintext derivatives before protected mode starts
-// serving requests. Arbitrary indexed media outside managed roots is
-// intentionally left untouched: Gooru owns encryption-at-rest for its database,
-// managed uploads, and derivative cache, not a user's external library trees.
+// upload targets, encrypts what interrupted work left there and removes
+// plaintext derivatives before protected mode starts serving requests.
+// Arbitrary indexed media outside managed roots is intentionally left
+// untouched: Gooru owns encryption-at-rest for its database, managed uploads,
+// and derivative cache, not a user's external library trees.
 func ensureStorageEncryptionReady(cfg serve.Config, client registeredFileLister) error {
 	if !cfg.Encryption.Enabled {
 		return nil
@@ -42,6 +44,9 @@ func ensureStorageEncryptionReady(cfg serve.Config, client registeredFileLister)
 	}
 	if err := serve.CleanupPlaintextMediaCache(cfg.Media); err != nil {
 		return fmt.Errorf("clean plaintext media cache for protected mode: %w", err)
+	}
+	if err := serve.RenameGuessableDerivatives(cfg.Media, keys.Media); err != nil {
+		return fmt.Errorf("rename cached media derivatives for protected mode: %w", err)
 	}
 	files, err := client.GetAllFilesInfo()
 	if err != nil {
@@ -167,6 +172,16 @@ func ensureStorageEncryptionReady(cfg serve.Config, client registeredFileLister)
 	}
 	if err := serve.CleanupProtectedManagedStorageOrphans(cfg.Uploads.Targets, referencedProtectedStorage); err != nil {
 		return fmt.Errorf("reconcile protected managed storage orphans: %w", err)
+	}
+	for _, target := range cfg.Uploads.Targets {
+		unknown, err := serve.EncryptLeftovers(target, keys.Media)
+		if err != nil {
+			return err
+		}
+		if unknown > 0 {
+			slog.Warn("an upload folder has files that are not in the library; they stay unencrypted",
+				"upload_target", target.ID, "files", unknown)
+		}
 	}
 	return nil
 }
