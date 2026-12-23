@@ -87,9 +87,12 @@ test('a minus asks for the least similar files', async ({ page }) => {
   await openApp(page, '/');
   const input = page.getByLabel('Search library');
   await input.press('Alt+s');
-  await input.pressSequentially('-red car');
+  await expect(input).toHaveAttribute('placeholder', 'Describe what to find');
+  await input.press('-');
   const minus = page.getByRole('button', { name: 'Remove minus' });
   await expect(minus).toBeVisible();
+  await expect(input).toHaveAttribute('placeholder', 'Describe what to avoid');
+  await input.pressSequentially('red car');
   await input.press('Enter');
   await expect.poll(() => query(page)).toBe('-"@smart:red car"');
   await expect(page.getByText('Least similar first')).toBeVisible();

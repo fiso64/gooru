@@ -117,6 +117,7 @@
   let smart = $state(false);
   // The minus in front of the description, shown as a box instead of in the text.
   let smartMinus = $state(false);
+  const smartPlaceholder = $derived(smartMinus ? 'Describe what to avoid' : 'Describe what to find');
   const smartAvailable = $derived(!embedded && hasRuntimeCapability($runtimeConfig, runtimeCapability.smartSearch));
   // Focusing the empty bar asks whether to use smart search, until someone answers.
   let engaged = $state(false);
@@ -1128,7 +1129,7 @@
     style:--draft-chars={Math.max(draft.length, 1)}
   >
     {#if smart && smartMinus}
-      <span class="searchbar-size" aria-hidden="true">{draft || 'Describe what to find'}</span>
+      <span class="searchbar-size" aria-hidden="true">{draft || smartPlaceholder}</span>
       <button class="searchbar-minus" type="button" class:is-selected={minusSelected} data-minus aria-label="Remove minus" title="Least similar first. Click to remove." onclick={(event) => { event.stopPropagation(); if (!suppressClick) removeMinus(); }}>−</button>
     {/if}
     {#if textMode && !smart}
@@ -1142,7 +1143,7 @@
       bind:this={inputRef}
       class="searchbar-input"
       value={draft}
-      placeholder={smart ? 'Describe what to find' : textMode || items.length === 0 ? placeholder : ''}
+      placeholder={smart ? smartPlaceholder : textMode || items.length === 0 ? placeholder : ''}
       spellcheck="false"
       autocapitalize="off"
       autocomplete="off"
