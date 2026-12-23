@@ -122,7 +122,7 @@ test('rapid navigation keeps committed pixels until only the latest target can p
   await page.keyboard.press('ArrowRight');
   await page.keyboard.press('ArrowRight');
   await expect(page.getByRole('dialog', { name: 'd.jpg' })).toBeVisible();
-  await expect(media).toHaveAttribute('src', /\/d\/preview/);
+  await expect(media).toHaveAttribute('data-source', /\/d\/preview/);
   await expect(freeze).toBeVisible();
   await expect(media).toHaveCSS('visibility', 'hidden');
 

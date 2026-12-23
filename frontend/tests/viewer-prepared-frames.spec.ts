@@ -108,3 +108,20 @@ test('a file that was prepared shows at once in full quality', async ({ page }) 
   expect(new Set(seen)).toEqual(new Set(['requested']));
   expect(app.downloads.filter((id) => id === 'b')).toHaveLength(1);
 });
+
+test('going back does not download a file again', async ({ page }) => {
+  const app = await openLibrary(page);
+  app.release('b');
+  app.release('c');
+  const shows = (id: string) => expect(page.locator('.viewer-visual-media')).toHaveAttribute('data-source', `/api/v1/files/${id}/content`);
+  for (const id of ['b', 'c']) {
+    await page.keyboard.press('ArrowRight');
+    await shows(id);
+  }
+  for (const id of ['b', 'a']) {
+    await page.keyboard.press('ArrowLeft');
+    await shows(id);
+  }
+  await expect(page.locator('.viewer-image-freeze')).toBeHidden();
+  expect([...app.downloads].sort()).toEqual(['a', 'b', 'c']);
+});

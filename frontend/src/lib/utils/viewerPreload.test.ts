@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { clearViewerPreloadCache, pendingViewerFetch, preloadViewerMediaSource, preparedViewerFrame, retainViewerPreloads, viewerPreloadSource, type PreloadableViewerMedia } from './viewerPreload';
+import { clearViewerPreloadCache, pendingViewerFrame, preloadViewerMediaSource, preparedViewerFrame, retainViewerPreloads, viewerPreloadSource, type PreloadableViewerMedia } from './viewerPreload';
 
 function media(overrides: Partial<PreloadableViewerMedia> = {}): PreloadableViewerMedia {
   return {
@@ -129,14 +129,14 @@ describe('viewer preload source policy', () => {
     const revoke = vi.spyOn(URL, 'revokeObjectURL');
 
     const loading = preloadViewerMediaSource(media({ id: 'big' }), '/big', { frameBox: { width: 1000, height: 1000 } });
-    expect(pendingViewerFetch('big', '/big')).toBeDefined();
+    expect(pendingViewerFrame('big', '/big')).toBeDefined();
     expect(preparedViewerFrame('big', '/big')).toBeUndefined();
     await loading;
 
     expect(createImageBitmap).toHaveBeenCalledWith(expect.anything(), expect.objectContaining({ resizeWidth: 1000, resizeHeight: 500 }));
     const frame = preparedViewerFrame('big', '/big');
     expect(frame).toMatchObject({ width: 6000, height: 3000 });
-    expect(pendingViewerFetch('big', '/big')).toBeUndefined();
+    expect(pendingViewerFrame('big', '/big')).toBeUndefined();
     expect(fetched).toHaveBeenCalledTimes(1);
 
     clearViewerPreloadCache();
@@ -150,5 +150,22 @@ describe('viewer preload source policy', () => {
     vi.stubGlobal('fetch', vi.fn(async () => new Response('bytes')));
     await preloadViewerMediaSource(media({ id: 'small' }), '/small', { frameBox: { width: 1000, height: 1000 } });
     expect(createImageBitmap).toHaveBeenCalledWith(expect.anything(), expect.objectContaining({ resizeWidth: 300, resizeHeight: 200 }));
+  });
+
+  it('keeps the pictures seen last for the way back, up to a limit', async () => {
+    stubFrames({ width: 300, height: 200 });
+    const fetched = vi.fn(async (_source: string) => new Response('bytes'));
+    vi.stubGlobal('fetch', fetched);
+    const box = { frameBox: { width: 1000, height: 1000 } };
+    for (let index = 0; index < 9; index++) {
+      const id = `page-${index}`;
+      await preloadViewerMediaSource(media({ id }), `/${id}`, box);
+      retainViewerPreloads([{ fileID: id, source: `/${id}` }]);
+    }
+    const kept = Array.from({ length: 9 }, (_, index) => Boolean(preparedViewerFrame(`page-${index}`, `/page-${index}`)));
+    // The current one and the six before it.
+    expect(kept).toEqual([false, false, true, true, true, true, true, true, true]);
+    await preloadViewerMediaSource(media({ id: 'page-5' }), '/page-5', box);
+    expect(fetched).toHaveBeenCalledTimes(9);
   });
 });

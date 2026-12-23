@@ -15,6 +15,8 @@ export type ViewerFrame = {
   /** Size of the picture itself. */
   width: number;
   height: number;
+  /** Size of the download. */
+  bytes: number;
 };
 
 export type ViewerPreloadOptions = {
@@ -22,20 +24,26 @@ export type ViewerPreloadOptions = {
   frameBox?: { width: number; height: number };
   /** The source is a small still picture of the file, whatever kind the file is. */
   still?: boolean;
+  /** The viewer shows this file now and loads it itself if no frame can be made. */
+  current?: boolean;
 };
 
 type PreloadEntry = {
   promise: Promise<ViewerPreloadResult>;
   frame?: ViewerFrame;
-  /** Its download is still running. */
-  fetching?: boolean;
+  /** Settles when its frame is ready or cannot be made; undefined from then on. */
+  framing?: Promise<void>;
   dispose: () => void;
 };
 
 type SlotRelease = () => void;
 
 const preloadCache = new Map<string, PreloadEntry>();
-const maxCachedPreloads = 16;
+const maxCachedPreloads = 24;
+// Pictures that were seen stay for the way back, which matters most where browsers
+// must not cache them. They go with the viewer.
+const maxSeenFrames = 6;
+const maxSeenBytes = 64 << 20;
 const maxConcurrentImageDecodes = 2;
 let activeImageDecodes = 0;
 const imageDecodeWaiters: Array<(release: SlotRelease) => void> = [];
@@ -151,7 +159,7 @@ async function decodeFrame(blob: Blob, box: { width: number; height: number }): 
       resizeHeight: Math.max(1, Math.round(height * scale)),
       resizeQuality: 'high'
     });
-    return { bitmap, url, width, height };
+    return { bitmap, url, width, height, bytes: blob.size };
   } catch (error) {
     URL.revokeObjectURL(url);
     throw error;
@@ -164,12 +172,11 @@ function closeFrame(frame: ViewerFrame | undefined): void {
   URL.revokeObjectURL(frame.url);
 }
 
-function preloadFrame(source: string, box: { width: number; height: number }, still: boolean): PreloadEntry {
+function preloadFrame(source: string, box: { width: number; height: number }, { still, current }: ViewerPreloadOptions): PreloadEntry {
   const controller = new AbortController();
   let fallback: PreloadEntry | undefined;
   const entry: PreloadEntry = {
     promise: Promise.resolve({}),
-    fetching: true,
     dispose: () => {
       controller.abort();
       fallback?.dispose();
@@ -177,30 +184,35 @@ function preloadFrame(source: string, box: { width: number; height: number }, st
       entry.frame = undefined;
     }
   };
-  entry.promise = (async () => {
-    // Small stills must not wait behind large originals.
+  const makeFrame = async () => {
+    const response = await fetch(source, { signal: controller.signal });
+    if (!response.ok) throw new Error(`Unable to preload image ${source}`);
+    const blob = await response.blob();
+    // Only decoding is limited, not downloads. Small stills must not wait behind large originals.
     const release = still ? undefined : await acquireImageDecodeSlot();
     try {
       controller.signal.throwIfAborted();
-      const response = await fetch(source, { signal: controller.signal });
-      if (!response.ok) throw new Error(`Unable to preload image ${source}`);
-      const frame = await decodeFrame(await response.blob(), box);
+      const frame = await decodeFrame(blob, box);
       if (controller.signal.aborted) {
         closeFrame(frame);
         controller.signal.throwIfAborted();
       }
-      entry.frame = frame;
-      return { width: frame.width, height: frame.height };
+      return frame;
     } catch (error) {
-      if (controller.signal.aborted || still) throw error;
+      if (controller.signal.aborted || still || current) throw error;
+      // Formats that only an image element can decode, such as SVG.
+      return undefined;
     } finally {
-      entry.fetching = false;
       release?.();
     }
-    // Formats that only an image element can decode, such as SVG.
+  };
+  const framed = makeFrame();
+  entry.framing = framed.then((frame) => { entry.frame = frame; }, () => undefined).finally(() => { entry.framing = undefined; });
+  entry.promise = framed.then((frame) => {
+    if (frame) return { width: frame.width, height: frame.height };
     fallback = preloadImage(source);
     return fallback.promise;
-  })();
+  });
   return entry;
 }
 
@@ -245,8 +257,15 @@ export type ViewerPreloadTarget = { fileID: string; source: string };
 // from the HTTP cache once its last reference is gone).
 export function retainViewerPreloads(keep: ViewerPreloadTarget[]): void {
   const kept = new Set(keep.filter((target) => target.source).map((target) => preloadKey(target.fileID, target.source)));
-  for (const [key, entry] of [...preloadCache]) {
+  let seenFrames = 0;
+  let seenBytes = 0;
+  for (const [key, entry] of [...preloadCache].reverse()) {
     if (kept.has(key)) continue;
+    if (entry.frame && seenFrames < maxSeenFrames && seenBytes + entry.frame.bytes <= maxSeenBytes) {
+      seenFrames += 1;
+      seenBytes += entry.frame.bytes;
+      continue;
+    }
     preloadCache.delete(key);
     entry.dispose();
   }
@@ -257,17 +276,21 @@ export function preparedViewerFrame(fileID: string, source: string): ViewerFrame
   return source ? preloadCache.get(preloadKey(fileID, source))?.frame : undefined;
 }
 
-/** Settles once a download that runs for this source is over; undefined if there is none. */
-export function pendingViewerFetch(fileID: string, source: string): Promise<unknown> | undefined {
-  const entry = source ? preloadCache.get(preloadKey(fileID, source)) : undefined;
-  return entry?.fetching ? entry.promise : undefined;
+/** Settles once the frame that is being made for this source is there or cannot be made. */
+export function pendingViewerFrame(fileID: string, source: string): Promise<void> | undefined {
+  return source ? preloadCache.get(preloadKey(fileID, source))?.framing : undefined;
 }
 
 export function preloadViewerMediaSource(file: PreloadableViewerMedia, source: string, options: ViewerPreloadOptions = {}): Promise<ViewerPreloadResult> {
   if (typeof window === 'undefined' || !source) return Promise.resolve({});
   const key = preloadKey(file.id, source);
   const cached = preloadCache.get(key);
-  if (cached) return cached.promise;
+  if (cached) {
+    // The latest ones are the last to go.
+    preloadCache.delete(key);
+    preloadCache.set(key, cached);
+    return cached.promise;
+  }
 
   const kind = options.still ? 'image' : file.media_kind === 'video'
     ? 'video'
@@ -275,7 +298,7 @@ export function preloadViewerMediaSource(file: PreloadableViewerMedia, source: s
   const entry = kind !== 'image'
     ? preloadMedia(source, kind)
     : options.frameBox && typeof createImageBitmap === 'function'
-      ? preloadFrame(source, options.frameBox, Boolean(options.still))
+      ? preloadFrame(source, options.frameBox, options)
       : preloadImage(source);
   entry.promise = entry.promise.catch((error) => {
     const current = preloadCache.get(key);

@@ -242,15 +242,15 @@
 
   function keptTargets(): ViewerPreloadTarget[] {
     const current = currentPreloadTarget();
-    const back = comicPageAt(comicManifest, comicPageIndex - navigationDirection);
-    const targets = [current, ...pagesAhead().map(targetOf), ...(comicEntered && back ? [{ fileID: file.id, source: back.url }] : [])];
+    const targets = [current, ...pagesAhead().map(targetOf)];
     const behind = moveDirection < 0 ? preloadNext : preloadPrev;
     const ahead = filesAhead();
-    for (const [index, neighbor] of [file, behind, ...ahead].entries()) {
-      if (!neighbor) continue;
-      targets.push({ fileID: neighbor.id, source: placeholderSource(neighbor) });
-      // The current file, the one behind and the next two.
-      if (index < 4) targets.push(...preloadsFor(neighbor, neighbor.id === ahead[0]?.id).map(targetOf));
+    for (const neighbor of [file, behind, ...ahead]) {
+      if (neighbor) targets.push({ fileID: neighbor.id, source: placeholderSource(neighbor) });
+    }
+    // The file behind is not among them: one that was skipped must not go on loading.
+    for (const [index, neighbor] of [file, ...ahead.slice(0, 2)].entries()) {
+      targets.push(...preloadsFor(neighbor, index === 1).map(targetOf));
     }
     return targets;
   }

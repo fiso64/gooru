@@ -10,7 +10,7 @@
   import { hasBlockingModal } from '$lib/utils/modal';
   import { isEmptyViewerTagShortcut } from '$lib/utils/viewerTagKeyRouting';
   import { isAnimatedGif, isTextMedia, preserveNativeViewerSize, type ViewerStageMedia } from '$lib/utils/media';
-  import { pendingViewerFetch, preloadViewerMediaSource, preparedViewerFrame, type ViewerFrame } from '$lib/utils/viewerPreload';
+  import { pendingViewerFrame, preloadViewerMediaSource, preparedViewerFrame, type ViewerFrame } from '$lib/utils/viewerPreload';
   import { recordViewerPresentation, recordViewerRequest } from '$lib/utils/viewerPerformance';
   import { normalizeViewerRotation, pointOnRotated, rotateViewer, viewerGeometry, viewerMediaStyle, type ViewerConfiguredFitMode, type ViewerFitMode } from '$lib/utils/viewer';
 
@@ -326,9 +326,15 @@
   }
 
   function takeDownload(target: ViewerStageMedia, source: string, generation: number) {
-    const running = rendersAsImage(target) ? pendingViewerFetch(target.id, source) : undefined;
+    const image = rendersAsImage(target);
+    // Everything from the server goes through the preloader, so that it can show again
+    // later without another download. Files that are not uploaded yet are here already.
+    if (image && source && !source.startsWith('blob:')) {
+      void preloadViewerMediaSource(target, source, { current: true, frameBox: frameBox() }).catch(() => undefined);
+    }
+    const running = image ? pendingViewerFrame(target.id, source) : undefined;
     imageHeld = Boolean(running);
-    downloadedImage = rendersAsImage(target) ? preparedViewerFrame(target.id, source)?.url ?? '' : '';
+    downloadedImage = image ? preparedViewerFrame(target.id, source)?.url ?? '' : '';
     if (!running) return;
     const finish = () => {
       if (generation !== transitionGeneration) return;
@@ -339,7 +345,7 @@
       }
       imageHeld = false;
     };
-    running.then(finish, finish);
+    void running.then(finish);
   }
 
   function announceFrame(generation: number, source: string) {
