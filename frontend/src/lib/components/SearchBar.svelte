@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { tick } from 'svelte';
+  import { flushSync, tick } from 'svelte';
   import Icon from './Icon.svelte';
   import SmartSearchOffer from './SmartSearchOffer.svelte';
   import { specialSearchSuggestions } from '$lib/search/specialSuggestions';
@@ -91,13 +91,16 @@
   // Token presentation: structured items with the input sitting at `cursor`.
   let items = $state<SearchItem[]>([]);
   let cursor = $state(0);
-  // Pill selection between insertion points `anchor` and `head`. It is separate from
-  // `cursor` so selecting never moves the input (and the layout under the pointer).
+  // Selection of more than the text of the input, which the browser selects itself. Its
+  // ends count everything in the bar in order: a pill, the boxed minus and a character
+  // are one step each. It is separate from `cursor` so selecting never moves the input
+  // (and the layout under the pointer).
   let anchor = $state<number | null>(null);
   let head = $state<number | null>(null);
   // Mouse drag in progress, and whether the click that ends it should be ignored.
   let drag: { origin: number; x: number; y: number; moved: boolean } | null = null;
   let suppressClick = false;
+  let touched = false;
   // Text presentation: raw text, caret position and horizontal scroll of the input.
   let draft = $state('');
   let caret = $state(0);
@@ -138,8 +141,18 @@
   const selection = $derived<[number, number] | null>(
     anchor === null || head === null || anchor === head ? null : [Math.min(anchor, head), Math.max(anchor, head)]
   );
-  // What wrapping or deleting the selection affects: grown so groups stay whole.
-  const selectedRange = $derived(selection ? balancedRange(items, selection[0], selection[1]) : null);
+  // Where the text of the input starts and ends in a selection.
+  const textStart = $derived(cursor + (smart && smartMinus ? 1 : 0));
+  const textEnd = $derived(textStart + draft.length);
+  const barLength = $derived(items.length + textEnd - cursor);
+  // The pills that wrapping or deleting the selection affects: grown so groups stay whole.
+  const selectedRange = $derived.by(() => {
+    if (!selection) return null;
+    const [start, end] = [itemPoint(selection[0]), itemPoint(selection[1])];
+    return start === end ? null : balancedRange(items, start, end);
+  });
+  const selectedText = $derived<[number, number]>(selection ? [textPoint(selection[0]), textPoint(selection[1])] : [0, 0]);
+  const minusSelected = $derived(selection !== null && textStart > cursor && selection[0] <= cursor && selection[1] >= textStart);
 
   $effect(() => {
     if (value === lastSyncedValue) return;
@@ -521,14 +534,16 @@
 
   function insertOperator(key: string) {
     const pending = draft.trim();
-    if (selection && !pending) {
-      if (key === '(') {
-        const wrapped = wrapSearchItems(items, selection[0], selection[1]);
-        setItems(wrapped.items, wrapped.range[1]);
-        return;
-      }
-      clearSelection();
+    if (selection && key === '(') {
+      // Text in the selection becomes a pill inside the group.
+      const added = selectedText[0] < selectedText[1] ? draftItems(pending) : [];
+      const [start, end] = [itemPoint(selection[0]), itemPoint(selection[1])];
+      const wrapped = wrapSearchItems(insertAtCursor(items, cursor, added), start, end + added.length);
+      if (added.length) resetDraft();
+      setItems(wrapped.items, wrapped.range[1]);
+      return;
     }
+    clearSelection();
     const negatedGroup = key === '(' && pending === '-';
     const added = negatedGroup ? [] : draftItems(pending);
     let next = insertAtCursor(items, cursor, added);
@@ -551,11 +566,70 @@
     return selectedRange !== null && index >= selectedRange[0] && index < selectedRange[1];
   }
 
-  /** Extends the selection from its anchor (or the cursor) to insertion point `next`. */
-  function selectTo(next: number, from = anchor ?? cursor) {
-    anchor = from;
-    head = Math.max(0, Math.min(next, items.length));
-    if (anchor === head) clearSelection();
+  /** The insertion point among the pills at a point of the bar. */
+  function itemPoint(point: number) {
+    return point <= cursor ? point : Math.max(cursor, point - (textEnd - cursor));
+  }
+
+  /** The position in the text nearest to a point of the bar. */
+  function textPoint(point: number) {
+    return Math.max(0, Math.min(point - textStart, draft.length));
+  }
+
+  /** The fixed and the moving end of what is selected, by this component or by the browser. */
+  function selectionEnds(): [number, number] {
+    if (anchor !== null && head !== null) return [anchor, head];
+    const start = textStart + (inputRef?.selectionStart ?? 0);
+    const end = textStart + (inputRef?.selectionEnd ?? 0);
+    return inputRef?.selectionDirection === 'backward' ? [end, start] : [start, end];
+  }
+
+  /** Extends the selection to a point of the bar. */
+  function selectTo(next: number, from = selectionEnds()[0]) {
+    const to = Math.max(0, Math.min(next, barLength));
+    const textOnly = from === to || Math.min(from, to) >= textStart && Math.max(from, to) <= textEnd;
+    anchor = textOnly ? null : from;
+    head = textOnly ? null : to;
+    const [a, b] = [textPoint(from), textPoint(to)];
+    inputRef?.setSelectionRange(Math.min(a, b), Math.max(a, b), to < from ? 'backward' : 'forward');
+  }
+
+  /** Puts the cursor at a point of the bar. Typed text stays where it is among the pills. */
+  function moveTo(point: number) {
+    const at = textPoint(point);
+    if (!draft) cursor = itemPoint(point);
+    clearSelection();
+    inputRef?.setSelectionRange(at, at);
+  }
+
+  function deleteSelection() {
+    const [start, end] = selectedText;
+    const range = selectedRange;
+    const hadText = draft !== '';
+    if (minusSelected) smartMinus = false;
+    draft = draft.slice(0, start) + draft.slice(end);
+    if (range) {
+      const [from, to] = range;
+      const untouched = hadText && start === end;
+      const next = untouched && to <= cursor ? cursor - (to - from) : untouched && from >= cursor ? cursor : from;
+      setItems(removeSearchRange(items, from, to).items, next);
+    }
+    clearSelection();
+    open = false;
+    onDraftInput('');
+    // What is typed or pasted next goes to the right place.
+    flushSync();
+    inputRef?.setSelectionRange(start, start);
+  }
+
+  /** Copies the pills as the text that would search for them. */
+  function handleCopy(event: ClipboardEvent) {
+    if (!selection || !event.clipboardData) return;
+    event.preventDefault();
+    const pills = selectedRange ? searchItemsToQuery(items.slice(...selectedRange)) : '';
+    const text = (minusSelected ? '-' : '') + draft.slice(...selectedText);
+    event.clipboardData.setData('text/plain', smart && pills ? withSmartDescription(pills, text) : [pills, text].filter(Boolean).join(' '));
+    if (event.type === 'cut') deleteSelection();
   }
 
   function clearSelection() {
@@ -563,39 +637,64 @@
     head = null;
   }
 
-  /** Insertion point (0…items.length) nearest to a viewport position, reading pills like lines of text. */
-  function insertionPointAt(x: number, y: number): number {
-    const pills = rootRef ? [...rootRef.querySelectorAll<HTMLElement>('[data-item-index]')] : [];
-    if (!pills.length) return 0;
-    const boxes = pills.map((element) => ({ index: Number(element.dataset.itemIndex), rect: element.getBoundingClientRect() }));
-    const lineDistance = (rect: DOMRect) => Math.abs(rect.top + rect.height / 2 - y);
-    const nearest = Math.min(...boxes.map(({ rect }) => lineDistance(rect)));
-    // Operators are shorter than tag pills, so a line is everything within a few pixels.
-    const line = boxes.filter(({ rect }) => lineDistance(rect) <= nearest + 8);
-    for (const { index, rect } of line) {
-      if (x < rect.left + rect.width / 2) return index;
+  /** The position in the text at a horizontal position in the viewport. */
+  function textPointAt(input: HTMLInputElement, x: number): number {
+    const context = document.createElement('canvas').getContext('2d');
+    if (!context) return 0;
+    const style = getComputedStyle(input);
+    context.font = style.font;
+    const target = x - input.getBoundingClientRect().left - parseFloat(style.paddingLeft) + input.scrollLeft;
+    for (let at = 0; at < draft.length; at++) {
+      const middle = (context.measureText(draft.slice(0, at)).width + context.measureText(draft.slice(0, at + 1)).width) / 2;
+      if (target < middle) return at;
     }
-    return line[line.length - 1].index + 1;
+    return draft.length;
   }
 
-  /** Mouse down anywhere in the bar starts a pill selection drag; the input keeps focus. */
+  /** The point of the bar nearest to a viewport position, reading it like lines of text. */
+  function pointAt(x: number, y: number): number {
+    const parts = [...(rootRef?.querySelectorAll<HTMLElement>('[data-item-index], [data-minus], .searchbar-input') ?? [])]
+      .filter((element) => element !== inputRef || draft)
+      .map((element) => {
+        const index = Number(element.dataset.itemIndex);
+        const start = element === inputRef ? textStart : 'minus' in element.dataset ? cursor : index < cursor ? index : index + textEnd - cursor;
+        return { element, start, rect: element.getBoundingClientRect() };
+      });
+    if (!parts.length) return 0;
+    const lineDistance = (rect: DOMRect) => Math.abs(rect.top + rect.height / 2 - y);
+    const nearest = Math.min(...parts.map(({ rect }) => lineDistance(rect)));
+    // The parts differ a little in height, so a line is everything within a few pixels.
+    const line = parts.filter(({ rect }) => lineDistance(rect) <= nearest + 8);
+    for (const { element, start, rect } of line) {
+      if (element === inputRef) {
+        if (x <= rect.right) return start + textPointAt(inputRef, x);
+      } else if (x < rect.left + rect.width / 2) return start;
+    }
+    const last = line[line.length - 1];
+    return last.element === inputRef ? textEnd : last.start + 1;
+  }
+
+  /** Mouse down anywhere in the bar starts a selection drag; the input keeps focus. */
   function handleRootMouseDown(event: MouseEvent) {
     suppressClick = false;
-    if (textMode || event.button !== 0) return;
+    if ((textMode && !smart) || event.button !== 0) return;
     const target = event.target as HTMLElement;
     if (target.closest('.search-suggestions, .searchbar-clear, .smart-offer')) return;
     if (target !== inputRef) applyMinus();
-    if (draft) return;
+    if (target === inputRef && draft && (touched || event.detail > 1)) {
+      // The browser selects words, and has its own way of selecting by touch.
+      clearSelection();
+      return;
+    }
+    // Otherwise the browser would go on selecting in the text during a drag.
     event.preventDefault();
     inputRef?.focus();
-    const point = insertionPointAt(event.clientX, event.clientY);
+    const point = pointAt(event.clientX, event.clientY);
+    const origin = event.shiftKey ? selectionEnds()[0] : point;
     if (event.shiftKey) selectTo(point);
-    else if (!target.closest('button')) {
-      // A plain click places the cursor, as in text; buttons keep their own click.
-      cursor = point;
-      clearSelection();
-    }
-    drag = { origin: event.shiftKey ? (anchor ?? cursor) : point, x: event.clientX, y: event.clientY, moved: false };
+    // A plain click places the cursor, as in text; buttons keep their own click.
+    else if (!target.closest('button')) moveTo(point);
+    drag = { origin, x: event.clientX, y: event.clientY, moved: false };
     window.addEventListener('mousemove', handleDragMove);
     window.addEventListener('mouseup', handleDragEnd, { once: true });
   }
@@ -604,7 +703,7 @@
     if (!drag) return;
     if (!drag.moved && Math.hypot(event.clientX - drag.x, event.clientY - drag.y) < 4) return;
     drag.moved = true;
-    selectTo(insertionPointAt(event.clientX, event.clientY), drag.origin);
+    selectTo(pointAt(event.clientX, event.clientY), drag.origin);
   }
 
   function handleDragEnd() {
@@ -802,20 +901,6 @@
 
   function handleTokenNavigationKey(key: string): boolean {
     if (draft) return false;
-    if (selection) {
-      const [start, end] = selection;
-      if (key === 'Backspace' || key === 'Delete') {
-        const result = removeSearchRange(items, start, end);
-        setItems(result.items, result.cursor);
-        return true;
-      }
-      // A plain move collapses the selection to the matching edge.
-      const target = { ArrowLeft: start, Home: 0, ArrowRight: end, End: items.length }[key];
-      if (target === undefined) return false;
-      cursor = target;
-      clearSelection();
-      return true;
-    }
     if (key === 'Backspace' && cursor > 0) removeItem(cursor - 1);
     else if (key === 'Delete' && cursor < items.length) removeItem(cursor);
     else if (key === 'ArrowLeft' && cursor > 0) cursor--;
@@ -826,22 +911,49 @@
     return true;
   }
 
-  /** Shift+motion keys select pills; Ctrl/Cmd+A selects them all. Only while the draft is empty. */
-  function handleTokenSelectionKey(event: KeyboardEvent): boolean {
-    if (textMode || draft) return false;
+  /** One step from a point of the bar; words in the text are one step if `word` is set. */
+  function step(from: number, direction: 1 | -1, word: boolean): number {
+    const at = from - textStart;
+    if (word && direction < 0 && at > 0 && at <= draft.length) return textStart + draft.slice(0, at).replace(/\S*\s*$/, '').length;
+    if (word && direction > 0 && at >= 0 && at < draft.length) return from + (/^\s*\S*/.exec(draft.slice(at))?.[0].length ?? 1);
+    return from + direction;
+  }
+
+  /** Shift+motion keys select and Ctrl/Cmd+A selects all, across pills and text. */
+  function handleSelectionKey(event: KeyboardEvent): boolean {
+    // The browser does the same if there is only text.
+    if ((textMode && !smart) || barLength === draft.length) return false;
     if ((event.ctrlKey || event.metaKey) && !event.shiftKey && !event.altKey && event.key.toLowerCase() === 'a') {
-      if (!items.length) return false;
-      anchor = 0;
-      head = items.length;
+      selectTo(barLength, 0);
       return true;
     }
     const motion = event.shiftKey ? pillMotion(event) : null;
     if (!motion) return false;
-    const from = head ?? cursor;
-    const target = { ArrowLeft: from - 1, ArrowRight: from + 1, Home: 0, End: items.length }[motion];
-    if (target === undefined) return false;
-    selectTo(target);
+    const from = selectionEnds()[1];
+    const back = motion === 'ArrowLeft' || motion === 'Home';
+    // Within the text it is up to the browser.
+    if (!selection && (back ? from > textStart : from < textEnd)) return false;
+    selectTo(motion === 'Home' ? 0 : motion === 'End' ? barLength : step(from, back ? -1 : 1, event.ctrlKey || event.altKey));
     return true;
+  }
+
+  /** Keys that act on a selection of more than text. Returns true when it handled the key. */
+  function handleSelectedKey(event: KeyboardEvent): boolean {
+    if (!selection || event.isComposing) return false;
+    if (event.key === 'Backspace' || event.key === 'Delete') {
+      deleteSelection();
+      return true;
+    }
+    const motion = event.shiftKey ? null : pillMotion(event);
+    if (motion) {
+      // A plain move collapses the selection to the matching edge.
+      moveTo({ ArrowLeft: selection[0], Home: 0, ArrowRight: selection[1], End: barLength }[motion] ?? selection[1]);
+      return true;
+    }
+    // Typing replaces it, except for the operators, which act on pills.
+    const operator = !smart && operatorKeys.has(event.key) && !isLiteralDraft(draft);
+    if (event.key.length === 1 && isCharacterKey(event) && !operator) deleteSelection();
+    return false;
   }
 
   function handleKeydown(event: KeyboardEvent) {
@@ -849,6 +961,10 @@
     if (smartAvailable && !event.isComposing && (matchesShortcut(event, 's', { alt: true }) || matchesShortcut(event, 'ß', { alt: true }))) {
       event.preventDefault();
       if (!event.repeat) toggleSmart();
+      return;
+    }
+    if (handleSelectionKey(event) || handleSelectedKey(event)) {
+      event.preventDefault();
       return;
     }
     if (smart && !event.isComposing) {
@@ -866,10 +982,6 @@
       }
       // What is typed is plain text. Without any, the keys act on the pills.
       if (event.key !== 'Escape' && (textMode || draft || event.key.length === 1 && !event.ctrlKey && !event.metaKey)) return;
-    }
-    if (handleTokenSelectionKey(event)) {
-      event.preventDefault();
-      return;
     }
     if (operatorKeys.has(event.key) && isCharacterKey(event)) {
       if (textMode) {
@@ -990,6 +1102,7 @@
   aria-haspopup="listbox"
   tabindex="-1"
   bind:this={rootRef}
+  onpointerdown={(event) => (touched = event.pointerType === 'touch')}
   onmousedown={handleRootMouseDown}
   onfocusin={() => (engaged = true)}
   onfocusout={(event) => { if (!rootRef?.contains(event.relatedTarget as Node | null)) engaged = false; }}
@@ -1008,7 +1121,7 @@
     style:--draft-chars={Math.max(draft.length, 1)}
   >
     {#if smart && smartMinus}
-      <button class="searchbar-op neg" type="button" aria-label="Remove minus" title="Least similar first. Click to remove." onclick={(event) => { event.stopPropagation(); removeMinus(); }}>−</button>
+      <button class="searchbar-op neg" type="button" class:is-selected={minusSelected} data-minus aria-label="Remove minus" title="Least similar first. Click to remove." onclick={(event) => { event.stopPropagation(); if (!suppressClick) removeMinus(); }}>−</button>
     {/if}
     {#if textMode && !smart}
       <span class="searchbar-highlight" aria-hidden="true"
@@ -1030,6 +1143,9 @@
       onfocus={handleFocus}
       onblur={handleBlur}
       onkeydown={handleKeydown}
+      oncopy={handleCopy}
+      oncut={handleCopy}
+      onpaste={() => selection && deleteSelection()}
       onkeyup={syncInputView}
       onclick={syncInputView}
       onselect={syncInputView}

@@ -113,6 +113,85 @@ test('a minus asks for the least similar files', async ({ page }) => {
   await expect.poll(() => query(page)).toBe('"@smart:red car"');
 });
 
+test('one selection covers tags, the minus and the text', async ({ page, context }) => {
+  await context.grantPermissions(['clipboard-read', 'clipboard-write']);
+  const start = '/?q=animal+cat+-"@smart:red+car"';
+  await openApp(page, start);
+  const input = page.getByLabel('Search library');
+  const minus = page.getByRole('button', { name: 'Remove minus' });
+  const pills = page.locator('.searchbar-pill.is-selected');
+  const selected = () => input.evaluate((element: HTMLInputElement) => element.value.slice(element.selectionStart ?? 0, element.selectionEnd ?? 0));
+  await expect(input).toHaveValue('red car');
+
+  // Everything, copied as a search, and back to the end.
+  await input.click();
+  await input.press('Control+a');
+  await expect(pills).toHaveCount(2);
+  await expect(minus).toHaveClass(/is-selected/);
+  expect(await selected()).toBe('red car');
+  await input.press('Control+c');
+  expect(await page.evaluate(() => navigator.clipboard.readText())).toBe('animal cat -"@smart:red car"');
+  await input.press('ArrowRight');
+  await expect(pills).toHaveCount(0);
+  expect(await input.evaluate((element: HTMLInputElement) => element.selectionStart)).toBe(7);
+
+  // From within the text by keyboard: first the text, then the minus and the tags.
+  await input.press('Control+Shift+ArrowLeft');
+  expect(await selected()).toBe('car');
+  await input.press('Shift+Home');
+  await expect(minus).not.toHaveClass(/is-selected/);
+  await input.press('Shift+ArrowLeft');
+  await expect(minus).toHaveClass(/is-selected/);
+  await expect(pills).toHaveCount(0);
+  await input.press('Shift+ArrowLeft');
+  await expect(pills).toHaveText(/cat/);
+  expect(await selected()).toBe('red car');
+  await input.press('Shift+ArrowRight');
+  await expect(pills).toHaveCount(0);
+
+  // By mouse, from the middle of the text to the first tag, and typing replaces it.
+  const box = (await input.boundingBox())!;
+  const width = await input.evaluate((element: HTMLInputElement) => {
+    const canvas = document.createElement('canvas').getContext('2d')!;
+    canvas.font = getComputedStyle(element).font;
+    return canvas.measureText('red ').width;
+  });
+  const cat = (await page.locator('.searchbar-pill').nth(1).boundingBox())!;
+  await page.mouse.move(box.x + width, box.y + box.height / 2);
+  await page.mouse.down();
+  await page.mouse.move(cat.x + 2, cat.y + cat.height / 2, { steps: 8 });
+  await page.mouse.up();
+  await expect(pills).toHaveText(/cat/);
+  await expect(minus).toHaveClass(/is-selected/);
+  await expect.poll(selected).toBe('red ');
+  await page.keyboard.type('blue ');
+  await expect(input).toHaveValue('blue car');
+  await expect(minus).toHaveCount(0);
+  await input.press('Enter');
+  await expect.poll(() => query(page)).toBe('animal "@smart:blue car"');
+
+  await input.press('Control+a');
+  await input.press('Backspace');
+  await expect.poll(() => query(page) ?? '').toBe('');
+  await expect(page.locator('.searchbar-pill')).toHaveCount(0);
+  await expect(input).toHaveValue('');
+});
+
+test('tags and a tag being typed are selected together', async ({ page }) => {
+  await openApp(page, '/?q=a+b');
+  const input = page.getByLabel('Search library');
+  await input.click();
+  await page.keyboard.type('cd');
+  await input.press('Control+a');
+  await expect(page.locator('.searchbar-pill.is-selected')).toHaveCount(2);
+  await page.keyboard.press('(');
+  await expect.poll(() => query(page)).toBe('(a b cd)');
+  await input.press('Control+a');
+  await page.keyboard.type('x');
+  await expect(input).toHaveValue('x');
+  await expect(page.locator('.searchbar-pill, .searchbar-op')).toHaveCount(0);
+});
+
 test('the text search bar shows the description and names the other terms', async ({ page }) => {
   await openApp(page, '/?q=type:photo+@smart:cat', { ui_theme: 'booru-light', capabilities: ['smart_search'] });
   const input = page.getByLabel('Search library');
