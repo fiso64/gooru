@@ -2084,7 +2084,11 @@ button.tagscloud-item {
     position: absolute;
     top: 8px;
     right: 8px;
+    /* Above text, which fills the stage. */
+    z-index: 3;
     flex-direction: row;
+    gap: 0;
+    padding: 0;
     border: 0;
     background: transparent;
   }

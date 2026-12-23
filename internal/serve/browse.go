@@ -2,9 +2,12 @@ package serve
 
 import (
 	"context"
+	"crypto/sha256"
 	"database/sql"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"mime"
 	"net/http"
 	"path/filepath"
@@ -752,6 +755,7 @@ func (s *Server) fileDTO(ctx context.Context, file types.FileInfo, includeMetada
 	id := s.publicFileID(file)
 	mediaType := mediaTypeForPath(file.Path)
 	mediaKind := mediaKindForType(mediaType)
+	version := "?v=" + contentVersion(file)
 	dto := FileDTO{
 		ID:              id,
 		ContentID:       file.Hash,
@@ -764,9 +768,9 @@ func (s *Server) fileDTO(ctx context.Context, file types.FileInfo, includeMetada
 		MediaKind:       mediaKind,
 		Tags:            nonNilStrings(file.Tags),
 		MediaURLs: MediaURLs{
-			Thumbnail: "/api/v1/files/" + id + "/thumbnail",
-			Preview:   "/api/v1/files/" + id + "/preview",
-			Content:   "/api/v1/files/" + id + "/content",
+			Thumbnail: "/api/v1/files/" + id + "/thumbnail" + version,
+			Preview:   "/api/v1/files/" + id + "/preview" + version,
+			Content:   "/api/v1/files/" + id + "/content" + version,
 			Download:  "/api/v1/files/" + id + "/download",
 		},
 		CanDelete: s.canDeleteFilePath(fileStoragePath(file)),
@@ -804,6 +808,14 @@ func (s *Server) fileDTO(ctx context.Context, file types.FileInfo, includeMetada
 	}
 	dto.ViewerSupport = viewerSupportForMediaKind(dto.MediaKind)
 	return dto
+}
+
+// contentVersion changes with the content of a file. Browsers may keep media for
+// a long time, so its addresses have to change when the content is replaced. It
+// does not give away the content hash.
+func contentVersion(file types.FileInfo) string {
+	sum := sha256.Sum256(fmt.Appendf(nil, "%s\x00%s\x00%d\x00%d", file.PublicID, file.Hash, file.Size, file.ModTime))
+	return hex.EncodeToString(sum[:6])
 }
 
 func (s *Server) publicFileID(file types.FileInfo) string {

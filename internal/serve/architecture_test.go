@@ -32,6 +32,9 @@ func TestServeStorageArchitectureBoundaries(t *testing.T) {
 		"file_delete.go": {
 			"stageFileDeletion": true,
 		},
+		"file_replace.go": {
+			"(*Server).stageFileReplacement": true,
+		},
 		"file_removal_staging_safety.go": {
 			"ensureDeletionStagingDirectory": true,
 		},

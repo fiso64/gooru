@@ -993,7 +993,70 @@ export interface paths {
                 503: components["responses"]["ServiceUnavailable"];
             };
         };
-        put?: never;
+        /**
+         * Replace the content of a file in an upload folder.
+         * @description The file keeps its id, tags and date added. The old content is not kept. Requires the admin role.
+         */
+        put: {
+            parameters: {
+                query?: {
+                    /** @description Extension of the new content, such as `.png`. The file takes it over if it stands for another type. Omit it to keep the name. */
+                    extension?: string;
+                    /** @description Go on if another file in the library has the same content. Files with the same content share their tags, so the tags of both combine. */
+                    allow_duplicate?: boolean;
+                };
+                header: {
+                    /** @description CSRF token returned by /auth/login or /auth/me. Required for cookie-authenticated mutating requests. */
+                    "X-Gooru-CSRF": components["parameters"]["CSRF"];
+                    /** @description The `content_id` being replaced, in double quotes. The request is refused if the file has other content by now. */
+                    "If-Match": string;
+                };
+                path: {
+                    id: string;
+                };
+                cookie?: never;
+            };
+            requestBody: {
+                content: {
+                    "application/octet-stream": string;
+                };
+            };
+            responses: {
+                /** @description The file with its new content. */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["File"];
+                    };
+                };
+                400: components["responses"]["BadRequest"];
+                401: components["responses"]["Unauthorized"];
+                403: components["responses"]["Forbidden"];
+                404: components["responses"]["NotFound"];
+                /** @description The file is outside the upload folders (`file_not_managed`), its new name is taken (`name_conflict`), or another file has the same content (`duplicate_content`). */
+                409: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ErrorResponse"];
+                    };
+                };
+                /** @description The file has other content than `If-Match` names (`content_changed`). */
+                412: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ErrorResponse"];
+                    };
+                };
+                413: components["responses"]["PayloadTooLarge"];
+                503: components["responses"]["ServiceUnavailable"];
+            };
+        };
         post?: never;
         delete?: never;
         options?: never;

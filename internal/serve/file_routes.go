@@ -21,8 +21,16 @@ func (s *Server) fileRouteHandler() http.Handler {
 
 		switch parts[1] {
 		case "content", "download":
+			if parts[1] == "content" && r.Method == http.MethodPut {
+				s.handleReplaceFileContent(w, r, parts[0])
+				return
+			}
 			if r.Method != http.MethodGet && r.Method != http.MethodHead {
-				w.Header().Set("Allow", "GET, HEAD")
+				allow := "GET, HEAD"
+				if parts[1] == "content" {
+					allow = "GET, HEAD, PUT"
+				}
+				w.Header().Set("Allow", allow)
 				writeError(w, http.StatusMethodNotAllowed, "method_not_allowed", "method not allowed", nil)
 				return
 			}

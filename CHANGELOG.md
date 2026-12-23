@@ -4,7 +4,9 @@
 
 ### Added
 
-- Text and Markdown files open in the viewer, and the library shows the start of their text. They have their own kind, `type:text`. Markdown is formatted; pictures it links to on other sites are shown as links, so opening a file never contacts them.
+- Files in an upload folder can be replaced from the viewer with **Replace file**. The file keeps its tags and its place in the library; the old version is not kept.
+- Text files up to 1 MB can be edited in the viewer with **Edit text** or `e`. Markdown is highlighted while it is edited.
+- Text and Markdown files open in the viewer, and the library shows the start of their text, formatted for Markdown. They have their own kind, `type:text`. Markdown is formatted; pictures it links to on other sites are shown as links, so opening a file never contacts them.
 - Videos with sound have a volume button in the viewer. It mutes on a click or with `m`, and shows a slider above it. The volume stays the same for the next files.
 - A **View** button in the library changes the grid's layout, thumbnail size, paging and hover playback for the browser session, or for good with **Set as default**. It replaces the Infinite/Paged switch, whose choice was remembered per browser.
 - The viewer can search for a picture with SauceNAO, IQDB, Google Lens, Bing or Yandex, and open custom links with a file's name or tags filled in. Both are off until set up under Settings, in **Viewer**.

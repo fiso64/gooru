@@ -67,7 +67,7 @@ func TestNestedMediaRoutesAdvertiseSupportedMethods(t *testing.T) {
 		route  string
 		allow  string
 	}{
-		{name: "content", method: http.MethodPost, route: "content", allow: "GET, HEAD"},
+		{name: "content", method: http.MethodPost, route: "content", allow: "GET, HEAD, PUT"},
 		{name: "download", method: http.MethodDelete, route: "download", allow: "GET, HEAD"},
 		{name: "thumbnail", method: http.MethodHead, route: "thumbnail", allow: "GET"},
 		{name: "preview", method: http.MethodPost, route: "preview", allow: "GET"},

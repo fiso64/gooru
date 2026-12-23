@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { onMount, untrack } from 'svelte';
+  import { onMount, untrack, type Snippet } from 'svelte';
   import Icon from './Icon.svelte';
   import TextDocument from './TextDocument.svelte';
   import VolumeControl from './VolumeControl.svelte';
@@ -35,7 +35,8 @@
     navigationError = '',
     onToggleComic,
     onComicPageSelect,
-    onPresented
+    onPresented,
+    editor
   } = $props<{
     file: ViewerStageMedia;
     imageSource: string;
@@ -59,6 +60,8 @@
     onToggleComic?: () => void;
     onComicPageSelect?: (index: number) => void;
     onPresented?: (source: string) => void;
+    /** Takes the place of a text file while it is edited. */
+    editor?: Snippet;
   }>();
 
   const initialViewerPreferences = readViewerSessionPreferences({
@@ -799,6 +802,7 @@
     }
 
     const key = event.key.toLowerCase();
+    if (editor && key !== 'f') return;
     if (textShown && key !== 'f') {
       // Fitting, scaling and rotating are for pictures. Text scrolls instead.
       if (textDocument?.scrollByKey(event)) {
@@ -1004,8 +1008,10 @@
     </div>
   </div>
 
-  {#if textShown}
-    {#key renderedFile.id}
+  {#if editor}
+    {@render editor()}
+  {:else if textShown}
+    {#key renderedFile.media_urls.content}
       <TextDocument bind:this={textDocument} file={renderedFile} onReady={syncTextPresented} onError={syncTextError} />
     {/key}
   {/if}
@@ -1060,6 +1066,7 @@
   {#if navigationError}<div class="viewer-media-error" role="alert">Unable to navigate: {navigationError}</div>{/if}
   {#if fitModeFeedback}<div class="viewer-mode-feedback" role="status" aria-live="polite">{fitModeFeedback}</div>{/if}
 
+  {#if !editor}
   <div class="viewer-mode-controls" aria-label="Viewer display controls">
     <button type="button" class="viewer-mode-button" class:active={fitMode === 'fit_window'} aria-label="Fit to window" title="Fit to window (1)" onclick={(event) => { setFitMode('fit_window', true); restoreStageFocusAfterPointer(event); }}>1</button>
     <button type="button" class="viewer-mode-button" aria-label="Cycle fit mode" title="Cycle fit mode (V)" onclick={(event) => { cycleFitMode(); restoreStageFocusAfterPointer(event); }}>V</button>
@@ -1071,6 +1078,7 @@
 
   <button class="lightbox-nav-arrow prev" type="button" title={`Previous ${navigationUnit} (←)`} aria-label={`Previous ${navigationUnit}`} onclick={(event) => { onPrev(); restoreStageFocusAfterPointer(event); }}><Icon name="chev_left" size={20} /></button>
   <button class="lightbox-nav-arrow next" type="button" title={`Next ${navigationUnit} (→)`} aria-label={`Next ${navigationUnit}`} onclick={(event) => { onNext(); restoreStageFocusAfterPointer(event); }}><Icon name="chev_right" size={20} /></button>
+  {/if}
 </div>
 
 <style>

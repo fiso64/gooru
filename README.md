@@ -15,6 +15,7 @@ It's a booru written in Go, hence "Gooru", but the name should be pronounced lik
 
 - Keyboard-friendly webui with search, tags, saved searches, bulk actions, and a good viewer.
 - View supported media, including images, videos, gifs, cbz comic archives, text and Markdown files.
+- Replace files, and edit text and Markdown in the browser.
 - Tag external files without duplicating, or upload to configurable target dirs.
 - Hash-based file identity that survives external renames and moves.
 - Optional encryption for the database and uploads.

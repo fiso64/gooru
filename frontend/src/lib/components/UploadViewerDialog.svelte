@@ -301,6 +301,11 @@
     {onTagSearch}
     onUntrack={onRemoteUntrack}
     onDelete={onRemoteDelete}
+    onContentReplaced={(file) => {
+      remoteFile = file;
+      tagOverride = undefined;
+      onItemRemoteTagsLoaded(activeIndex, file.tags ?? [], activeItem?.tagSyncBaseTags);
+    }}
   />
 {:else if activeItem}
   <div
