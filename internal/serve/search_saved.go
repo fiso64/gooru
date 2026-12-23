@@ -145,7 +145,8 @@ func (s *Server) handleSearchSuggestions(w http.ResponseWriter, r *http.Request)
 		return
 	}
 	targetItems := s.storageTargetSuggestionsForRequest(prefix, limit)
-	items, err := search.TagSuggestions(r.Context(), prefix, strings.TrimSpace(req.Existing), limit, s.config().UI.UnlistedNamespaces)
+	// An excluded tag is completed like any other.
+	items, err := search.TagSuggestions(r.Context(), strings.TrimPrefix(prefix, "-"), strings.TrimSpace(req.Existing), limit, s.config().UI.UnlistedNamespaces)
 	if err != nil {
 		writeError(w, http.StatusInternalServerError, "internal_error", "failed to load suggestions", nil)
 		return

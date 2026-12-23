@@ -18,6 +18,7 @@
 
 ### Fixed
 
+- Completions also work for excluded tags, such as `-cat`. They only knew the most common tags.
 - Background jobs continue after a quick restart of the server. They could hang until the next restart.
 - Dots are readable with the comic font.
 - `gooru count` and `gooru exists` no longer find nothing for a whole namespace, such as `artist:*`.

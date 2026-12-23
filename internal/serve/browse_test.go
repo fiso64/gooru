@@ -500,6 +500,16 @@ func TestSearchSuggestionsNamespacesDeleteAndDownload(t *testing.T) {
 		t.Fatalf("expected existing filter and namespace values, got %+v", valueNames)
 	}
 
+	excluded := httptest.NewRecorder()
+	server.Handler().ServeHTTP(excluded, authedRequest(http.MethodGet, "/api/v1/search/suggestions?q=-kind:te&limit=5"))
+	var excludedResponse SuggestionsResponse
+	if err := json.Unmarshal(excluded.Body.Bytes(), &excludedResponse); err != nil {
+		t.Fatalf("decode suggestions for an excluded tag: %v", err)
+	}
+	if names := tagNames(excludedResponse.Items); !containsString(names, "kind:text") {
+		t.Fatalf("suggestions for an excluded tag = %+v", names)
+	}
+
 	namespaces := httptest.NewRecorder()
 	server.Handler().ServeHTTP(namespaces, authedRequest(http.MethodGet, "/api/v1/tags/namespaces"))
 	if namespaces.Code != http.StatusOK {

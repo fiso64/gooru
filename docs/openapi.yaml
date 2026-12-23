@@ -1416,6 +1416,7 @@ paths:
   /search/suggestions:
     post:
       summary: Return search suggestions with free-form query state in the request body.
+      description: A leading `-`, which excludes a tag, is allowed. Tags are returned without it.
       security:
         - sessionAuth: []
       requestBody:

@@ -2088,7 +2088,10 @@ export interface paths {
             };
         };
         put?: never;
-        /** Return search suggestions with free-form query state in the request body. */
+        /**
+         * Return search suggestions with free-form query state in the request body.
+         * @description A leading `-`, which excludes a tag, is allowed. Tags are returned without it.
+         */
         post: {
             parameters: {
                 query?: never;
