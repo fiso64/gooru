@@ -12,6 +12,8 @@
 
 ### Fixed
 
+- Background jobs continue after a quick restart of the server. They could hang until the next restart.
+- Dots are readable with the comic font.
 - The checksum files of a release work with `sha256sum -c` next to the downloaded package.
 
 ## [0.2.0]
