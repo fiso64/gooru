@@ -1063,21 +1063,28 @@ func (s *Store) ListTagSuggestions(prefix string, limit int) ([]types.TagWithCou
 				  AND NOT EXISTS (SELECT 1 FROM tag_key_counts k WHERE k.key = t.key AND k.files_count > 0)
 				UNION ALL
 				SELECT key || ':' || value AS tag_str, files_count FROM tags
-				WHERE value != '' AND key || ':' || value LIKE ?
+				WHERE value != '' AND key LIKE ? AND key || ':' || value LIKE ?
 			)
 			ORDER BY files_count DESC, tag_str ASC
 			LIMIT ?
-		`, like, like, like, limit)
+		`, like, like, wildcardKeyPrefix(prefix)+"%", like, limit)
 	case strings.Contains(prefix, ":"):
 		namespace, valuePrefix, _ := strings.Cut(prefix, ":")
+		namespace, valuePrefix = strings.TrimSpace(namespace), strings.TrimSpace(valuePrefix)
+		if tags, ok, err := s.popularTagValueSuggestions(namespace, valuePrefix, false, limit); err != nil || ok {
+			return tags, err
+		}
 		rows, err = s.Query(`
 			SELECT key || ':' || value AS tag_str, files_count
 			FROM tags
 			WHERE value != '' AND key = ? AND value LIKE ?
 			ORDER BY files_count DESC, tag_str ASC
 			LIMIT ?
-		`, strings.TrimSpace(namespace), strings.TrimSpace(valuePrefix)+"%", limit)
+		`, namespace, valuePrefix+"%", limit)
 	default:
+		if tags, ok, err := s.popularTagSuggestions(prefix, limit); err != nil || ok {
+			return tags, err
+		}
 		rows, err = s.Query(`
 			SELECT tag_str, files_count FROM (
 				SELECT key AS tag_str, files_count FROM tag_key_counts
@@ -1138,9 +1145,13 @@ func (s *Store) ListTagValueSuggestions(namespace string, valuePrefix string, li
 	namespace = strings.TrimSpace(namespace)
 	valuePrefix = strings.TrimSpace(valuePrefix)
 	like := valuePrefix + "%"
+	wildcard := strings.ContainsAny(valuePrefix, "%_")
+	if tags, ok, err := s.popularTagValueSuggestions(namespace, valuePrefix, !wildcard, limit); err != nil || ok {
+		return tags, err
+	}
 	var rows *sql.Rows
 	var err error
-	if strings.ContainsAny(valuePrefix, "%_") {
+	if wildcard {
 		// Preserve the established raw-LIKE wildcard behavior.
 		rows, err = s.Query(`
 			SELECT key || ':' || value AS tag_str, files_count FROM tags

@@ -2,10 +2,14 @@ package database
 
 import (
 	"database/sql"
+	"fmt"
 	"io"
 	"log"
+	"sort"
 	"strings"
 	"testing"
+
+	"gooru.local/types"
 )
 
 func TestListTagSuggestionsPreservesPrefixSemantics(t *testing.T) {
@@ -133,7 +137,6 @@ func TestTagSuggestionPrefixPlansUseTagKeyIndex(t *testing.T) {
 		LIMIT ?`, "artist", "a%", 20)
 }
 
-
 func TestComponentCompletionRegression(t *testing.T) {
 	db, err := sql.Open("sqlite3", ":memory:")
 	if err != nil {
@@ -227,5 +230,118 @@ func TestTagComponentPrefixLookupUsesIndex(t *testing.T) {
 	plan := strings.ToLower(strings.Join(details, "\n"))
 	if !strings.Contains(plan, "search tag_completion_components using covering index idx_tag_completion_component_prefix") {
 		t.Fatalf("component prefix lookup does not use the index: %s", plan)
+	}
+}
+
+func TestSuggestionsInALargeLibraryMatchACompleteSearch(t *testing.T) {
+	db := migratedPerformanceDB(t)
+	defer db.Close()
+	store := &Store{DB: db, logger: log.New(io.Discard, "", 0)}
+
+	parts := []string{"art", "arch", "blue", "cat", "car", "dog", "ant", "sky"}
+	namespaces := []string{"", "", "artist", "series"}
+	type tag struct {
+		key, value string
+		count      int
+	}
+	var tags []tag
+	keyCounts := map[string]int{}
+	tx, err := db.Begin()
+	if err != nil {
+		t.Fatal(err)
+	}
+	for i := 0; i < 6000; i++ {
+		name := fmt.Sprintf("%s_%s%d", parts[i%8], parts[(i/8)%8], i)
+		// Few different counts, so that many tags share one.
+		item := tag{key: name, count: 1 + 3000/(i+1) + i%3}
+		if namespace := namespaces[(i/3)%4]; namespace != "" {
+			item.key, item.value = namespace, name
+		}
+		if _, err := tx.Exec(`INSERT INTO tags (key, value, files_count) VALUES (?, ?, ?)`, item.key, item.value, item.count); err != nil {
+			t.Fatal(err)
+		}
+		tags = append(tags, item)
+		keyCounts[item.key] = max(keyCounts[item.key], item.count)
+	}
+	for key, count := range keyCounts {
+		if _, err := tx.Exec(`INSERT INTO tag_key_counts (key, files_count) VALUES (?, ?)`, key, count); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := tx.Commit(); err != nil {
+		t.Fatal(err)
+	}
+
+	hasPart := func(name, prefix string) bool {
+		return strings.Contains("_"+strings.ReplaceAll(name, ":", "_"), "_"+prefix)
+	}
+	complete := func(found map[string]int) string {
+		names := make([]string, 0, len(found))
+		for name := range found {
+			names = append(names, name)
+		}
+		sort.Slice(names, func(i, j int) bool {
+			if found[names[i]] != found[names[j]] {
+				return found[names[i]] > found[names[j]]
+			}
+			return names[i] < names[j]
+		})
+		return strings.Join(names[:min(20, len(names))], " ")
+	}
+	names := func(items []types.TagWithCount, err error) string {
+		t.Helper()
+		if err != nil {
+			t.Fatal(err)
+		}
+		got := make([]string, len(items))
+		for i, item := range items {
+			got[i] = item.Tag
+		}
+		return strings.Join(got, " ")
+	}
+
+	popular := 0
+	for _, prefix := range []string{"a", "ar", "art", "artist", "c", "blue", "blue1", "s", "sky59"} {
+		found := map[string]int{}
+		for key, count := range keyCounts {
+			if strings.HasPrefix(key, prefix) {
+				found[key] = count
+			}
+		}
+		for _, item := range tags {
+			if item.value == "" && hasPart(item.key, prefix) {
+				found[item.key] = item.count
+			} else if item.value != "" && hasPart(item.key+":"+item.value, prefix) {
+				found[item.key+":"+item.value] = item.count
+			}
+		}
+		if got, want := names(store.ListTagSuggestions(prefix, 20)), complete(found); got != want {
+			t.Errorf("%q:\n got %s\nwant %s", prefix, got, want)
+		}
+		if _, ok, _ := store.popularTagSuggestions(prefix, 20); ok {
+			popular++
+		}
+	}
+	if popular == 0 {
+		t.Error("no prefix was answered from the most used tags")
+	}
+	for _, prefix := range []string{"", "a", "cat", "blue1"} {
+		found := map[string]int{}
+		for _, item := range tags {
+			if item.key == "artist" && hasPart(item.value, prefix) {
+				found["artist:"+item.value] = item.count
+			}
+		}
+		if got, want := names(store.ListTagValueSuggestions("artist", prefix, 20)), complete(found); got != want {
+			t.Errorf("artist:%q:\n got %s\nwant %s", prefix, got, want)
+		}
+	}
+}
+
+func TestWildcardSuggestionsLookUpKeys(t *testing.T) {
+	for pattern, want := range map[string]string{"long_h": "long", "%a": "", "artist:ka_r": "artist", "a%b_c": "a"} {
+		if got := wildcardKeyPrefix(pattern); got != want {
+			t.Errorf("wildcardKeyPrefix(%q) = %q, want %q", pattern, got, want)
+		}
 	}
 }
