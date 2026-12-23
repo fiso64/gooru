@@ -309,6 +309,11 @@
     const handleKeydown = (event: KeyboardEvent) => {
       const action = searchShortcutAction(event.key, event.target, hasCommandModifier(event), event.shiftKey);
       if (!action || (!enableSlashShortcut && action === 'focus-search')) return;
+      if (action === 'focus-search-if-unused') {
+        // `d` downloads files, which other listeners decide after this one.
+        setTimeout(() => { if (!event.defaultPrevented) inputRef?.focus(); });
+        return;
+      }
       event.preventDefault();
       if (action === 'filename-search') beginFilenameSearch();
       else inputRef?.focus();

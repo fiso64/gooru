@@ -13,6 +13,7 @@
     items: [
       { keys: ['1–9'], description: 'Open the matching visible sidebar item' },
       { keys: ['/'], description: 'Focus search' },
+      { keys: ['d'], description: 'Focus search if no file is selected or focused' },
       { keys: ['f'], description: 'Search filenames' },
       ...(hasRuntimeCapability($runtimeConfig, runtimeCapability.smartSearch) ? [{ keys: ['Alt', 's'], description: 'Toggle smart search in the search bar' }] : []),
       { keys: ['b'], description: 'Save current search' },

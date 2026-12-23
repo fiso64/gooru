@@ -374,3 +374,32 @@ test('indexing that was canceled can be continued', async ({ page }) => {
   await expect(page.getByText('Indexing: 0 of 142 files')).toBeVisible();
   await expect(page.getByRole('button', { name: 'Continue' })).toHaveCount(0);
 });
+
+for (const theme of ['default', 'booru-dark']) {
+  test(`d focuses the search bar unless it downloads something (${theme})`, async ({ page }) => {
+    await openApp(page, '/', { ui_theme: theme, capabilities: [] });
+    await page.route('**/api/v1/files/file_one/download', (route) => route.fulfill({ headers: { 'content-disposition': 'attachment; filename=wave.png' }, body: 'x' }));
+    const input = page.getByLabel('Search library');
+    const thumbnail = page.getByRole('button', { name: 'Preview wave.png' });
+    await expect(thumbnail).toBeVisible();
+    await page.keyboard.press('d');
+    await expect(input).toBeFocused();
+    await expect(input).toHaveValue('');
+    await page.keyboard.type('d');
+    await expect(input).toHaveValue('d');
+    await input.fill('');
+
+    // A focused file, and the viewer, download instead.
+    await thumbnail.focus();
+    const ticket = page.waitForRequest('**/api/v1/file-downloads');
+    await page.keyboard.press('d');
+    await ticket;
+    await expect(input).not.toBeFocused();
+    await thumbnail.click();
+    await expect(page.getByRole('dialog')).toBeVisible();
+    const download = page.waitForEvent('download');
+    await page.keyboard.press('d');
+    await download;
+    await expect(input).not.toBeFocused();
+  });
+}
