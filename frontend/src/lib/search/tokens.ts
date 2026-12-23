@@ -49,7 +49,11 @@ function quoteSearchToken(value: string): string {
 function tokenFromBody(body: string, neg: boolean): SearchToken {
   const colon = body.indexOf(':');
   if (colon === -1) return { ns: '', val: body, neg };
-  return { ns: body.slice(0, colon), val: body.slice(colon + 1), neg };
+  const ns = body.slice(0, colon);
+  const val = body.slice(colon + 1);
+  // `@smart:-car` is another way to write `-@smart:car`.
+  const inner = ns.toLowerCase() === '@smart' ? /^\s*-\s*(.+)$/s.exec(val) : null;
+  return inner ? { ns, val: inner[1], neg: !neg } : { ns, val, neg };
 }
 
 export function parseSearchToken(input: string): SearchToken {
@@ -243,7 +247,7 @@ export function excludeSearchItem(items: SearchItem[], index: number): SearchIte
   const item = items[index];
   let excluded: SearchItem;
   if (item?.kind === 'open') excluded = { ...item, neg: true };
-  else if (item?.kind === 'term' && !isSmartToken(item.token)) excluded = { ...item, token: { ...item.token, neg: true } };
+  else if (item?.kind === 'term') excluded = { ...item, token: { ...item.token, neg: true } };
   else return null;
   return items.map((current, i) => (i === index ? excluded : current));
 }
@@ -335,21 +339,29 @@ export function similarTo(fileID: string): string {
   return searchTokenToString({ ns: '@similar_to', val: fileID, neg: false });
 }
 
-export function hasSmartTerm(query: string): boolean {
-  return query.includes('@') && parseSearchQuery(query).some((item) => item.kind === 'term' && isSmartToken(item.token));
+/** How the results of a query are ranked, or null if they are sorted. An excluded term ranks backwards. */
+export function smartOrder(query: string): 'best' | 'least' | null {
+  if (!query.includes('@')) return null;
+  const item = parseSearchQuery(query).find((item) => item.kind === 'term' && isSmartToken(item.token));
+  return item?.kind !== 'term' ? null : item.token.neg ? 'least' : 'best';
 }
 
-/** What the query describes, or '' if it has no description. */
+export function hasSmartTerm(query: string): boolean {
+  return smartOrder(query) !== null;
+}
+
+/** What the query describes, or '' if it has no description. A leading `-` asks for the least similar. */
 export function smartDescription(query: string): string {
   const item = parseSearchQuery(query).find((item) => item.kind === 'term' && item.token.ns.toLowerCase() === '@smart');
-  return item?.kind === 'term' ? item.token.val : '';
+  return item?.kind === 'term' ? `${item.token.neg ? '-' : ''}${item.token.val}` : '';
 }
 
 /** The query with its description replaced, or removed if `description` is empty. */
 export function withSmartDescription(query: string, description: string): string {
   const rest = searchItemsToQuery(parseSearchQuery(query).filter((item) => item.kind !== 'term' || !isSmartToken(item.token)));
-  const text = description.trim();
-  return text ? appendQueryTerm(rest, searchTokenToString({ ns: '@smart', val: text, neg: false })) : rest;
+  const neg = description.trim().startsWith('-');
+  const text = description.trim().replace(/^-\s*/, '');
+  return text ? appendQueryTerm(rest, searchTokenToString({ ns: '@smart', val: text, neg })) : rest;
 }
 
 /** AND-s `term` onto `query`, grouping a top-level OR so precedence is kept. */

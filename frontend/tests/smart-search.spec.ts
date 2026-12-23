@@ -83,6 +83,36 @@ test('a description is searched next to the tags and can be edited', async ({ pa
   await expect.poll(() => query(page)).toBe('type:photo dog');
 });
 
+test('a minus asks for the least similar files', async ({ page }) => {
+  await openApp(page, '/');
+  const input = page.getByLabel('Search library');
+  await input.press('Alt+s');
+  await input.pressSequentially('-red car');
+  const minus = page.getByRole('button', { name: 'Remove minus' });
+  await expect(minus).toBeVisible();
+  await input.press('Enter');
+  await expect.poll(() => query(page)).toBe('-"@smart:red car"');
+  await expect(page.getByText('Least similar first')).toBeVisible();
+  await expect(input).toHaveValue('red car');
+  await input.press('Alt+s');
+  await expect(minus).toHaveCount(0);
+  await expect(page.locator('.searchbar-pill.neg')).toHaveText(/red car/);
+  await expect.poll(() => query(page)).toBe('-"@smart:red car"');
+
+  // Backspace at the start and a click both remove it.
+  await input.press('Alt+s');
+  await expect(minus).toBeVisible();
+  await input.press('Home');
+  await input.press('Backspace');
+  await expect(minus).toHaveCount(0);
+  await expect(input).toHaveValue('red car');
+  await input.press('-');
+  await expect(minus).toBeVisible();
+  await expect(input).toHaveValue('red car');
+  await minus.click();
+  await expect.poll(() => query(page)).toBe('"@smart:red car"');
+});
+
 test('the text search bar shows the description and names the other terms', async ({ page }) => {
   await openApp(page, '/?q=type:photo+@smart:cat', { ui_theme: 'booru-light', capabilities: ['smart_search'] });
   const input = page.getByLabel('Search library');

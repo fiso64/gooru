@@ -112,6 +112,8 @@
   const textMode = $derived(presentation === 'text');
   // While on, the input takes a description of a picture instead of tags.
   let smart = $state(false);
+  // The minus in front of the description, shown as a box instead of in the text.
+  let smartMinus = $state(false);
   const smartAvailable = $derived(!embedded && hasRuntimeCapability($runtimeConfig, runtimeCapability.smartSearch));
   // Focusing the empty bar asks whether to use smart search, until someone answers.
   let engaged = $state(false);
@@ -142,14 +144,15 @@
   $effect(() => {
     if (value === lastSyncedValue) return;
     if (textMode) {
-      const description = smartAvailable ? smartDescription(value) : '';
+      const searched = smartAvailable ? smartDescription(value) : '';
       items = [];
       cursor = 0;
-      smart = Boolean(description);
-      draft = description || value;
+      smart = Boolean(searched);
+      setDescription(searched);
+      if (!smart) draft = value;
       caret = draft.length;
     } else {
-      const description = smartAvailable ? smartDescription(value) : '';
+      const searched = smartAvailable ? smartDescription(value) : '';
       const previous = smartDescription(lastSyncedValue);
       lastSyncedValue = value;
       items = parseSearchQuery(value);
@@ -157,8 +160,11 @@
       clearSelection();
       draft = '';
       // One that was turned into a pill stays a pill.
-      if (description && (smart || description !== previous)) editDescription();
-      else if (previous && !description) smart = false;
+      if (searched && (smart || searched !== previous)) editDescription();
+      else if (previous && !searched) {
+        smart = false;
+        smartMinus = false;
+      }
     }
     open = false;
     lastSyncedValue = value;
@@ -193,21 +199,38 @@
     input.value = '';
   });
 
+  function setDescription(text: string) {
+    smartMinus = /^\s*-/.test(text);
+    draft = text.replace(/^\s*-\s*/, '');
+  }
+
+  function description(): string {
+    return `${smartMinus ? '-' : ''}${draft}`;
+  }
+
+  function removeMinus() {
+    smartMinus = false;
+    commitDescription();
+    inputRef?.focus();
+  }
+
   /** Moves the description from its pill into the input. */
   function editDescription() {
     smart = true;
     items = items.filter((item) => item.kind !== 'term' || item.token.ns.toLowerCase() !== '@smart');
     cursor = items.length;
     clearSelection();
-    if (!draft.trim()) draft = smartDescription(lastSyncedValue);
+    setDescription(draft.trim() ? draft : smartDescription(lastSyncedValue));
   }
 
   /** Turns the description into a pill. Text that was never searched stays, to be used for tags. */
   function leaveDescription() {
     const searched = Boolean(smartDescription(lastSyncedValue));
     const rest = searchItemsToQuery(items);
-    const next = searched ? parseSearchQuery(draft.trim() ? withSmartDescription(rest, draft) : rest) : items;
+    const next = searched ? parseSearchQuery(draft.trim() ? withSmartDescription(rest, description()) : rest) : items;
+    if (!searched) draft = description();
     smart = false;
+    smartMinus = false;
     if (!searched) return;
     draft = '';
     setItems(next, next.length);
@@ -220,8 +243,11 @@
     } else {
       smart = !smart;
       // Text typed in the wrong mode is kept as the description.
-      if (smart) draft = draft.trim() === lastSyncedValue ? smartDescription(lastSyncedValue) : draft;
-      else draft = lastSyncedValue;
+      if (smart) setDescription(draft.trim() === lastSyncedValue ? smartDescription(lastSyncedValue) : draft);
+      else {
+        draft = lastSyncedValue;
+        smartMinus = false;
+      }
       placeCaret(draft.length);
     }
     open = false;
@@ -230,7 +256,7 @@
   }
 
   function commitDescription() {
-    const query = withSmartDescription(lastSyncedValue, draft);
+    const query = withSmartDescription(lastSyncedValue, description());
     if (textMode) {
       lastSyncedValue = query;
       onCommit(query);
@@ -250,6 +276,7 @@
   function beginFilenameSearch() {
     if (smart && !textMode) leaveDescription();
     smart = false;
+    smartMinus = false;
     if (!textMode) {
       const retained = items.filter((item) => item.kind !== 'term' || item.token.ns.toLowerCase() !== '@filename_contains');
       setItems(retained, retained.length);
@@ -420,13 +447,13 @@
   /** Updates the token state and commits only when the effective query changed. */
   function setItems(nextItems: SearchItem[], nextCursor: number) {
     // The description is in the input, not among the items. There can only be one ranked term.
-    const description = smart ? draft.trim() : '';
-    if (description) nextItems = nextItems.filter((item) => item.kind !== 'term' || !isSmartToken(item.token));
+    const text = smart && draft.trim() ? description() : '';
+    if (text) nextItems = nextItems.filter((item) => item.kind !== 'term' || !isSmartToken(item.token));
     items = nextItems;
     cursor = Math.max(0, Math.min(nextCursor, nextItems.length));
     clearSelection();
     const rest = searchItemsToQuery(nextItems);
-    const query = description ? withSmartDescription(rest, description) : rest;
+    const query = text ? withSmartDescription(rest, text) : rest;
     if (query === lastSyncedValue) return;
     lastSyncedValue = query;
     onCommit(query);
@@ -706,6 +733,7 @@
 
   function clearAll() {
     resetDraft();
+    smartMinus = false;
     if (textMode) {
       caret = 0;
       lastSyncedValue = '';
@@ -718,6 +746,15 @@
   function handleInput(event: Event) {
     draft = (event.currentTarget as HTMLInputElement).value;
     clearSelection();
+    if (smart && !(event as InputEvent).isComposing && /^\s*-/.test(draft)) {
+      const input = event.currentTarget as HTMLInputElement;
+      const typed = draft;
+      const position = input.selectionStart ?? typed.length;
+      setDescription(typed);
+      input.value = draft;
+      const at = Math.max(0, position - (typed.length - draft.length));
+      input.setSelectionRange(at, at);
+    }
     syncInputView();
     if (smart) return;
     const fragment = completionContext.fragment;
@@ -822,6 +859,11 @@
       }
       // Holding Backspace to clear the text must not go on with the tags.
       if (!textMode && !draft && event.repeat && event.key === 'Backspace') return;
+      if (event.key === 'Backspace' && smartMinus && inputRef?.selectionStart === 0 && inputRef.selectionEnd === 0) {
+        event.preventDefault();
+        smartMinus = false;
+        return;
+      }
       // What is typed is plain text. Without any, the keys act on the pills.
       if (event.key !== 'Escape' && (textMode || draft || event.key.length === 1 && !event.ctrlKey && !event.metaKey)) return;
     }
@@ -896,7 +938,10 @@
       event.preventDefault();
       open = false;
       onDraftInput('');
-      if (!textMode) draft = smart ? smartDescription(lastSyncedValue) : '';
+      if (!textMode) {
+        if (smart) setDescription(smartDescription(lastSyncedValue));
+        else draft = '';
+      }
       clearSelection();
       if (!embedded) inputRef?.blur();
       return;
@@ -962,6 +1007,9 @@
     class:searchbar-field-selecting={selection !== null}
     style:--draft-chars={Math.max(draft.length, 1)}
   >
+    {#if smart && smartMinus}
+      <button class="searchbar-op neg" type="button" aria-label="Remove minus" title="Least similar first. Click to remove." onclick={(event) => { event.stopPropagation(); removeMinus(); }}>−</button>
+    {/if}
     {#if textMode && !smart}
       <span class="searchbar-highlight" aria-hidden="true"
         ><span style:transform={`translateX(${-scrollOffset}px)`}
@@ -991,7 +1039,7 @@
   {#if !textMode}
     {#each itemsAfterCursor as item, offset}{@render itemPill(item, cursor + offset)}{/each}
   {/if}
-  {#if items.length > 0 || draft}
+  {#if items.length > 0 || draft || smartMinus}
     <button class="searchbar-clear" type="button" aria-label="Clear search" title="Clear search" onclick={clearAll}>
       <Icon name="close" size={13} />
     </button>
@@ -1076,7 +1124,13 @@
     color: var(--accent);
   }
 
+  .searchbar-field-smart .searchbar-op {
+    flex: none;
+    margin-right: 5px;
+  }
+
   .searchbar-field-smart {
+    align-items: center;
     min-width: min(100%, 220px);
     font-family: var(--font-ui);
   }
@@ -1124,6 +1178,10 @@
 
   .searchbar-rest:hover {
     color: var(--text);
+  }
+
+  :global(.gooru-theme-booru-style) .searchbar-field-smart {
+    min-width: 100px;
   }
 
   :global(.gooru-theme-booru-style) .searchbar-smart {

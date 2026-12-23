@@ -23,9 +23,9 @@ type Ranker func(value string, similar bool) (func(hash string) (float32, bool),
 func (c *Client) SetRanker(ranker Ranker) { c.ranker = ranker }
 
 // rankLocations returns the best matches of an expression with a term that
-// ranks files, best first. The rest of the expression decides which files count.
+// ranks files, best first, or worst first if the term is excluded. The rest of the expression decides which files count.
 func (c *Client) rankLocations(ast *query.Expression) ([]int64, bool, error) {
-	term, rest, err := query.SplitRanked(ast)
+	term, reversed, rest, err := query.SplitRanked(ast)
 	if err != nil {
 		return nil, false, fmt.Errorf("%w: %v", ErrInvalidQuery, err)
 	}
@@ -53,6 +53,9 @@ func (c *Client) rankLocations(ast *query.Expression) ([]int64, bool, error) {
 	var matches []match
 	if err := c.store.ReadLocationContents(sqlQuery, args, func(id int64, hash string) {
 		if s, ok := score(hash); ok {
+			if reversed {
+				s = -s
+			}
 			matches = append(matches, match{id, s})
 		}
 	}); err != nil {

@@ -170,6 +170,20 @@ func testSmartSearch(t *testing.T, encrypted bool) {
 		t.Fatalf("similar = %v", names)
 	}
 
+	// Excluding it starts with the least similar ones.
+	for _, query := range []string{"-@similar_to:" + red.ID, "-(@similar_to:" + red.ID + ")"} {
+		if names, _ = searchNames(t, server, query, 10, ""); !slices.Equal(names, []string{"blue.png", "orange.png", "red.png"}) {
+			t.Fatalf("%s = %v", query, names)
+		}
+	}
+
+	// The minus works on both sides of the name.
+	outside, _ := searchNames(t, server, `-"@smart:a red thing"`, 10, "")
+	inside, _ := searchNames(t, server, `"@smart:-a red thing"`, 10, "")
+	if both, _ := searchNames(t, server, `-"@smart:-a red thing"`, 10, ""); !slices.Equal(inside, outside) || both[0] != "red.png" || inside[0] == "red.png" {
+		t.Fatalf("minus outside = %v, inside = %v, both = %v", outside, inside, both)
+	}
+
 	// The viewer moves through the same order.
 	body, _ := json.Marshal(map[string]any{"query": "@similar_to:" + red.ID, "file_id": red.ID, "sort": "name", "order": "asc", "count": 5})
 	rec := httptest.NewRecorder()
@@ -193,7 +207,8 @@ func testSmartSearch(t *testing.T, encrypted bool) {
 
 	for query, want := range map[string]string{
 		`"@smart:a red thing" | kind:warm`:           "invalid_query",
-		`-"@smart:a red thing"`:                      "invalid_query",
+		`@smart:-`:                                   "invalid_query",
+		`-(kind:warm "@smart:a red thing")`:          "invalid_query",
 		`"@smart:a red thing" "@smart:a blue thing"`: "invalid_query",
 		`@similar_to:nothing`:                        "invalid_query",
 		`"@smart:something secret"`:                  "smart_search_unavailable",

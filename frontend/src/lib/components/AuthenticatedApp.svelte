@@ -18,7 +18,7 @@
   import { ApiClient, ApiError } from '$lib/api/client';
   import { createFileDownload, type FileDownloadSelector } from '$lib/api/fileDownloads';
   import { createFileSelection, deleteFileSelection, fileSelectionMembers } from '$lib/api/fileSelections';
-  import { hasSmartTerm, similarTo } from '$lib/search/tokens';
+  import { similarTo, smartOrder } from '$lib/search/tokens';
   import { authState } from '$lib/stores/auth';
   import { runtimeConfig } from '$lib/stores/runtimeConfig';
   import { createFileCountQuery, createFileFacetsQuery, createFilesQuery, createFileRemovalMutation, createFilesRemovalMutation, createTagMutation, pageTokenOffset, type FileSort } from '$lib/queries/files';
@@ -149,7 +149,7 @@
   const loadedFiles = $derived(filesQuery.data?.pages.flatMap((page) => page.files) ?? []);
   const retainedStartIndex = $derived(pagedMode ? 0 : pageTokenOffset(String(filesQuery.data?.pageParams[0] ?? '')));
   const activeJobs = $derived((jobsQuery.data?.items ?? []).filter((job) => job.status === 'pending' || job.status === 'running'));
-  const ranked = $derived(hasSmartTerm($submittedSearch));
+  const ranked = $derived(smartOrder($submittedSearch));
   const fileMetadataKey = $derived(`${authScope}|${$submittedSearch}|${library.sort}|${library.order}|${$runtimeConfig.paginationMode}`);
   const uploadResultQueryKey = $derived(`${authScope}|${$submittedSearch}`);
   // Keep the grid snapshot separate from server-refreshed counts. Upload-time metadata can
@@ -1069,7 +1069,7 @@
               </button>
             {/if}
             {#if ranked}
-              <span class="library-order">Best matches first</span>
+              <span class="library-order">{ranked === 'best' ? 'Best matches first' : 'Least similar first'}</span>
             {:else}
               <div class="seg" aria-label="Sort field">
                 {#each fileSortOptions as option}

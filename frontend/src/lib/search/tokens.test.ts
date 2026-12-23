@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
+  smartOrder,
   excludeSearchItem,
   appendQueryTerm,
   balancedRange,
@@ -159,7 +160,6 @@ describe('excludeSearchItem', () => {
     expect(exclude('a', 1)).toBeNull();
     expect(exclude('a | b', 1)).toBeNull();
     expect(exclude('(a b)', 3)).toBeNull();
-    expect(exclude('@smart:cat', 0)).toBeNull();
   });
 });
 
@@ -218,6 +218,15 @@ describe('smart search terms', () => {
   it('groups alternatives and replaces a file to compare with', () => {
     expect(withSmartDescription('a | b', 'cat')).toBe('(a | b) @smart:cat');
     expect(withSmartDescription(`${similarTo('file_1')} a`, 'cat')).toBe('a @smart:cat');
+  });
+
+  it('keeps the minus of an excluded description', () => {
+    expect(withSmartDescription('a', '-red car')).toBe('a -"@smart:red car"');
+    expect(smartDescription('a -"@smart:red car"')).toBe('-red car');
+    expect(withSmartDescription('a', '-')).toBe('a');
+    expect(searchItemsToQuery(parseSearchQuery('a "@smart:-red car"'))).toBe('a -"@smart:red car"');
+    expect(smartDescription('-@smart:-car')).toBe('car');
+    expect([smartOrder('@smart:cat'), smartOrder('-@smart:cat'), smartOrder('cat')]).toEqual(['best', 'least', null]);
   });
 
   it('recognizes ranked queries', () => {
