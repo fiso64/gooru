@@ -78,6 +78,8 @@ describe('global shortcut target policy', () => {
     expect(libraryShortcutAction('Delete', { selectedCount: 2, cursorAvailable: false })).toBe('untrack-selected');
     expect(libraryShortcutAction('Delete', { selectedCount: 2, cursorAvailable: false, shiftKey: true })).toBe('delete-selected');
     expect(libraryShortcutAction('d', { selectedCount: 0, cursorAvailable: false })).toBeNull();
+    expect(libraryShortcutAction('d', { selectedCount: 0, cursorAvailable: true })).toBeNull();
+    expect(libraryShortcutAction('t', { selectedCount: 0, cursorAvailable: true })).toBe('tag-selected');
     expect(libraryShortcutAction('t', { selectedCount: 0, cursorAvailable: false })).toBeNull();
     expect(libraryShortcutAction('u', { selectedCount: 0, cursorAvailable: false })).toBeNull();
     expect(libraryShortcutAction('Delete', { selectedCount: 0, cursorAvailable: false })).toBeNull();

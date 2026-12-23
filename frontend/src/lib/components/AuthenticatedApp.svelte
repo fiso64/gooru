@@ -376,10 +376,8 @@
       if (action) {
         event.preventDefault();
         if (action === 'select-all') selectAllFiles();
-        else if (action === 'download-selected') {
-          if (selectedCount > 0) void bulkDownloadSelected();
-          else if (cursorFile) void downloadCursorFile(cursorFile);
-        } else if (action === 'tag-selected') void openTagShortcut('add', cursorFile);
+        else if (action === 'download-selected') void bulkDownloadSelected();
+        else if (action === 'tag-selected') void openTagShortcut('add', cursorFile);
         else if (action === 'untag-selected') void openTagShortcut('remove', cursorFile);
         else if (action === 'untrack-selected') {
           if (selectedCount > 0) bulkUntrackSelected();
@@ -541,19 +539,6 @@
     bulkDownloadError = '';
     try {
       await requestFileDownload(await ensureSelectionReady());
-    } catch (error) {
-      bulkDownloadError = errorMessage(error);
-    } finally {
-      bulkDownloadBusy = false;
-    }
-  }
-
-  async function downloadCursorFile(file: FileItem) {
-    if (bulkDownloadBusy) return;
-    bulkDownloadBusy = true;
-    bulkDownloadError = '';
-    try {
-      await requestFileDownload({ file_ids: [file.id] });
     } catch (error) {
       bulkDownloadError = errorMessage(error);
     } finally {

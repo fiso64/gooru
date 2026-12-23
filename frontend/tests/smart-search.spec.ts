@@ -392,17 +392,34 @@ for (const theme of ['default', 'booru-dark']) {
     await expect(input).toHaveValue('d');
     await input.fill('');
 
-    // A focused file, and the viewer, download instead.
+    // The cursor on a file does not count.
+    let tickets = 0;
+    page.on('request', (request) => { if (request.url().includes('/file-downloads')) tickets++; });
     await thumbnail.focus();
-    const ticket = page.waitForRequest('**/api/v1/file-downloads');
     await page.keyboard.press('d');
-    await ticket;
-    await expect(input).not.toBeFocused();
+    await expect(input).toBeFocused();
+
+    // The viewer downloads its file. After leaving it, the cursor is on that file.
     await thumbnail.click();
     await expect(page.getByRole('dialog')).toBeVisible();
     const download = page.waitForEvent('download');
     await page.keyboard.press('d');
     await download;
+    await expect(input).not.toBeFocused();
+    await page.keyboard.press('Escape');
+    await expect(page.getByRole('dialog')).toHaveCount(0);
+    await page.keyboard.press('d');
+    await expect(input).toBeFocused();
+    await expect(input).toHaveValue('');
+    expect(tickets).toBe(0);
+
+    // A selection is downloaded.
+    await thumbnail.focus();
+    await page.keyboard.press('Space');
+    await expect(page.getByText('1 selected', { exact: true })).toBeVisible();
+    const ticket = page.waitForRequest('**/api/v1/file-downloads');
+    await page.keyboard.press('d');
+    await ticket;
     await expect(input).not.toBeFocused();
   });
 }

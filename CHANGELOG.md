@@ -11,7 +11,7 @@
 
 ### Changed
 
-- `d` focuses the search bar when no file is selected or focused, and `p` opens the settings.
+- `d` focuses the search bar when no file is selected, and `p` opens the settings.
 - Opening files in the viewer and moving between them, or between comic pages, is much faster, above all for large files and on slow connections.
 - When the connection to the server drops, the viewer keeps showing the thumbnail and loads the file once the server answers again.
 - Typing `-` before a tag or group that is already in the search bar excludes it.
