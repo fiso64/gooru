@@ -318,6 +318,9 @@ func (s *Server) cancelBackgroundOperation(operationID string) (bool, error) {
 	if err != nil {
 		return false, err
 	}
+	if job := s.jobs.byKind(state.Kind); found && job != nil {
+		return job.stop(operationID)
+	}
 	if !found || state.Kind != backgroundUploadImportOperationKind {
 		return s.backgroundOperations.CancelBackgroundOperation(operationID)
 	}
@@ -410,12 +413,19 @@ func removeCanceledSavedUploads(files []savedUpload) error {
 }
 
 func cleanupDurableUploadStagingDirs(files []savedUpload) error {
+	// The files of an upload share a few folders, which may have many others in
+	// them: each is only looked at once.
+	seen := make(map[string]struct{})
 	for _, file := range files {
 		if file.status == "skipped" || file.status == "error" || file.path == "" {
 			continue
 		}
 
 		fileDir := filepath.Clean(filepath.Dir(file.path))
+		if _, ok := seen[fileDir]; ok {
+			continue
+		}
+		seen[fileDir] = struct{}{}
 		operationDir := fileDir
 		if strings.HasPrefix(filepath.Base(fileDir), "request-") {
 			operationDir = filepath.Dir(fileDir)

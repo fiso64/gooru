@@ -27,6 +27,9 @@ type BackgroundOperationRequest struct {
 	Kind          string
 	Visible       bool
 	ProgressTotal int64
+	// Automatic operations are not started by a user. None is created while a
+	// user has stopped this kind of job.
+	Automatic bool
 }
 
 // CreateBackgroundOperation persists one logical operation outside an existing
@@ -75,6 +78,14 @@ func (c *Client) createBackgroundOperationWithTasks(operationRequest BackgroundO
 	switch mode {
 	case backgroundOperationCreateAlways:
 	case backgroundOperationCreateSingleFlight:
+		if operationRequest.Automatic {
+			stopped, err := c.store.BackgroundJobStopped(tx, operationRequest.Kind)
+			if err != nil || stopped {
+				return BackgroundOperation{}, nil, false, err
+			}
+		} else if err := c.store.SetBackgroundJobStopped(tx, operationRequest.Kind, false); err != nil {
+			return BackgroundOperation{}, nil, false, err
+		}
 		_, found, err := c.store.FindActiveBackgroundOperationIDByKind(tx, operationRequest.Kind)
 		if err != nil {
 			return BackgroundOperation{}, nil, false, fmt.Errorf("inspect active background operation: %w", err)
@@ -351,6 +362,12 @@ func (c *Client) enqueueBackgroundTask(q databaseQuerier, request BackgroundTask
 			return BackgroundTask{}, false, fmt.Errorf("background operation binding requires an operation request")
 		}
 	} else {
+		if request.Operation.Automatic {
+			stopped, err := c.store.BackgroundJobStopped(q, request.Operation.Kind)
+			if err != nil || stopped {
+				return BackgroundTask{}, false, err
+			}
+		}
 		binding := request.OperationBinding
 		producerOperationID := ""
 		if binding == BackgroundOperationAssociateWithProducer {

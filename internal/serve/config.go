@@ -8,6 +8,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strings"
 	"time"
 
@@ -28,15 +29,16 @@ const (
 )
 
 type Config struct {
-	Server     ServerConfig     `yaml:"server"`
-	Database   DatabaseConfig   `yaml:"database"`
-	Encryption EncryptionConfig `yaml:"encryption"`
-	Auth       AuthConfig       `yaml:"auth"`
-	Uploads    UploadsConfig    `yaml:"uploads"`
-	Media      MediaConfig      `yaml:"media"`
-	Tools      ToolsConfig      `yaml:"tools"`
-	Logging    LoggingConfig    `yaml:"logging"`
-	UI         UIConfig         `yaml:"ui"`
+	Server      ServerConfig      `yaml:"server"`
+	Database    DatabaseConfig    `yaml:"database"`
+	Encryption  EncryptionConfig  `yaml:"encryption"`
+	Auth        AuthConfig        `yaml:"auth"`
+	Uploads     UploadsConfig     `yaml:"uploads"`
+	Media       MediaConfig       `yaml:"media"`
+	Tools       ToolsConfig       `yaml:"tools"`
+	Logging     LoggingConfig     `yaml:"logging"`
+	SmartSearch SmartSearchConfig `yaml:"smart_search"`
+	UI          UIConfig          `yaml:"ui"`
 }
 
 type ServerConfig struct {
@@ -50,6 +52,10 @@ type ServerConfig struct {
 	ReadTimeout         time.Duration `yaml:"-"`
 	WriteTimeout        time.Duration `yaml:"-"`
 	IdleTimeout         time.Duration `yaml:"-"`
+}
+
+type SmartSearchConfig struct {
+	Enabled bool `yaml:"enabled"`
 }
 
 type DatabaseConfig struct {
@@ -115,6 +121,7 @@ type UIConfig struct {
 	GridSize                 int          `yaml:"grid_size"`
 	GridType                 string       `yaml:"grid_type"`
 	HiddenTags               []string     `yaml:"hidden_tags"`
+	UnlistedNamespaces       []string     `yaml:"unlisted_namespaces"`
 	SearchEngines            []string     `yaml:"search_engines"`
 	CustomLinks              []CustomLink `yaml:"custom_links"`
 	LoadFullMediaByDefault   bool         `yaml:"load_full_media_by_default"`
@@ -180,6 +187,7 @@ func DefaultConfig(dbPath string) Config {
 		Tools:   ToolsConfig{FFmpegPath: "ffmpeg", FFprobePath: "ffprobe"},
 		Logging: LoggingConfig{Level: "info"},
 		UI: UIConfig{
+			UnlistedNamespaces: []string{"url"},
 			Theme:                  DefaultUITheme,
 			FontStyle:              "comic",
 			HoverPlayVideos:        false,
@@ -458,6 +466,18 @@ func (cfg *Config) Validate() error {
 		normalizedHiddenTags = append(normalizedHiddenTags, tag)
 	}
 	cfg.UI.HiddenTags = normalizedHiddenTags
+	unlisted := make([]string, 0, len(cfg.UI.UnlistedNamespaces))
+	for i, raw := range cfg.UI.UnlistedNamespaces {
+		namespace := strings.TrimSuffix(strings.TrimSpace(raw), ":")
+		if strings.Contains(namespace, ":") || query.ValidateTag(namespace) != nil {
+			errs = append(errs, fmt.Errorf("ui.unlisted_namespaces[%d]: %q is not a namespace; use the part of a tag before the colon", i, raw))
+			continue
+		}
+		if !slices.ContainsFunc(unlisted, func(other string) bool { return strings.EqualFold(other, namespace) }) {
+			unlisted = append(unlisted, namespace)
+		}
+	}
+	cfg.UI.UnlistedNamespaces = unlisted
 	for _, option := range []struct {
 		name    string
 		value   *[]string

@@ -73,6 +73,7 @@ export function createLibraryWorkflow(
   // global arrow-key handler bypasses the viewer's own controls).
   let moveDirection = $state<-1 | 1>(1);
   let navigationError = $state('');
+  let navigationRetry = $state(0);
   let recoveryCandidate: FileItem | null = null;
   let navigationGeneration = 0;
   let navigationQueue: Promise<void> = Promise.resolve();
@@ -130,6 +131,16 @@ export function createLibraryWorkflow(
 
   function fetchNavigationWindow(file: FileItem) { return requestNavigationWindow(file); }
 
+  // Without an answer from the server, this is about the connection and not the file.
+  function reportNavigationError(error: unknown, generation: number) {
+    if (error instanceof ApiError) {
+      navigationError = error.message;
+      return;
+    }
+    navigationError = 'no connection to the server.';
+    setTimeout(() => { if (generation === navigationGeneration && activeFile) navigationRetry++; }, 3000);
+  }
+
   // Replenish before a boundary, keeping the previous buffer navigable.
   function replenishNavigationWindow() {
     const file = activeFile;
@@ -150,6 +161,7 @@ export function createLibraryWorkflow(
   });
 
   $effect(() => {
+    navigationRetry;
     const file = activeFile;
     const context = navigationContext();
     if (!browser || !file || route !== 'library') return;
@@ -160,7 +172,7 @@ export function createLibraryWorkflow(
       if (error instanceof ApiError && error.status === 404) {
         try { await recoverMissingAnchor(-1, context, generation); }
         catch (recoveryError) { navigationError = String(recoveryError); }
-      } else navigationError = String(error);
+      } else reportNavigationError(error, generation);
     });
   });
 
@@ -570,7 +582,7 @@ export function createLibraryWorkflow(
         if (error instanceof ApiError && error.status === 404) {
           try { await recoverMissingAnchor(delta, navigationContext(), generation); }
           catch (recoveryError) { navigationError = String(recoveryError); }
-        } else navigationError = String(error);
+        } else reportNavigationError(error, generation);
       }
     });
     return navigationQueue;
@@ -642,6 +654,11 @@ export function createLibraryWorkflow(
     get activeFile() { return activeFile; },
     get pendingPreviewID() { return pendingPreviewID; },
     get preloadPrev() { return navigationWindow && navigationWindow.anchor === activeFile?.id ? navigationWindow.before[0] : undefined; },
+    /** The files that follow in the direction of travel, nearest first. */
+    get preloadAhead() {
+      if (!navigationWindow || navigationWindow.anchor !== activeFile?.id) return [];
+      return moveDirection < 0 ? navigationWindow.before : navigationWindow.after;
+    },
     get moveDirection() { return moveDirection; },
     get preloadNext() { return navigationWindow && navigationWindow.anchor === activeFile?.id ? navigationWindow.after[0] : undefined; },
     get navigationError() { return navigationError; },

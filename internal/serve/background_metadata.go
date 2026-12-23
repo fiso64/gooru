@@ -3,6 +3,7 @@ package serve
 import (
 	"context"
 	"database/sql"
+	"errors"
 	"fmt"
 	"path/filepath"
 	"strings"
@@ -15,8 +16,7 @@ const (
 	// backgroundMediaMetadataTaskKind is retained for persisted
 	// upload.metadata-finalize tasks created by older versions. New uploads use
 	// the library-wide metadata sweep instead.
-	backgroundMediaMetadataTaskKind       = "upload.metadata-finalize"
-	backgroundMediaMetadataSweepBatchSize = 64
+	backgroundMediaMetadataTaskKind = "upload.metadata-finalize"
 )
 
 type deferUploadMediaMetadataContextKey struct{}
@@ -69,58 +69,25 @@ func (l *GooruLibrary) cacheMediaMetadataForFile(ctx context.Context, file types
 	return nil
 }
 
-func (s *Server) backgroundMediaMetadataSweepHandler(ctx context.Context, task core.BackgroundTask) error {
-	library, ok := s.backgroundContent.(*GooruLibrary)
-	if !ok || library == nil {
-		return fmt.Errorf("media metadata library is not configured")
+func newMediaMetadataJob(s *Server, library *GooruLibrary) *job {
+	return &job{
+		BackgroundJob: core.MediaMetadataJob,
+		id:            "media-metadata-sweep",
+		title:         "Extract media metadata",
+		description:   "Read the size, length and page count of files that have none yet.",
+		icon:          "photo",
+		client:        library.client,
+		stage:         "Reading files",
+		batch:         64,
+		pending:       library.client.ListPendingMediaMetadataFiles,
+		count:         library.client.CountPendingMediaMetadataFiles,
+		process: func(ctx context.Context, file types.FileInfo) error {
+			return processPendingMediaMetadataFile(ctx, library, file)
+		},
+		// Every registration of files ends here, so this also notices new files
+		// that need no metadata.
+		afterBatch: func() { s.smartSearch.job.wake() },
 	}
-	if task.SubjectKind != "library" || task.SubjectID != "media-metadata" || strings.TrimSpace(task.OperationID) == "" {
-		return fmt.Errorf("media metadata sweep task has invalid subject")
-	}
-
-	afterLocationID, err := core.MediaMetadataSweepAfterLocationID(task)
-	if err != nil {
-		return err
-	}
-	if err := ctx.Err(); err != nil {
-		return err
-	}
-	// One-row lookahead tells us whether another quantum is needed without
-	// keeping this worker's shared media resource across the whole library.
-	files, err := library.client.ListPendingMediaMetadataFiles(afterLocationID, backgroundMediaMetadataSweepBatchSize+1)
-	if err != nil {
-		return fmt.Errorf("list pending media metadata: %w", err)
-	}
-	if len(files) == 0 {
-		return nil
-	}
-
-	hasMore := len(files) > backgroundMediaMetadataSweepBatchSize
-	if hasMore {
-		files = files[:backgroundMediaMetadataSweepBatchSize]
-	}
-	var firstErr error
-	for _, file := range files {
-		// Advance the keyset cursor before doing fallible work so one bad hash
-		// cannot prevent later content from being attempted by a continuation.
-		afterLocationID = file.ID
-		if err := ctx.Err(); err != nil {
-			return err
-		}
-		if err := processPendingMediaMetadataFile(ctx, library, file); err != nil && firstErr == nil {
-			firstErr = err
-		}
-	}
-	if hasMore {
-		// Persist the sibling before this task returns. Background task completion
-		// observes active siblings transactionally, so the visible parent operation
-		// cannot finish in the gap between quanta. A crash/retry may find the same
-		// continuation already active; that is a successful idempotent handoff.
-		if _, err := library.client.EnqueueMediaMetadataSweepContinuation(task.OperationID, afterLocationID); err != nil {
-			return err
-		}
-	}
-	return firstErr
 }
 
 func preferMediaMetadataCandidate(candidates []types.FileInfo, locationID int64) {
@@ -158,7 +125,7 @@ func processMediaMetadataCandidates(ctx context.Context, candidates []types.File
 	if firstErr != nil {
 		return firstErr
 	}
-	return fmt.Errorf("all media metadata candidate locations changed while being processed")
+	return unreadable(errors.New("all media metadata candidate locations changed while being processed"))
 }
 
 func processPendingMediaMetadataFile(ctx context.Context, library *GooruLibrary, file types.FileInfo) error {
@@ -174,11 +141,11 @@ func processPendingMediaMetadataFile(ctx context.Context, library *GooruLibrary,
 	return processMediaMetadataCandidates(ctx, candidates, func(ctx context.Context, candidate types.FileInfo) (bool, error) {
 		resolved, err := library.client.ResolveManagedStorage(candidate)
 		if err != nil {
-			return false, fmt.Errorf("resolve media metadata storage for location %d: %w", candidate.ID, err)
+			return false, unreadable(fmt.Errorf("resolve media metadata storage for location %d: %w", candidate.ID, err))
 		}
 		metadata, err := library.mediaMetadataForFile(ctx, resolved, fileStoragePath(resolved))
 		if err != nil {
-			return false, fmt.Errorf("extract media metadata for location %d: %w", candidate.ID, err)
+			return false, unreadable(fmt.Errorf("extract media metadata for location %d: %w", candidate.ID, err))
 		}
 		wrote, err := library.client.UpsertMediaMetadataForLocation(candidate.ID, candidate.Hash, candidate.Path, metadata)
 		if err != nil {

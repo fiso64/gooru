@@ -94,7 +94,8 @@ function modalShortcutOwnerOpen() {
   return Boolean(document.querySelector('[role="dialog"][aria-modal="true"]'));
 }
 
-export type SearchShortcutAction = 'focus-search' | 'filename-search' | null;
+/** `focus-search-if-unused` only applies if nothing else handles the key. */
+export type SearchShortcutAction = 'focus-search' | 'focus-search-if-unused' | 'filename-search' | null;
 
 export function searchShortcutAction(
   key: string,
@@ -106,6 +107,7 @@ export function searchShortcutAction(
   if (modified || shiftKey || modalOpen || isEditableShortcutTarget(target) || isModalShortcutTarget(target)) return null;
   if (key === '/') return 'focus-search';
   if (key.toLowerCase() === 'f') return 'filename-search';
+  if (key.toLowerCase() === 'd') return 'focus-search-if-unused';
   return null;
 }
 
@@ -145,7 +147,8 @@ export function libraryShortcutAction(key: string, context: LibraryShortcutConte
 
   switch (key.toLowerCase()) {
     case 'a': return 'select-all';
-    case 'd': return targetAvailable ? 'download-selected' : null;
+    // Not for a file that only has the cursor: `d` focuses the search bar then.
+    case 'd': return selectedCount > 0 ? 'download-selected' : null;
     case 't': return targetAvailable ? 'tag-selected' : null;
     case 'u': return targetAvailable ? 'untag-selected' : null;
     case 'delete': return targetAvailable ? 'untrack-selected' : null;

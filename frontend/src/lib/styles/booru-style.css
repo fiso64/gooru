@@ -408,6 +408,19 @@
   border-color: var(--booru-checkbox-border);
 }
 
+.gooru-theme-booru-style .thumb-similar {
+  border-radius: 0;
+  background: var(--booru-overlay-bg);
+  border-color: var(--booru-checkbox-border);
+  color: var(--text-2);
+}
+
+.gooru-theme-booru-style .thumb-similar:hover {
+  border-color: var(--accent);
+  background: var(--accent);
+  color: var(--accent-ink);
+}
+
 .gooru-theme-booru-style .thumb.is-selected .thumb-checkbox,
 .gooru-theme-booru-style .thumb-checkbox.is-selected {
   color: var(--booru-checkbox-selected-text);

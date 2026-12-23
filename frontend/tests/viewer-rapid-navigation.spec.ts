@@ -74,7 +74,8 @@ async function mockApp(page: Page) {
   await page.route('**/api/v1/search/suggestions?**', async (route) => route.fulfill({ contentType: 'application/json', body: JSON.stringify({ items: [] }) }));
   await mockFileAround(page, () => files);
   await page.route('**/api/v1/files?**', async (route) => route.fulfill({ contentType: 'application/json', body: JSON.stringify({ files, total_count: files.length, library_count: files.length, facets: { kind: [] } }) }));
-  await page.route('**/api/v1/files/*/thumbnail', async (route) => route.fulfill({ contentType: 'image/svg+xml', body: '<svg xmlns="http://www.w3.org/2000/svg" width="32" height="32" />' }));
+  // Without a thumbnail to show, the previous file stays until the next one is ready.
+  await page.route('**/api/v1/files/*/thumbnail', async (route) => route.fulfill({ status: 404, body: '' }));
   await page.route('**/api/v1/files/*/preview', async (route) => {
     const id = route.request().url().match(/\/files\/([^/]+)\/preview/)?.[1] as keyof typeof dimensions;
     previewRequests.push(id);
@@ -122,7 +123,7 @@ test('rapid navigation keeps committed pixels until only the latest target can p
   await page.keyboard.press('ArrowRight');
   await page.keyboard.press('ArrowRight');
   await expect(page.getByRole('dialog', { name: 'd.jpg' })).toBeVisible();
-  await expect(media).toHaveAttribute('src', /\/d\/preview/);
+  await expect(media).toHaveAttribute('data-source', /\/d\/preview/);
   await expect(freeze).toBeVisible();
   await expect(media).toHaveCSS('visibility', 'hidden');
 

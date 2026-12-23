@@ -324,7 +324,7 @@ func (c *Configuration) Update(changes []SettingChange) error {
 		with, _, withErr := c.bind(next, placeholder)
 		// A stored value says "different from the config file". One that changes
 		// nothing would only pin the setting against later edits to the file.
-		if withoutErr == nil && withErr == nil && sameSetting(without, with, change.Name) {
+		if !definition.Asked && withoutErr == nil && withErr == nil && sameSetting(without, with, change.Name) {
 			delete(next, change.Name)
 		}
 	}
@@ -371,6 +371,7 @@ func (c *Configuration) applicable(next Config) Config {
 	running.UI = next.UI
 	running.Media = next.Media
 	running.Logging = next.Logging
+	running.SmartSearch = next.SmartSearch
 	running.Uploads.MaxFileSizeBytes = next.Uploads.MaxFileSizeBytes
 	running.Uploads.PreserveModTime = next.Uploads.PreserveModTime
 	running.Uploads.BooruTags = next.Uploads.BooruTags

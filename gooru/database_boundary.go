@@ -18,6 +18,9 @@ type databaseQuerier = database.Querier
 type contentTagPair = database.ContentTagPair
 type tagFacetExclusion = database.TagFacetExclusion
 
+// BackgroundWork is what a long job is doing, in files or bytes.
+type BackgroundWork = database.BackgroundWork
+
 var errInvalidSavedSearchOrder = database.ErrInvalidSavedSearchOrder
 
 func createDatabaseBackgroundOperation(client *Client, q databaseQuerier, id string, request BackgroundOperationRequest) (BackgroundOperation, error) {
@@ -316,6 +319,7 @@ func backgroundOperationStateFromDatabase(operation database.BackgroundOperation
 		FinishedAt:        operation.FinishedAt,
 		ErrorCode:         operation.ErrorCode,
 		ErrorMessage:      operation.ErrorMessage,
+		Work:              operation.Work,
 	}
 }
 

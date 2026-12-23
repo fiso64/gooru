@@ -53,7 +53,7 @@ jobs:
             extension=tar.gz
             if [[ "$os" == windows ]]; then extension=zip; fi
             artifact="dist/$prefix.$extension"
-            sha256sum -c "$artifact.sha256"
+            (cd dist && sha256sum -c "${artifact#dist/}.sha256")
             if [[ "$os" == windows ]]; then
               unzip -Z1 "$artifact" | grep -Fx "$prefix/gooru.exe"
               unzip -Z1 "$artifact" | grep -Fx "$prefix/frontend/build/index.html"

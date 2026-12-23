@@ -39,6 +39,7 @@ The configured key is a master recovery key. Gooru derives independent cryptogra
 When protected mode is enabled, Gooru encrypts:
 
 - the Gooru SQLite database, including SQLite sidecars and temporary storage handled by the encrypted VFS;
+- what [smart search](CONFIG.md#smart_search) has learned about each picture, which is stored in that database. The model itself is public and is not encrypted. Pictures and descriptions reach the helper process through memory only, and descriptions are not logged;
 - settings changed in the web interface, which are stored in that database;
 - contents of files Gooru manages under configured upload targets;
 - persistent Gooru-generated media derivatives in a separate protected cache namespace;
@@ -46,19 +47,27 @@ When protected mode is enabled, Gooru encrypts:
 
 When an existing plaintext installation first enters protected mode, Gooru migrates the database and registered files under configured upload targets before serving requests. Plaintext derivative-cache entries from ordinary mode are removed on the transition. Protected derivatives persist only as authenticated encrypted cache entries; cache hits are decrypted in memory and protected responses use private/no-store cache policy.
 
+Uploads and other work of Gooru's that was interrupted before is encrypted at the same time, and at every later start. Files in an upload folder that are neither in the library nor Gooru's own are left as they are; the log says how many there are.
+
+Thumbnails of videos are made by ffmpeg. It reads the decrypted video from Gooru through a connection on the same computer that takes a password, and hands the picture back through memory. Neither is written to disk, and programs that Gooru starts are not given its `GOORU_*` environment variables, so they never get the key.
+
+With `--verbose`, Gooru prints how searches are run, but not what is searched for.
+
 Upload targets can only be changed in the config file while protected mode is on. If they were set in the web interface before, they stay in use, unless the config file sets `uploads.targets` too. See [CONFIG.md](CONFIG.md#settings-page-and-config-file).
 
 Arbitrary external or indexed library files are intentionally not rewritten or encrypted. They remain whatever they already are on disk.
 
 ## What is not hidden
 
-The managed-file format protects file contents, not filesystem metadata. Protected mode does not hide filenames, directory layout, extensions, file existence/count, filesystem timestamps, or all size information. It also does not encrypt unrelated files elsewhere on the host.
+The managed-file format protects file contents, not filesystem metadata. Files under upload targets are stored under random names, and cached thumbnails under names that cannot be computed without the key. Protected mode does not hide how many files there are, their approximate sizes, or filesystem timestamps, and it does not change the names of files outside of upload targets. It also does not encrypt unrelated files elsewhere on the host.
 
 Enabling encryption is not secure erasure. Previous plaintext copies can remain in old backups, filesystem snapshots/history, externally managed caches, browser traces, or other copies made before protected mode was enabled. Review those separately when the threat model requires it.
 
 ## Browser and request privacy
 
 Viewed media necessarily exists as plaintext inside the browser while it is being displayed. Gooru minimizes durable client-side traces, but an uncleared browser profile is not an encrypted environment.
+
+Firefox keeps the video it plays in a nameless temporary file, whatever the server asks for, and frees that file afterwards without erasing it. Encrypt the disk of the computer you watch on if that matters to you. Pictures stay in memory, unless the browser runs out of room for them there.
 
 Protected mode defaults `encryption.opaque_url_state` to `true`. Library/search navigation state is represented in browser-visible routes by authenticated opaque tokens rather than readable query text. Tokens are bound to the authenticated user, expire after 30 days, and remain usable across server restarts while the same encryption key remains configured. Reload, back/forward navigation, and bookmarks work while a token remains valid. The plaintext mapping is not stored in browser persistence.
 

@@ -81,3 +81,23 @@ test('does not offer hiding where the config file decides', async ({ page }) => 
   await expect(page.getByRole('menu')).toContainText('set in the config file');
   await expect(page.getByRole('menuitem', { name: 'Rename…' })).toBeEnabled();
 });
+
+test('shows unlisted tags when asked', async ({ page }) => {
+  await openTags(page);
+  await page.route('**/api/v1/tags?**', (route) => {
+    const link = { name: 'url:https://a.test/1', namespace: 'url', value: 'https://a.test/1', count: 1 };
+    const all = new URL(route.request().url()).searchParams.get('unlisted') === 'true';
+    return route.fulfill({ contentType: 'application/json', body: JSON.stringify({
+      tags: [{ name: 'cat', value: 'cat', count: 3 }, { name: 'url', value: 'url', count: 1 }, ...(all ? [link] : [])],
+      total: all ? 3 : 2, library_count: 3, unlisted: [{ namespace: 'url', tags: 1 }]
+    }) });
+  });
+  await page.reload();
+  const note = page.locator('.tags-unlisted');
+  await expect(note).toContainText('Not listed: 1 tag in url');
+  await expect(tile(page, 'https://a.test/1')).toHaveCount(0);
+  await note.getByRole('button', { name: 'Show' }).click();
+  await expect(tile(page, 'https://a.test/1')).toBeVisible();
+  await note.getByRole('button', { name: 'Hide' }).click();
+  await expect(tile(page, 'https://a.test/1')).toHaveCount(0);
+});

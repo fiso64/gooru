@@ -46,6 +46,8 @@ describe('global shortcut target policy', () => {
     const modal = { tagName: 'div', getAttribute: (name: string) => name === 'role' ? 'dialog' : name === 'aria-modal' ? 'true' : null } as FakeNode;
     expect(searchShortcutAction('/', node({ tagName: 'div' }))).toBe('focus-search');
     expect(searchShortcutAction('f', node({ tagName: 'button' }))).toBe('filename-search');
+    expect(searchShortcutAction('d', node({ tagName: 'div' }))).toBe('focus-search-if-unused');
+    expect(searchShortcutAction('d', node({ tagName: 'input' }))).toBeNull();
     expect(searchShortcutAction('/', node({ tagName: 'input' }))).toBeNull();
     expect(searchShortcutAction('f', node({ tagName: 'span', parentElement: modal }))).toBeNull();
     expect(searchShortcutAction('f', node({ tagName: 'div' }), true)).toBeNull();
@@ -76,6 +78,8 @@ describe('global shortcut target policy', () => {
     expect(libraryShortcutAction('Delete', { selectedCount: 2, cursorAvailable: false })).toBe('untrack-selected');
     expect(libraryShortcutAction('Delete', { selectedCount: 2, cursorAvailable: false, shiftKey: true })).toBe('delete-selected');
     expect(libraryShortcutAction('d', { selectedCount: 0, cursorAvailable: false })).toBeNull();
+    expect(libraryShortcutAction('d', { selectedCount: 0, cursorAvailable: true })).toBeNull();
+    expect(libraryShortcutAction('t', { selectedCount: 0, cursorAvailable: true })).toBe('tag-selected');
     expect(libraryShortcutAction('t', { selectedCount: 0, cursorAvailable: false })).toBeNull();
     expect(libraryShortcutAction('u', { selectedCount: 0, cursorAvailable: false })).toBeNull();
     expect(libraryShortcutAction('Delete', { selectedCount: 0, cursorAvailable: false })).toBeNull();

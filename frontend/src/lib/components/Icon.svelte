@@ -11,6 +11,8 @@
 
   const paths: Record<string, string> = {
     search: '<circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/>',
+    imageSearch: '<path d="M21 9V6a2 2 0 0 0-2-2H5a2 2 0 0 0-2 2v12a2 2 0 0 0 2 2h4"/><circle cx="15" cy="14.5" r="4.5"/><path d="m18.3 17.8 3.7 3.7"/>',
+    similar: '<rect x="7" y="7" width="14" height="14" rx="2"/><path d="M4 17a1.6 1.6 0 0 1-1-1.5V5a2 2 0 0 1 2-2h10.5A1.6 1.6 0 0 1 17 4"/><path d="m7.5 18.5 4.5-4.5 6.5 6.5"/><circle cx="16.5" cy="11.5" r="1.3"/>',
     library: '<path d="M3 5h4v14H3z"/><path d="M9 5h4v14H9z"/><path d="m15 6 4.5 1L17 21l-4.5-1Z"/>',
     tag: '<path d="M21 12.6V4h-8.6L2.3 14.1a1.4 1.4 0 0 0 0 2L8 21.7a1.4 1.4 0 0 0 2 0L21 12.6Z"/><circle cx="16" cy="8" r="1.4"/>',
     tags: '<path d="M3.6 11.6V4h7.6L20 13a1.5 1.5 0 0 1 0 2.1l-5.1 5.1a1.5 1.5 0 0 1-2.1 0L3.6 11.6Z"/><path d="m8 4 9 9a1.5 1.5 0 0 1 0 2.1l-1 1"/><circle cx="8" cy="8" r="1.2"/>',

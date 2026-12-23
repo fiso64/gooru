@@ -2,6 +2,8 @@
 
 Gooru is a media library for browsing, tagging, and uploading files through a web interface inspired by boorus. The CLI can also be used as a standalone tagging tool and does not require a running server.
 
+In the web interface, pictures and videos can also be found by describing them. This [smart search](docs/CONFIG.md#smart_search) works together with tag searches, runs entirely on your own server.
+
 Your files can remain at their original location: they do not have to be copied/imported into a Gooru-managed library in order to be tagged (but can be). Tagged items are identified by content rather than only by path, which allows Gooru to preserve tags after renames and moves.
 
 Gooru is intended primarily for personal and private multi-user libraries rather than public imageboard communities.
@@ -14,6 +16,7 @@ It's a booru written in Go, hence "Gooru", but the name should be pronounced lik
 ## Features
 
 - Keyboard-friendly webui with search, tags, saved searches, bulk actions, and a good viewer.
+- Optional smart search: find photos, videos, GIFs and comics by a description or by similarity, alone or within a tag search.
 - View supported media, including images, videos, gifs, cbz comic archives, text and Markdown files.
 - Replace files, and edit text and Markdown in the browser.
 - Tag external files without duplicating, or upload to configurable target dirs.
@@ -28,6 +31,24 @@ Get an appropriate release for your system from the [releases page](https://gith
 See [running and deploying Gooru](docs/SERVE.md) for installation and first-run instructions. You can also [build from source](docs/DEVELOPMENT.md#build-from-source).
 
 ## Gallery
+
+<table>
+  <tr>
+    <th>Smart search</th>
+  </tr>
+  <tr>
+    <td>
+      <img width="800" alt="Searching for paintings of a snowy winter day in Gooru, then for photos of one"
+           src="docs/images/smart-search.webp" />
+    </td>
+  </tr>
+  <tr>
+    <td>
+      <em>Tags decide which files are searched, and the description puts the best matches first.
+      Here "snowy winter day" is searched among files tagged <code>painting</code>, then <code>photo</code>.</em>
+    </td>
+  </tr>
+</table>
 
 <table>
   <tr>

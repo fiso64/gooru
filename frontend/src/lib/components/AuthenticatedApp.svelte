@@ -18,6 +18,7 @@
   import { ApiClient, ApiError } from '$lib/api/client';
   import { createFileDownload, type FileDownloadSelector } from '$lib/api/fileDownloads';
   import { createFileSelection, deleteFileSelection, fileSelectionMembers } from '$lib/api/fileSelections';
+  import { similarTo, smartOrder } from '$lib/search/tokens';
   import { authState } from '$lib/stores/auth';
   import { runtimeConfig } from '$lib/stores/runtimeConfig';
   import { createFileCountQuery, createFileFacetsQuery, createFilesQuery, createFileRemovalMutation, createFilesRemovalMutation, createTagMutation, pageTokenOffset, type FileSort } from '$lib/queries/files';
@@ -148,6 +149,7 @@
   const loadedFiles = $derived(filesQuery.data?.pages.flatMap((page) => page.files) ?? []);
   const retainedStartIndex = $derived(pagedMode ? 0 : pageTokenOffset(String(filesQuery.data?.pageParams[0] ?? '')));
   const activeJobs = $derived((jobsQuery.data?.items ?? []).filter((job) => job.status === 'pending' || job.status === 'running'));
+  const ranked = $derived(smartOrder($submittedSearch));
   const fileMetadataKey = $derived(`${authScope}|${$submittedSearch}|${library.sort}|${library.order}|${$runtimeConfig.paginationMode}`);
   const uploadResultQueryKey = $derived(`${authScope}|${$submittedSearch}`);
   // Keep the grid snapshot separate from server-refreshed counts. Upload-time metadata can
@@ -374,10 +376,8 @@
       if (action) {
         event.preventDefault();
         if (action === 'select-all') selectAllFiles();
-        else if (action === 'download-selected') {
-          if (selectedCount > 0) void bulkDownloadSelected();
-          else if (cursorFile) void downloadCursorFile(cursorFile);
-        } else if (action === 'tag-selected') void openTagShortcut('add', cursorFile);
+        else if (action === 'download-selected') void bulkDownloadSelected();
+        else if (action === 'tag-selected') void openTagShortcut('add', cursorFile);
         else if (action === 'untag-selected') void openTagShortcut('remove', cursorFile);
         else if (action === 'untrack-selected') {
           if (selectedCount > 0) bulkUntrackSelected();
@@ -539,19 +539,6 @@
     bulkDownloadError = '';
     try {
       await requestFileDownload(await ensureSelectionReady());
-    } catch (error) {
-      bulkDownloadError = errorMessage(error);
-    } finally {
-      bulkDownloadBusy = false;
-    }
-  }
-
-  async function downloadCursorFile(file: FileItem) {
-    if (bulkDownloadBusy) return;
-    bulkDownloadBusy = true;
-    bulkDownloadError = '';
-    try {
-      await requestFileDownload({ file_ids: [file.id] });
     } catch (error) {
       bulkDownloadError = errorMessage(error);
     } finally {
@@ -1045,6 +1032,7 @@
         pageCount={pagedPageCount}
         bind:loadMoreSentinel
         onOpen={(file, files) => library.openPreview(file, files, pagedMode ? (library.page - 1) * $runtimeConfig.itemsPerPage : retainedStartIndex, $runtimeConfig.itemsPerPage)}
+        onFindSimilar={(file) => library.runTagSearch(similarTo(file.id))}
         onToggleSelect={library.toggleSelect}
         onExtendSelection={library.extendSelection}
         onSelectAll={selectAllFiles}
@@ -1065,20 +1053,24 @@
                 {newUploadResultCount.toLocaleString()} new item{newUploadResultCount === 1 ? '' : 's'} · Refresh results
               </button>
             {/if}
-            <div class="seg" aria-label="Sort field">
-              {#each fileSortOptions as option}
-                <button
-                  class:active={library.sort === option.value}
-                  type="button"
-                  onclick={() => (library.sort = option.value)}
-                >
-                  {option.label}
-                </button>
-              {/each}
-            </div>
-            <button class="g-btn g-btn-sm" type="button" title="Sort direction" onclick={() => (library.order = library.order === 'desc' ? 'asc' : 'desc')}>
-              <Icon name="sort" size={14} /> {sortOrderLabel(library.sort, library.order)}
-            </button>
+            {#if ranked}
+              <span class="library-order">{ranked === 'best' ? 'Best matches first' : 'Least similar first'}</span>
+            {:else}
+              <div class="seg" aria-label="Sort field">
+                {#each fileSortOptions as option}
+                  <button
+                    class:active={library.sort === option.value}
+                    type="button"
+                    onclick={() => (library.sort = option.value)}
+                  >
+                    {option.label}
+                  </button>
+                {/each}
+              </div>
+              <button class="g-btn g-btn-sm" type="button" title="Sort direction" onclick={() => (library.order = library.order === 'desc' ? 'asc' : 'desc')}>
+                <Icon name="sort" size={14} /> {sortOrderLabel(library.sort, library.order)}
+              </button>
+            {/if}
             <GridViewMenu />
           </div>
         {/snippet}
@@ -1095,6 +1087,7 @@
       file={library.activeFile}
       preloadPrev={library.preloadPrev}
       preloadNext={library.preloadNext}
+      preloadAhead={library.preloadAhead}
       moveDirection={library.moveDirection}
       navigationError={library.navigationError}
       tagDraft={tagWorkflow.drafts[library.activeFile.id] ?? ''}

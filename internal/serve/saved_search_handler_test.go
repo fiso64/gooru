@@ -29,7 +29,7 @@ func (l *savedSearchBrowseLibrary) GetFile(context.Context, int64) (types.FileIn
 	return types.FileInfo{}, ErrNotFound
 }
 
-func (l *savedSearchBrowseLibrary) ListTags(context.Context, bool, int) ([]TagDTO, error) {
+func (l *savedSearchBrowseLibrary) ListTags(context.Context, bool, int, []string) ([]TagDTO, error) {
 	return nil, nil
 }
 
@@ -50,7 +50,7 @@ func (l *savedSearchBrowseLibrary) KindFacets(_ context.Context, query string) (
 	return []FacetValueDTO{{Value: "photo", Count: 0}}, nil
 }
 
-func (l *savedSearchBrowseLibrary) TagSuggestions(context.Context, string, string, int) ([]TagDTO, error) {
+func (l *savedSearchBrowseLibrary) TagSuggestions(context.Context, string, string, int, []string) ([]TagDTO, error) {
 	return nil, nil
 }
 

@@ -26,7 +26,7 @@ func (t *protectedVideoRouteThumbnailer) ThumbnailSource(string, io.ReadSeeker, 
 	return errors.New("unexpected streaming-source thumbnail call")
 }
 
-func (t *protectedVideoRouteThumbnailer) ThumbnailVideoPath(string, io.Writer, int, string) error {
+func (t *protectedVideoRouteThumbnailer) ThumbnailVideo(videoInput, io.Writer, int, string) error {
 	t.pathCalls++
 	return nil
 }

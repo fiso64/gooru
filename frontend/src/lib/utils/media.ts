@@ -14,6 +14,8 @@ export type ViewerStageMedia = ViewerMedia & {
   metadata?: {
     image_width?: number;
     image_height?: number;
+    video_width?: number;
+    video_height?: number;
     video_duration?: number;
     audio_duration?: number;
   };
@@ -21,6 +23,11 @@ export type ViewerStageMedia = ViewerMedia & {
 
 export function isTextMedia(file: { media_kind: string }): boolean {
   return file.media_kind === 'text';
+}
+
+/** Smart search looks at files through their thumbnail. */
+export function canFindSimilar(file: { media_kind: string }): boolean {
+  return ['photo', 'gif', 'video', 'comic'].includes(file.media_kind);
 }
 
 export function isMarkdown(file: { name: string; media_type: string }): boolean {

@@ -25,13 +25,15 @@ in {
         '';
       };
     in {
-      default = pkgs.buildGoModule {
+      default = (pkgs.buildGoModule.override { go = pkgs.go_1_27; }) {
         pname = "gooru";
         version = version;
         src = ../.;
-        vendorHash = "sha256-sZCEbsjFTNim3dOAW347LBjQRuQboA2ttXN8A3VWlFA=";
+        vendorHash = "sha256-tDHYYpwJbAKnoIOX6EX2MRN+3hnhGs87aZfOpXE+tmE=";
         subPackages = [ "cmd/gooru" ];
         tags = [ "govips" ];
+        # Vector instructions, without which smart search is about ten times slower.
+        env.GOEXPERIMENT = "simd";
         ldflags = [
           "-X=gooru.local/internal/buildinfo.Version=${version}"
           "-X=gooru.local/internal/buildinfo.Revision=${revision}"

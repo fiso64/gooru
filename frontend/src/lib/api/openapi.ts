@@ -1841,6 +1841,8 @@ export interface paths {
                     counts?: boolean;
                     /** @description Maximum tags to return. Defaults to 200 and is capped at 500; `0` returns every tag. */
                     limit?: number;
+                    /** @description Whether to include the tags of the namespaces in `ui.unlisted_namespaces`. */
+                    unlisted?: boolean;
                 };
                 header?: never;
                 path?: never;
@@ -2061,7 +2063,7 @@ export interface paths {
         get: {
             parameters: {
                 query?: {
-                    /** @description Current token prefix. Use namespace:value prefixes such as `kind:` for value suggestions. */
+                    /** @description Current token prefix. Tags in `ui.unlisted_namespaces` are only found with their namespace. Use namespace:value prefixes such as `kind:` for value suggestions. */
                     q?: string;
                     /** @description Existing query expression; already-present tags are filtered from suggestions when parseable. */
                     existing?: string;
@@ -2086,7 +2088,10 @@ export interface paths {
             };
         };
         put?: never;
-        /** Return search suggestions with free-form query state in the request body. */
+        /**
+         * Return search suggestions with free-form query state in the request body.
+         * @description A leading `-`, which excludes a tag, is allowed. Tags are returned without it.
+         */
         post: {
             parameters: {
                 query?: never;
@@ -2302,6 +2307,84 @@ export interface paths {
                 401: components["responses"]["Unauthorized"];
                 403: components["responses"]["Forbidden"];
                 404: components["responses"]["NotFound"];
+            };
+        };
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/smart-search": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get the state of smart search.
+         * @description Reports how many files smart search knows, and what its background job does. Searches use the `@smart:` and `@similar_to:` terms of the file query; matches are ordered by similarity instead of `sort` and `order`, and end after 300 files. While the model is missing or does not run, such a query fails with 503 and the code `smart_search_unavailable`.
+         */
+        get: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description State of smart search. */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["SmartSearchStatusResponse"];
+                    };
+                };
+                401: components["responses"]["Unauthorized"];
+                403: components["responses"]["Forbidden"];
+            };
+        };
+        put?: never;
+        post?: never;
+        /**
+         * Delete the model and the index of smart search.
+         * @description Only possible while smart search is turned off. Turning it on again downloads the model and looks at every file anew.
+         */
+        delete: {
+            parameters: {
+                query?: never;
+                header: {
+                    /** @description CSRF token returned by /auth/login or /auth/me. Required for cookie-authenticated mutating requests. */
+                    "X-Gooru-CSRF": components["parameters"]["CSRF"];
+                };
+                path?: never;
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description State of smart search after the deletion. */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["SmartSearchStatusResponse"];
+                    };
+                };
+                401: components["responses"]["Unauthorized"];
+                403: components["responses"]["Forbidden"];
+                /** @description Smart search is turned on. */
+                409: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ErrorResponse"];
+                    };
+                };
             };
         };
         options?: never;
@@ -2555,7 +2638,7 @@ export interface paths {
         post?: never;
         /**
          * Cancel all visible active durable background operations.
-         * @description Cancels every visible pending or running durable operation. Terminal history and hidden implementation operations are not affected.
+         * @description Cancels every visible pending or running durable operation. Jobs that start by themselves stay stopped until they are run again through `/maintenance-jobs/{id}`. Terminal history and hidden implementation operations are not affected.
          */
         delete: {
             parameters: {
@@ -2634,7 +2717,10 @@ export interface paths {
         };
         put?: never;
         post?: never;
-        /** Cancel an active durable background operation. */
+        /**
+         * Cancel an active durable background operation.
+         * @description A job that starts by itself, such as indexing for smart search, stays stopped until it is run again through `/maintenance-jobs/{id}`.
+         */
         delete: {
             parameters: {
                 query?: never;
@@ -2686,7 +2772,7 @@ export interface components {
             description: string;
             group: string;
             /** @enum {string} */
-            type: "bool" | "int" | "bytes" | "string" | "choice" | "color" | "strings" | "ints" | "tags" | "upload_targets" | "choices" | "links";
+            type: "bool" | "int" | "bytes" | "string" | "choice" | "color" | "strings" | "ints" | "tags" | "namespaces" | "upload_targets" | "choices" | "links";
             choices?: string[];
             /** Format: int64 */
             min?: number;
@@ -2923,6 +3009,34 @@ export interface components {
             description: string;
             /** @description True when this maintenance job already has a pending or running durable operation. */
             running: boolean;
+            /** @description True after the job was canceled. It then does not start by itself, for example for new files, until it is run again. */
+            stopped: boolean;
+        };
+        SmartSearchStatusResponse: {
+            enabled: boolean;
+            /**
+             * @description What the background job does. Omitted when it does not run.
+             * @enum {string}
+             */
+            activity?: "downloading" | "indexing";
+            /** Format: int64 */
+            downloaded_bytes?: number;
+            /** Format: int64 */
+            download_bytes?: number;
+            /** @description Files with different content that smart search can look at. */
+            files: number;
+            /** @description Files it has looked at, including those it could not read. */
+            indexed_files: number;
+            /**
+             * Format: int64
+             * @description What the model and the index take up, also while smart search is off.
+             */
+            stored_bytes: number;
+            /** @description Why the background job failed last. It is tried again a few times. */
+            error?: string;
+            work?: components["schemas"]["BackgroundWork"];
+            /** @description True after indexing was canceled. New files are not looked at until the maintenance job `smart-search` is run again. */
+            stopped?: boolean;
         };
         MaintenanceJobListResponse: {
             items: components["schemas"]["MaintenanceJob"][];
@@ -2932,9 +3046,35 @@ export interface components {
             /** @description True when this invocation created new durable maintenance work. */
             created: boolean;
         };
+        /** @description What a job is doing right now or, once it has ended, what it got done. Saved about once a second. */
+        BackgroundWork: {
+            /** @description Text for the user, such as "Indexing". */
+            stage: string;
+            /**
+             * @description What is counted. Omitted when nothing is.
+             * @enum {string}
+             */
+            unit?: "files" | "bytes";
+            /** Format: int64 */
+            done: number;
+            /**
+             * Format: int64
+             * @description 0 while it is not known.
+             */
+            total: number;
+            /**
+             * Format: int64
+             * @description How many files could not be processed. They are part of the total, but not of done.
+             */
+            failed: number;
+        };
         BackgroundOperation: {
             id: string;
             kind: string;
+            /** @description Name of the job for the user. Only given for jobs that work through the library. */
+            title?: string;
+            icon?: string;
+            work?: components["schemas"]["BackgroundWork"];
             /** @enum {string} */
             status: "pending" | "running" | "completed" | "failed" | "canceled";
             /**
@@ -3067,6 +3207,11 @@ export interface components {
             /** @description Total tracked files in the library. */
             library_count: number;
             facets?: components["schemas"]["Facets"];
+            /** @description The namespaces in `ui.unlisted_namespaces` that have tags. Only `unlisted=true` includes those tags. */
+            unlisted?: {
+                namespace: string;
+                tags: number;
+            }[];
         };
         Tag: {
             name: string;

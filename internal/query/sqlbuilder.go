@@ -172,7 +172,14 @@ func (b *SQLBuilder) buildListFactor(factor *Factor) {
 }
 
 func (b *SQLBuilder) buildFactor(factor *Factor) {
-	if factor.SubExpr != nil {
+	if factor.Locations != nil {
+		selected := "id"
+		if b.target != "id" {
+			selected = "DISTINCT content_hash as hash"
+		}
+		b.query.WriteString(`SELECT ` + selected + ` FROM locations WHERE id IN (SELECT value FROM json_each(?))`)
+		b.args = append(b.args, *factor.Locations)
+	} else if factor.SubExpr != nil {
 		b.buildExpression(factor.SubExpr)
 	} else if factor.Tag != nil {
 		b.buildTagQuery(*factor.Tag)

@@ -20,7 +20,8 @@ import (
 )
 
 // Kinds of tags a post can bring along, as uploads.booru_tags names them. All
-// but general become the namespace of their tags.
+// but general become the namespace of their tags. The source is the site, and
+// the link to the post as a url tag.
 const (
 	booruArtist    = "artist"
 	booruCharacter = "character"
@@ -41,6 +42,7 @@ const (
 // booruPost is what a post page on another site leads to.
 type booruPost struct {
 	name    string // without extension
+	site    string
 	page    string
 	fileURL string
 	tags    map[string][]string
@@ -111,6 +113,7 @@ func (s *Server) booruPost(ctx context.Context, link *url.URL) (*booruPost, erro
 			return nil, downloadError("could not read the post; %s may have changed", site.name)
 		}
 		post.name = strings.ToLower(site.name) + "_" + id
+		post.site = strings.ToLower(site.name)
 		post.page = site.page + id
 		return &post, nil
 	}
@@ -212,7 +215,7 @@ func (p booruPost) libraryTags(kinds []string) []string {
 		}
 		values := p.tags[kind]
 		if kind == booruSource {
-			values = []string{p.page}
+			values = []string{p.site}
 		}
 		for _, tag := range values {
 			// As in "k-on!", which cannot end a tag here.
@@ -223,6 +226,9 @@ func (p booruPost) libraryTags(kinds []string) []string {
 			if query.ValidateTag(tag) == nil && !slices.Contains(tags, tag) {
 				tags = append(tags, tag)
 			}
+		}
+		if link := "url:" + p.page; kind == booruSource && query.ValidateTag(link) == nil {
+			tags = append(tags, link)
 		}
 	}
 	return tags

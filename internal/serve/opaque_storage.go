@@ -278,12 +278,14 @@ func managedUploadTargetRoot(targets []UploadTarget, path string) (string, bool,
 	return best, best != "", nil
 }
 
-func moveManagedFileToOpaqueStorage(logicalPath, contentHash string, key []byte) (string, error) {
-	physicalPath, err := OpaqueManagedStoragePath(logicalPath, contentHash, key)
+// moveManagedFileToOpaqueStorage moves a file to where protected mode keeps it.
+// logicalPath, where the library shows it, only decides about the folder.
+func moveManagedFileToOpaqueStorage(path, logicalPath string) (string, error) {
+	physicalPath, err := opaqueManagedStoragePathForRoot(filepath.Dir(logicalPath))
 	if err != nil {
 		return "", err
 	}
-	if err := os.Rename(logicalPath, physicalPath); err != nil {
+	if err := os.Rename(path, physicalPath); err != nil {
 		return "", fmt.Errorf("move managed upload to opaque storage: %w", err)
 	}
 	return physicalPath, nil

@@ -17,6 +17,9 @@ func newComposedMediaServiceFromConfig(cfg Config) *MediaService {
 // media feature code cannot acquire the master key through its general-purpose
 // config object.
 func newComposedMediaService(cfg Config, resolver *filesource.Resolver, resolverErr error) *MediaService {
+	if cfg.Encryption.Enabled {
+		keepDecodedImagesInMemory()
+	}
 	store, storeErr := newDerivativeStore(cfg)
 	thumbnailGeneration := newThumbnailGenerationPolicy(cfg.Encryption.Enabled)
 	thumbnailQualityGeneration := newThumbnailQualityGenerationPolicy(cfg.Encryption.Enabled)

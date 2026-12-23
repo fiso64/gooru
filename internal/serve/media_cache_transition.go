@@ -68,6 +68,9 @@ func isDerivativeShard(name string) bool {
 }
 
 func isDerivativeCacheName(name string) bool {
+	if strings.HasPrefix(name, derivativeTempPrefix) {
+		return true // half-written when Gooru was stopped
+	}
 	ext := strings.ToLower(filepath.Ext(name))
 	if ext != ".jpg" && ext != ".png" {
 		return false

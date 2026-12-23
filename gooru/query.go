@@ -27,8 +27,14 @@ func parseAndValidateQuery(expression string) (*query.Expression, error) {
 	return ast, nil
 }
 
-func writeQueryDebug(verbose bool, expression, sqlQuery string, args []interface{}) {
+// debugQuery prints how a search is run. What is searched for stays out of it
+// if the library is encrypted: terminals and service logs are not.
+func (c *Client) debugQuery(verbose bool, expression, sqlQuery string, args []interface{}) {
 	if !verbose {
+		return
+	}
+	if c.encrypted {
+		fmt.Fprintf(os.Stderr, "--- DEBUG ---\nBuilt SQL : %s\nSQL Args  : %d values, not shown because the library is encrypted\n-------------\n", sqlQuery, len(args))
 		return
 	}
 	fmt.Fprintf(os.Stderr, "--- DEBUG ---\nExpression: %s\nBuilt SQL : %s\nSQL Args  : %v\n-------------\n", expression, sqlQuery, args)
@@ -47,7 +53,7 @@ func (c *Client) simpleUserTagCount(ast *query.Expression) (int, bool, error) {
 		return 0, false, nil
 	}
 	parsedTag := query.ParseTag(tagStr)
-	if parsedTag.Key == "ext" || parsedTag.Key == "type" || (parsedTag.Value == "" && !strings.HasSuffix(tagStr, ":")) {
+	if parsedTag.Key == "ext" || parsedTag.Key == "type" || parsedTag.Value == "*" || (parsedTag.Value == "" && !strings.HasSuffix(tagStr, ":")) {
 		return 0, false, nil
 	}
 	count, err := c.store.GetCountForTag(parsedTag.Key, parsedTag.Value)
@@ -57,6 +63,11 @@ func (c *Client) simpleUserTagCount(ast *query.Expression) (int, bool, error) {
 type querySQLBuilder func(*query.Expression, map[string]int) (string, []interface{})
 
 func (c *Client) buildQueryASTWith(ast *query.Expression, builder querySQLBuilder) (string, []interface{}, error) {
+	if ids, ranked, err := c.rankLocations(ast); err != nil {
+		return "", nil, err
+	} else if ranked {
+		ast = query.Locations(ids)
+	}
 	tagCounts, err := c.store.BatchGetQueryTagCounts(query.ExtractTags(ast))
 	if err != nil {
 		return "", nil, fmt.Errorf("could not fetch tag statistics for query optimization: %w", err)
@@ -175,7 +186,7 @@ func (c *Client) CountFilesByQuery(expression string, verbose bool) (int, error)
 		return 0, nil
 	}
 
-	writeQueryDebug(verbose, expression, sqlQuery, args)
+	c.debugQuery(verbose, expression, sqlQuery, args)
 
 	return c.store.GetCountByContentQuery(sqlQuery, args)
 }
@@ -193,7 +204,7 @@ func (c *Client) CountFileLocationsByQuery(expression string, verbose bool) (int
 	if sqlQuery == "" {
 		return 0, nil
 	}
-	writeQueryDebug(verbose, expression, sqlQuery, args)
+	c.debugQuery(verbose, expression, sqlQuery, args)
 	return c.store.GetCountByLocationQuery(sqlQuery, args)
 }
 
@@ -224,7 +235,7 @@ func (c *Client) ExistsFilesByQuery(expression string, verbose bool) (bool, erro
 		return false, nil
 	}
 
-	writeQueryDebug(verbose, expression, sqlQuery, args)
+	c.debugQuery(verbose, expression, sqlQuery, args)
 
 	return c.store.ExistsByContentQuery(sqlQuery, args)
 }
@@ -376,7 +387,7 @@ func (c *Client) ListFilesByQuery(expression string, verbose bool) ([]string, er
 		return []string{}, nil
 	}
 
-	writeQueryDebug(verbose, expression, sqlQuery, args)
+	c.debugQuery(verbose, expression, sqlQuery, args)
 
 	return c.store.GetPathsByContentQuery(sqlQuery, args)
 }
@@ -429,7 +440,7 @@ func (c *Client) GetFilesInfoByQuery(expression string, verbose bool) ([]types.F
 		return []types.FileInfo{}, nil
 	}
 
-	writeQueryDebug(verbose, expression, sqlQuery, args)
+	c.debugQuery(verbose, expression, sqlQuery, args)
 
 	return c.store.GetFilesInfoByContentQuery(sqlQuery, args)
 }
@@ -444,12 +455,15 @@ func (c *Client) ListPublicFileIDsByQuery(expression string, verbose bool) ([]st
 	if sqlQuery == "" {
 		return c.store.ListAllPublicFileIDs()
 	}
-	writeQueryDebug(verbose, expression, sqlQuery, args)
+	c.debugQuery(verbose, expression, sqlQuery, args)
 	return c.store.GetPublicFileIDsByLocationQuery(sqlQuery, args)
 }
 
 // GetFilesInfoByQuerySorted parses and executes a location query, returning all matching files in the requested order.
 func (c *Client) GetFilesInfoByQuerySorted(expression string, sort string, order string, verbose bool) ([]types.FileInfo, error) {
+	if ids, ranked, err := c.rankLocationsByQuery(expression); ranked || err != nil {
+		return c.rankedFiles(ids, 0, len(ids), err)
+	}
 	sqlQuery, args, err := c.buildLocationQuery(expression)
 	if err != nil {
 		return nil, err
@@ -457,7 +471,7 @@ func (c *Client) GetFilesInfoByQuerySorted(expression string, sort string, order
 	if sqlQuery == "" {
 		return c.store.GetAllFilesInfoSorted(sort, order)
 	}
-	writeQueryDebug(verbose, expression, sqlQuery, args)
+	c.debugQuery(verbose, expression, sqlQuery, args)
 	return c.store.GetFilesInfoByLocationQuerySorted(sqlQuery, args, sort, order)
 }
 
@@ -471,12 +485,19 @@ func (c *Client) GetFilesInfoByQueryPage(expression string, limit int, offset in
 		return []types.FileInfo{}, nil
 	}
 
-	writeQueryDebug(verbose, expression, sqlQuery, args)
+	c.debugQuery(verbose, expression, sqlQuery, args)
 
 	return c.store.GetFilesInfoByContentQueryPage(sqlQuery, args, limit, offset)
 }
 
 func (c *Client) GetFilesInfoByQueryPageSorted(expression string, limit int, cursor *types.PageCursor, sort string, order string, verbose bool) ([]types.FileInfo, error) {
+	if ids, ranked, err := c.rankLocationsByQuery(expression); ranked || err != nil {
+		offset := 0
+		if cursor != nil {
+			offset = cursor.Offset
+		}
+		return c.rankedFiles(ids, offset, limit, err)
+	}
 	sqlQuery, args, err := c.buildLocationQuery(expression)
 	if err != nil {
 		return nil, err
@@ -484,11 +505,14 @@ func (c *Client) GetFilesInfoByQueryPageSorted(expression string, limit int, cur
 	if sqlQuery == "" {
 		return c.store.GetAllFilesInfoPageSorted(limit, cursor, sort, order)
 	}
-	writeQueryDebug(verbose, expression, sqlQuery, args)
+	c.debugQuery(verbose, expression, sqlQuery, args)
 	return c.store.GetFilesInfoByLocationQueryPageSorted(sqlQuery, args, limit, cursor, sort, order)
 }
 
 func (c *Client) GetFilesInfoByQueryPageSortedOffset(expression string, limit int, offset int, sort string, order string, verbose bool) ([]types.FileInfo, error) {
+	if ids, ranked, err := c.rankLocationsByQuery(expression); ranked || err != nil {
+		return c.rankedFiles(ids, offset, limit, err)
+	}
 	sqlQuery, args, err := c.buildLocationQuery(expression)
 	if err != nil {
 		return nil, err
@@ -496,7 +520,7 @@ func (c *Client) GetFilesInfoByQueryPageSortedOffset(expression string, limit in
 	if sqlQuery == "" {
 		return c.store.GetAllFilesInfoPageSortedOffset(limit, offset, sort, order)
 	}
-	writeQueryDebug(verbose, expression, sqlQuery, args)
+	c.debugQuery(verbose, expression, sqlQuery, args)
 	return c.store.GetFilesInfoByLocationQueryPageSortedOffset(sqlQuery, args, limit, offset, sort, order)
 }
 
@@ -528,12 +552,12 @@ func (c *Client) KindFacetsByQuery(expression string, verbose bool) ([]types.Tag
 	if sqlQuery == "" {
 		return c.store.KindFacets()
 	}
-	writeQueryDebug(verbose, expression, sqlQuery, args)
+	c.debugQuery(verbose, expression, sqlQuery, args)
 	return c.store.KindFacetsByLocationQuery(sqlQuery, args)
 }
 
-func (c *Client) TagSuggestions(prefix string, limit int) ([]types.TagWithCount, error) {
-	return c.store.ListTagSuggestions(prefix, limit)
+func (c *Client) TagSuggestions(prefix string, limit int, unlisted ...string) ([]types.TagWithCount, error) {
+	return c.store.ListTagSuggestions(prefix, limit, unlisted...)
 }
 
 func (c *Client) NamespaceSuggestions(prefix string, limit int) ([]types.TagWithCount, error) {
@@ -585,9 +609,10 @@ func (c *Client) GetAllTags() ([]string, error) {
 	return c.GetTags(0)
 }
 
-// GetTags retrieves tags from the database, optionally bounded by limit.
-func (c *Client) GetTags(limit int) ([]string, error) {
-	return c.store.GetTags(limit)
+// GetTags retrieves tags from the database, optionally bounded by limit. Tags
+// of the unlisted namespaces are left out, except for the plain key.
+func (c *Client) GetTags(limit int, unlisted ...string) ([]string, error) {
+	return c.store.GetTags(limit, unlisted...)
 }
 
 // GetAllTagsWithCounts retrieves all tags and their usage counts, sorted by count descending.
@@ -596,26 +621,35 @@ func (c *Client) GetAllTagsWithCounts() ([]types.TagWithCount, error) {
 }
 
 // GetTagsWithCounts retrieves tags and counts, optionally bounded by limit.
-func (c *Client) GetTagsWithCounts(limit int) ([]types.TagWithCount, error) {
-	return c.store.GetTagsWithCounts(limit)
+// Tags of the unlisted namespaces are left out, except for the plain key.
+func (c *Client) GetTagsWithCounts(limit int, unlisted ...string) ([]types.TagWithCount, error) {
+	return c.store.GetTagsWithCounts(limit, unlisted...)
 }
 
 // CountTags returns the total number of tags GetTags (or GetTagsWithCounts,
 // when counts is true) would return without a limit.
-func (c *Client) CountTags(counts bool) (int, error) {
+func (c *Client) CountTags(counts bool, unlisted ...string) (int, error) {
 	if counts {
-		return c.store.CountTagsWithCounts()
+		return c.store.CountTagsWithCounts(unlisted...)
 	}
-	return c.store.CountTags()
+	return c.store.CountTags(unlisted...)
+}
+
+// CountTagsInNamespaces returns how many tags each of the namespaces has.
+func (c *Client) CountTagsInNamespaces(namespaces []string) ([]types.TagWithCount, error) {
+	return c.store.CountTagsOfKeys(namespaces)
 }
 
 // GetFilesInfoByQueryAround resolves both sides of a file within the complete
 // query, sharing the same location-query compiler and ordering as grid paging.
 func (c *Client) GetFilesInfoByQueryAround(expression string, id int64, sort, order string, count int, verbose bool) ([]types.FileInfo, []types.FileInfo, error) {
+	if ids, ranked, err := c.rankLocationsByQuery(expression); ranked || err != nil {
+		return c.rankedFilesAround(ids, id, count, err)
+	}
 	sqlQuery, args, err := c.buildLocationQuery(expression)
 	if err != nil {
 		return nil, nil, err
 	}
-	writeQueryDebug(verbose, expression, sqlQuery, args)
+	c.debugQuery(verbose, expression, sqlQuery, args)
 	return c.store.GetFilesInfoByLocationQueryAround(sqlQuery, args, id, sort, order, count)
 }

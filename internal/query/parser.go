@@ -33,6 +33,8 @@ type Term struct {
 type Factor struct {
 	Tag     *string     `@Tag | @QuotedString`
 	SubExpr *Expression `| "(" @@ ")"`
+	// Locations is a JSON list of location IDs. It is never parsed from text.
+	Locations *string
 }
 
 // Parser

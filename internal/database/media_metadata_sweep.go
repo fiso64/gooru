@@ -34,6 +34,17 @@ func (s *Store) ListPendingMediaMetadataFiles(afterLocationID int64, limit int) 
 	return s.scanFileInfos(query, afterLocationID, limit)
 }
 
+// CountPendingMediaMetadataFiles returns how many files a sweep that has got to
+// a location still has to look at.
+func (s *Store) CountPendingMediaMetadataFiles(afterLocationID int64) (count int, err error) {
+	err = s.QueryRow(`SELECT count(*) FROM (
+			SELECT min(l.id) AS id FROM locations l
+			WHERE NOT EXISTS (SELECT 1 FROM media_metadata mm WHERE mm.content_hash = l.content_hash)
+			GROUP BY l.content_hash
+		) WHERE id > ?`, afterLocationID).Scan(&count)
+	return count, err
+}
+
 // UpsertMediaMetadataForLocation persists metadata by content identity only
 // while the representative location is still the exact logical file that was
 // analysed. Both content hash and path are guarded because provider selection

@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { Job } from '$lib/api/types';
-import { jobAffectedCount, jobFailedCount, jobProgressPercent } from '$lib/jobs';
+import { jobAffectedCount, jobFailedCount, jobProgressPercent, workLabel } from '$lib/jobs';
 
 function job(overrides: Partial<Job>): Job {
   return {
@@ -118,5 +118,24 @@ describe('jobProgressPercent', () => {
       status: 'completed',
       progress: 0.5
     }))).toBe(100);
+  });
+});
+
+describe('workLabel', () => {
+  it('counts files, including those that failed', () => {
+    const work = { stage: 'Indexing', unit: 'files' as const, done: 1199, total: 2620, failed: 1 };
+    expect(workLabel(work)).toBe(`Indexing: ${(1200).toLocaleString()} of ${(2620).toLocaleString()} files`);
+    expect(jobProgressPercent(job({ status: 'running', work }))).toBe(45);
+    expect(workLabel({ ...work, done: 0, total: 1, failed: 0 })).toBe('Indexing: 0 of 1 file');
+  });
+
+  it('shows bytes as sizes', () => {
+    expect(workLabel({ stage: 'Uploading', unit: 'bytes', done: 0, total: 2048, failed: 0 })).toBe('Uploading: 0 B of 2.0 KB');
+  });
+
+  it('shows only the stage while the total is not known', () => {
+    const work = { stage: 'Uploading', unit: 'bytes' as const, done: 0, total: 0, failed: 0 };
+    expect(workLabel(work)).toBe('Uploading');
+    expect(jobProgressPercent(job({ type: 'upload_import', stage: 'receiving', status: 'running', progress: 0.25, work }))).toBe(50);
   });
 });

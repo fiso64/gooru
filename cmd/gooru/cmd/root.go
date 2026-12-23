@@ -13,6 +13,7 @@ import (
 	"gooru.local/cmd/gooru/display"
 	"gooru.local/gooru"
 	"gooru.local/internal/serve"
+	"gooru.local/internal/smartsearch"
 )
 
 var (
@@ -57,7 +58,7 @@ func commandUsesConfiguredClient(cmd *cobra.Command) bool {
 	// boundary or do not need the application client at all. In particular, user
 	// management must not run the full client pre-run: that path applies schema
 	// and protected-storage migrations before the dedicated auth-store checks.
-	if cmd.Name() == "init" || cmd.Name() == "serve" || cmd.Name() == "version" {
+	if cmd.Name() == "init" || cmd.Name() == "serve" || cmd.Name() == "version" || cmd.Name() == smartsearch.Command {
 		return false
 	}
 	path := cmd.CommandPath()

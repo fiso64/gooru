@@ -78,7 +78,7 @@ test('token search bar builds grouped OR queries and saves them', async ({ page 
   await search.pressSequentially('-(bird|fish');
   await search.press('Enter');
   await expect.poll(() => fileQueries.at(-1)).toBe('cat | -(bird | fish)');
-  await expect(page.locator('.searchbar-op.neg')).toHaveText('−(');
+  await expect(page.locator('.searchbar-op.neg')).toHaveText(['−(', ')']);
 
   await page.getByRole('button', { name: 'Save current search' }).click();
   const dialog = page.getByRole('dialog');
@@ -179,6 +179,78 @@ test('selected pills are wrapped by ( and removed together', async ({ page }) =>
   await expect(page.locator('.searchbar-pill, .searchbar-op')).toHaveCount(0);
 });
 
+test('a minus typed before a tag or group excludes it when the cursor leaves', async ({ page }) => {
+  const { fileQueries } = await mockApp(page, 'default');
+  const search = page.getByLabel('Search library');
+  await search.click();
+  await search.pressSequentially('a b (c | d');
+  await search.press('Enter');
+  await expect.poll(() => fileQueries.at(-1)).toBe('a b (c | d)');
+
+  // Moving on, past the group.
+  await search.press('Home');
+  await search.press('ArrowRight');
+  await search.press('ArrowRight');
+  await search.pressSequentially('-');
+  await search.press('ArrowRight');
+  await expect.poll(() => fileQueries.at(-1)).toBe('a b -(c | d)');
+  await expect(search).toHaveValue('');
+
+  // Leaving the search bar.
+  await search.press('Home');
+  await search.pressSequentially('-');
+  await search.blur();
+  await expect.poll(() => fileQueries.at(-1)).toBe('-a b -(c | d)');
+
+  // Clicking elsewhere in the bar.
+  await search.click();
+  await search.press('Home');
+  await search.press('ArrowRight');
+  await search.pressSequentially('-');
+  const last = (await page.locator('.searchbar-op').last().boundingBox())!;
+  await page.mouse.click(last.x + last.width - 2, last.y + last.height / 2 );
+  await expect.poll(() => fileQueries).toContain('-a -b -(c | d)');
+
+  // A completion chosen after the minus is added instead.
+  await page.route('**/api/v1/search/suggestions?**', async (route) => route.fulfill({
+    contentType: 'application/json',
+    body: JSON.stringify({ items: [], meta_tags: [{ name: 'tagged', syntax: '@tagged', hint: 'has tags', requires_value: false }] })
+  }));
+  await page.keyboard.press('Control+a');
+  await page.keyboard.press('Backspace');
+  await search.pressSequentially('e');
+  await search.press('Enter');
+  await search.press('Home');
+  await search.pressSequentially('-');
+  await page.getByRole('option', { name: /@tagged/ }).click();
+  await expect.poll(() => fileQueries.at(-1)).toBe('-@tagged e');
+
+  // Escape drops the minus.
+  await page.keyboard.press('Control+a');
+  await page.keyboard.press('Backspace');
+  await search.pressSequentially('e');
+  await search.press('Enter');
+  await search.press('Home');
+  await search.pressSequentially('-');
+  await search.press('Escape');
+  await expect(search).toHaveValue('');
+  await expect(page.locator('.searchbar-pill.neg')).toHaveCount(0);
+});
+
+test('selecting an excluded tag is visible', async ({ page }) => {
+  await mockApp(page, 'default');
+  const search = page.getByLabel('Search library');
+  await search.click();
+  await search.pressSequentially('a -b');
+  await search.press('Enter');
+  const pill = page.locator('.searchbar-pill.neg');
+  const background = () => pill.evaluate((element) => getComputedStyle(element).backgroundColor);
+  const before = await background();
+  await search.press('Shift+ArrowLeft');
+  await expect(pill).toHaveClass(/is-selected/);
+  expect(await background()).not.toBe(before);
+});
+
 test('ctrl+arrows move between pills and ctrl+shift+arrows select them', async ({ page }) => {
   const { fileQueries } = await mockApp(page, 'default');
   const search = page.getByLabel('Search library');
@@ -247,4 +319,25 @@ test('booru text search highlights operators and auto-pairs parentheses', async 
   await page.locator('.booru-sidebar').getByRole('button', { name: 'Pets', exact: true }).click();
   await expect(input).toHaveValue('(cat | dog) -work');
   await expect(highlight.locator('.qh-op')).toHaveText(['(', '|', ')']);
+});
+
+test('an invalid search is reported at once, and a failing server is asked again', async ({ page }) => {
+  await mockApp(page, 'default');
+  const requests: string[] = [];
+  await page.route('**/api/v1/files?**', (route) => {
+    const query = new URL(route.request().url()).searchParams.get('query') ?? '';
+    requests.push(query);
+    return query === '@cat'
+      ? route.fulfill({ status: 400, json: { error: { code: 'invalid_query', message: 'unsupported meta-tag @cat' } } })
+      : route.fulfill({ status: 503, json: { error: { code: 'service_unavailable', message: 'busy' } } });
+  });
+  const search = page.getByLabel('Search library');
+  await search.fill('@cat');
+  await search.press('Enter');
+  await expect(page.getByText('unsupported meta-tag @cat')).toBeVisible({ timeout: 900 });
+
+  await search.press('Backspace');
+  await search.fill('dog');
+  await search.press('Enter');
+  await expect.poll(() => requests.filter((query) => query === 'dog').length).toBeGreaterThan(1);
 });

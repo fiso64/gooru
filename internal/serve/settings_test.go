@@ -178,6 +178,28 @@ func TestUpdateIsAtomicAndDropsValuesThatChangeNothing(t *testing.T) {
 	}
 }
 
+func TestSmartSearchIsOfferedUntilAnswered(t *testing.T) {
+	const name = "smart_search.enabled"
+	c, _, memory := mustConfiguration(t, "", nil)
+	if !c.unanswered(name) {
+		t.Fatal("a new server does not ask")
+	}
+	if err := c.Update(change(name, "false")); err != nil || memory.values[name] != "false" || c.unanswered(name) {
+		t.Fatalf("no is not remembered: %v %v", err, memory.values)
+	}
+	if c, _, _ := mustConfiguration(t, "", memory.values); c.unanswered(name) {
+		t.Fatal("asks again after a restart")
+	}
+	for _, yaml := range []string{"smart_search: {enabled: false}\n", "server: {settings_policy: config_only}\n"} {
+		if c, _, _ := mustConfiguration(t, yaml, nil); c.unanswered(name) {
+			t.Fatalf("asks despite %s", yaml)
+		}
+	}
+	if (*Configuration)(nil).unanswered(name) {
+		t.Fatal("asks without settings")
+	}
+}
+
 func TestUpdateRejectsUnusableValues(t *testing.T) {
 	c, _, memory := mustConfiguration(t, "", nil)
 	for name, value := range map[string]string{

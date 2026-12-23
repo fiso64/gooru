@@ -17,6 +17,7 @@ import type {
   SavedSearchesResponse,
   SettingChange,
   SettingsResponse,
+  SmartSearchStatus,
   SuggestionsResponse,
   TagListResponse,
   TagMutationOperation,
@@ -40,6 +41,12 @@ export class ApiError extends Error {
     this.status = status;
     this.code = code;
   }
+}
+
+/** Whether a failed query is worth repeating. The server's rejection of a request stays the same. */
+export function retryQuery(failures: number, error: unknown): boolean {
+  const rejected = error instanceof ApiError && error.status >= 400 && error.status < 500 && error.status !== 408 && error.status !== 429;
+  return !rejected && failures < 3;
 }
 
 let unauthorizedHandler: (() => void) | undefined;
@@ -98,6 +105,11 @@ export class ApiClient {
     return this.unwrap(
       this.client.PATCH('/settings', { params: { header: this.csrfHeaderParam('PATCH') }, body: { changes } })
     );
+  }
+
+  /** Deletes the model and the index; smart search must be off. */
+  async deleteSmartSearchData(): Promise<SmartSearchStatus> {
+    return this.unwrap(this.client.DELETE('/smart-search', { params: { header: this.csrfHeaderParam('DELETE') } }));
   }
 
   async listFiles(params: ListFilesParams = {}): Promise<FileListResponse> {
@@ -189,8 +201,8 @@ export class ApiClient {
     return this.unwrap(this.client.GET('/tags/namespaces'));
   }
 
-  async listTags(counts = true, limit = 200): Promise<TagListResponse> {
-    return this.unwrap(this.client.GET('/tags', { params: { query: { counts, limit } } }));
+  async listTags(counts = true, limit = 200, unlisted = false): Promise<TagListResponse> {
+    return this.unwrap(this.client.GET('/tags', { params: { query: { counts, limit, unlisted } } }));
   }
 
   async listSavedSearches(): Promise<SavedSearchesResponse> {

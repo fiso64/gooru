@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { onMount, untrack, type Snippet } from 'svelte';
+  import { onMount, tick, untrack, type Snippet } from 'svelte';
   import Icon from './Icon.svelte';
   import TextDocument from './TextDocument.svelte';
   import VolumeControl from './VolumeControl.svelte';
@@ -9,9 +9,11 @@
   import { matchesShortcut, matchesShortcutCode, matchesShortcutModifiers, isEditableShortcutTarget, isInteractiveShortcutTarget } from '$lib/utils/keyboard';
   import { hasBlockingModal } from '$lib/utils/modal';
   import { isEmptyViewerTagShortcut } from '$lib/utils/viewerTagKeyRouting';
-  import { isTextMedia, preserveNativeViewerSize, type ViewerStageMedia } from '$lib/utils/media';
+  import { isAnimatedGif, isTextMedia, preserveNativeViewerSize, type ViewerStageMedia } from '$lib/utils/media';
+  import { gridThumbnail } from '$lib/utils/gridThumbnails';
+  import { pendingViewerFrame, preloadViewerMediaSource, preparedViewerFrame } from '$lib/utils/viewerPreload';
   import { recordViewerPresentation, recordViewerRequest } from '$lib/utils/viewerPerformance';
-  import { normalizeViewerRotation, pointOnRotated, rotateViewer, viewerGeometry, viewerMediaStyle, type ViewerConfiguredFitMode, type ViewerFitMode } from '$lib/utils/viewer';
+  import { normalizeViewerRotation, pointOnRotated, rotateViewer, stillGeometry, viewerGeometry, viewerMediaStyle, type ViewerConfiguredFitMode, type ViewerFitMode } from '$lib/utils/viewer';
 
   let {
     file,
@@ -36,6 +38,7 @@
     onToggleComic,
     onComicPageSelect,
     onPresented,
+    placeholderSource = '',
     editor
   } = $props<{
     file: ViewerStageMedia;
@@ -60,6 +63,8 @@
     onToggleComic?: () => void;
     onComicPageSelect?: (index: number) => void;
     onPresented?: (source: string) => void;
+    /** A small still picture of the file, shown until the file itself is ready. */
+    placeholderSource?: string;
     /** Takes the place of a text file while it is edited. */
     editor?: Snippet;
   }>();
@@ -81,12 +86,27 @@
   let freezeCanvasElement = $state<HTMLCanvasElement | undefined>();
   let freezeVisible = $state(false);
   let frozenStyle = $state('');
-  let freezeGeneration = 0;
+  // The canvas shows the requested file already, at its place, instead of the previous one.
+  let frameLive = $state(false);
+  let frameSharp = $state(false);
+  // The still fades into the video, which starts with another frame.
+  let frameLeaving = $state(false);
+  let stillTimer: ReturnType<typeof setTimeout> | undefined;
+  let leavingTimer: ReturnType<typeof setTimeout> | undefined;
+  let connectionLost = $state(false);
+  let retryTimer: ReturnType<typeof setTimeout> | undefined;
+  let retries = 0;
+  let resumeAt = 0;
+  let requestedAt = 0;
+  let presentedGeneration = 0;
   let videoElement = $state<HTMLVideoElement | undefined>();
   let audioElement = $state<HTMLAudioElement | undefined>();
   let textDocument = $state<TextDocument | undefined>();
   let displayedFile = $state<ViewerStageMedia | undefined>();
   let displayedImageSource = $state('');
+  // The preloader still downloads this image. Asking for it again would download it twice.
+  let imageHeld = $state(false);
+  let downloadedImage = $state('');
   let waitingForTarget = $state(false);
   let mediaError = $state('');
   let waitingTimer: ReturnType<typeof setTimeout> | undefined;
@@ -127,6 +147,7 @@
 
   const renderedFile = $derived(displayedFile ?? file);
   const renderedImageSource = $derived(displayedFile ? displayedImageSource : imageSource);
+  const imageAddress = $derived(downloadedImage || renderedImageSource);
   const videoProgress = $derived(videoLength > 0 ? Math.min(100, Math.max(0, (videoTime / videoLength) * 100)) : 0);
   const comicProgress = $derived(comicPages > 0 ? Math.min(100, Math.max(0, ((comicPage + 1) / comicPages) * 100)) : 0);
   const playbackControlsActive = $derived(renderedFile.media_kind === 'video' || comicEntered);
@@ -220,6 +241,9 @@
       if (cursorIdleTimer) clearTimeout(cursorIdleTimer);
       if (fitModeFeedbackTimer) clearTimeout(fitModeFeedbackTimer);
       if (waitingTimer) clearTimeout(waitingTimer);
+      clearTimeout(stillTimer);
+      clearTimeout(leavingTimer);
+      clearTimeout(retryTimer);
     };
   });
 
@@ -240,7 +264,127 @@
     clearWaitingTimer();
     waitingTimer = setTimeout(() => {
       if (generation === transitionGeneration) waitingForTarget = true;
-    }, 200);
+    }, frameLive ? 700 : 300);
+  }
+
+  function rendersAsImage(target: ViewerStageMedia) {
+    return viewerSupportsFile(target) && target.media_kind !== 'video' && target.media_kind !== 'audio' && !target.media_type.startsWith('audio/') && !isTextMedia(target);
+  }
+
+  /** The device pixels that a file can take up here. */
+  export function frameBox() {
+    const inset = isFullscreen ? 0 : 36;
+    const dpr = Math.max(1, Math.min(2, window.devicePixelRatio || 1));
+    const width = Math.max(1, Math.round((stageWidth - inset * 2) * dpr));
+    const height = Math.max(1, Math.round((stageHeight - inset * 2) * dpr));
+    return quarterTurn ? { width: height, height: width } : { width, height };
+  }
+
+  function hideFrame() {
+    clearTimeout(leavingTimer);
+    frameLeaving = false;
+    freezeVisible = false;
+    frameLive = false;
+    frameSharp = false;
+  }
+
+  type Picture = { image: CanvasImageSource; pixelWidth: number; pixelHeight: number; width: number; height: number };
+
+  function showPicture(picture: Picture, sharp: boolean) {
+    const canvas = freezeCanvasElement;
+    const context = canvas?.getContext('2d');
+    if (!canvas || !context) return false;
+    clearTimeout(leavingTimer);
+    frameLeaving = false;
+    canvas.width = picture.pixelWidth;
+    canvas.height = picture.pixelHeight;
+    context.drawImage(picture.image, 0, 0, canvas.width, canvas.height);
+    intrinsicWidth = picture.width;
+    intrinsicHeight = picture.height;
+    frameLive = true;
+    frameSharp = sharp;
+    freezeVisible = true;
+    return true;
+  }
+
+  function preparedPicture(fileID: string, source: string): Picture | undefined {
+    const frame = preparedViewerFrame(fileID, source);
+    return frame && { image: frame.bitmap, pixelWidth: frame.bitmap.width, pixelHeight: frame.bitmap.height, width: frame.width, height: frame.height };
+  }
+
+  function storedSize(target: ViewerStageMedia) {
+    return {
+      width: target.metadata?.image_width ?? target.metadata?.video_width ?? 0,
+      height: target.metadata?.image_height ?? target.metadata?.video_height ?? 0
+    };
+  }
+
+  function installMetadataGeometry(target: ViewerStageMedia) {
+    const { width, height } = storedSize(target);
+    if (width <= 0 || height <= 0) return;
+    intrinsicWidth = width;
+    intrinsicHeight = height;
+  }
+
+  /** Shows a small picture of the file at the place and size that the file will have. */
+  function showStill(target: ViewerStageMedia) {
+    // Comic pages have no picture of their own.
+    if (!placeholderSource) return false;
+    const grid = gridThumbnail(target.id);
+    const still = (target.media_kind === 'video' ? preparedPicture(target.id, target.media_urls.preview) : undefined)
+      ?? preparedPicture(target.id, placeholderSource)
+      ?? (grid && { image: grid, pixelWidth: grid.naturalWidth, pixelHeight: grid.naturalHeight, width: grid.naturalWidth, height: grid.naturalHeight });
+    return Boolean(still) && showPicture({ ...still!, ...stillGeometry(storedSize(target), still!) }, false);
+  }
+
+  function loadStill(target: ViewerStageMedia, source: string, generation: number) {
+    if (!source || !placeholderSource) return;
+    void preloadViewerMediaSource(target, source, { still: true, frameBox: frameBox() }).then(() => {
+      if (generation === transitionGeneration && generation !== presentedGeneration && !frameSharp && (!mediaError || connectionLost)) showStill(target);
+    }).catch(() => undefined);
+  }
+
+  /** A video usually starts at once. Its still, from later in the video, would only flash by. */
+  function awaitVideo(target: ViewerStageMedia, generation: number) {
+    stillTimer = setTimeout(() => {
+      if (generation !== transitionGeneration || generation === presentedGeneration || frameSharp) return;
+      if (!showStill(target)) loadStill(target, placeholderSource, generation);
+      loadStill(target, target.media_urls.preview, generation);
+    }, 250);
+  }
+
+  function takeDownload(target: ViewerStageMedia, source: string, generation: number) {
+    const image = rendersAsImage(target);
+    // Everything from the server goes through the preloader, so that it can show again
+    // later without another download. Files that are not uploaded yet are here already.
+    if (image && source && !source.startsWith('blob:')) {
+      void preloadViewerMediaSource(target, source, { current: true, frameBox: frameBox() }).catch(() => undefined);
+    }
+    const running = image ? pendingViewerFrame(target.id, source) : undefined;
+    imageHeld = Boolean(running);
+    downloadedImage = image ? preparedViewerFrame(target.id, source)?.url ?? '' : '';
+    if (!running) return;
+    const finish = () => {
+      if (generation !== transitionGeneration) return;
+      const picture = preparedPicture(target.id, source);
+      if (picture) {
+        downloadedImage = preparedViewerFrame(target.id, source)?.url ?? '';
+        connectionLost = false;
+        if (showPicture(picture, true)) announceFrame(generation, source);
+      }
+      imageHeld = false;
+    };
+    void running.then(finish);
+  }
+
+  function announceFrame(generation: number, source: string) {
+    clearWaitingTimer();
+    waitingForTarget = false;
+    requestAnimationFrame(() => {
+      if (generation !== transitionGeneration) return;
+      recordViewerPresentation(generation);
+      onPresented?.(source);
+    });
   }
 
   $effect(() => {
@@ -251,6 +395,13 @@
     return untrack(() => {
     const generation = ++transitionGeneration;
     recordViewerRequest(generation);
+    requestedAt = performance.now();
+    clearTimeout(stillTimer);
+    clearTimeout(retryTimer);
+    connectionLost = false;
+    retries = 0;
+    resumeAt = 0;
+    takeDownload(targetFile, targetImageSource, generation);
     clearWaitingTimer();
     waitingForTarget = false;
     mediaError = viewerSupportsFile(targetFile) ? '' : unsupportedViewerMessage(targetFile);
@@ -259,29 +410,38 @@
       displayedFile = targetFile;
       displayedImageSource = targetImageSource;
       if (!viewerSupportsFile(targetFile)) {
-        freezeGeneration += 1;
-        freezeVisible = false;
+        hideFrame();
         intrinsicWidth = 0;
         intrinsicHeight = 0;
         return;
       }
+      if (targetFile.media_kind === 'video') awaitVideo(targetFile, generation);
+      else if (rendersAsImage(targetFile) && !showStill(targetFile)) loadStill(targetFile, placeholderSource, generation);
       armWaitingTimer(generation);
       return () => { if (generation === transitionGeneration) clearWaitingTimer(); };
     }
     if (displayedFile.id === targetFile.id && displayedImageSource === targetImageSource) return;
 
-    const rendersImage = viewerSupportsFile(targetFile) && targetFile.media_kind !== 'video' && targetFile.media_kind !== 'audio' && !targetFile.media_type.startsWith('audio/') && !isTextMedia(targetFile);
-    if (rendersImage) {
-      // Once rapid navigation has frozen a committed frame, keep that exact snapshot until the
-      // latest requested target is presentable. Re-freezing from an in-flight <img> can capture
-      // obsolete pixels using newer geometry and reintroduce the #170 stretch/overlap artifact.
-      if (!freezeVisible) freezePresentedImage();
-      const metadataWidth = targetFile.metadata?.image_width ?? 0;
-      const metadataHeight = targetFile.metadata?.image_height ?? 0;
-      if (metadataWidth > 0 && metadataHeight > 0) {
-        intrinsicWidth = metadataWidth;
-        intrinsicHeight = metadataHeight;
-      }
+    const sameFile = displayedFile.id === targetFile.id;
+    const rendersImage = rendersAsImage(targetFile);
+    const video = viewerSupportsFile(targetFile) && targetFile.media_kind === 'video';
+    // A frame that was prepared from the file itself, or else a still of another file than this one.
+    const prepared = rendersImage || video ? preparedPicture(targetFile.id, video ? targetFile.media_urls.content : targetImageSource) : undefined;
+    const framed = prepared ? showPicture(prepared, true) : rendersImage && !sameFile && showStill(targetFile);
+    if (!framed) {
+      if (rendersImage || video) {
+        // Once rapid navigation has frozen a committed frame, keep that exact snapshot until the
+        // latest requested target is presentable. Re-freezing from an in-flight <img> can capture
+        // obsolete pixels using newer geometry and reintroduce the #170 stretch/overlap artifact.
+        if (!freezeVisible) freezePresentedMedia();
+        else if (frameLive) {
+          frozenStyle = visualStyle;
+          frameLive = false;
+          frameSharp = false;
+          frameLeaving = false;
+        }
+        installMetadataGeometry(targetFile);
+      } else hideFrame();
     }
 
     // Speculative media preload must never gate navigation. The actual video/audio element owns
@@ -292,13 +452,15 @@
     if (!viewerSupportsFile(targetFile)) {
       clearWaitingTimer();
       waitingForTarget = false;
-      freezeGeneration += 1;
-      freezeVisible = false;
+      hideFrame();
       intrinsicWidth = 0;
       intrinsicHeight = 0;
       return;
     }
-    armWaitingTimer(generation);
+    if (framed && frameSharp && rendersImage) announceFrame(generation, targetImageSource);
+    else armWaitingTimer(generation);
+    if (video) awaitVideo(targetFile, generation);
+    else if (rendersImage && !framed && !sameFile) loadStill(targetFile, placeholderSource, generation);
     return () => { if (generation === transitionGeneration) clearWaitingTimer(); };
     });
   });
@@ -306,13 +468,13 @@
   $effect(() => {
     const nextFile = renderedFile;
     renderedImageSource;
-    const rendersImage = viewerSupportsFile(nextFile) && nextFile.media_kind !== 'video' && nextFile.media_kind !== 'audio' && !nextFile.media_type.startsWith('audio/') && !isTextMedia(nextFile);
-    // Image transitions install target metadata geometry while the presentation shield preserves old pixels separately.
-    // Non-image media waits for its own metadata path and starts with no image geometry.
-    if (!rendersImage) {
+    // Pictures install the size that the metadata tells while the canvas covers them.
+    // Other media waits for its own metadata, unless a still picture shows in its place.
+    untrack(() => {
+      if (rendersAsImage(nextFile) || frameLive) return;
       intrinsicWidth = 0;
       intrinsicHeight = 0;
-    }
+    });
     zoom = 1;
     panX = 0;
     panY = 0;
@@ -327,10 +489,11 @@
     }
   });
 
-  function freezePresentedImage() {
-    const image = imageElement;
+  function freezePresentedMedia() {
+    const media = imageElement ?? videoElement;
     const canvas = freezeCanvasElement;
-    if (!image || !canvas || image.naturalWidth <= 0 || image.naturalHeight <= 0 || geometry.width <= 0 || geometry.height <= 0) return;
+    const ready = media instanceof HTMLVideoElement ? media.readyState >= 2 : media && media.naturalWidth > 0;
+    if (!media || !ready || !canvas || geometry.width <= 0 || geometry.height <= 0) return;
 
     const dpr = Math.max(1, Math.min(2, window.devicePixelRatio || 1));
     canvas.width = Math.max(1, Math.round(geometry.width * dpr));
@@ -340,22 +503,23 @@
     try {
       context.clearRect(0, 0, canvas.width, canvas.height);
       context.imageSmoothingEnabled = scaling !== 'nearest';
-      context.drawImage(image, 0, 0, canvas.width, canvas.height);
+      context.drawImage(media, 0, 0, canvas.width, canvas.height);
     } catch {
       return;
     }
 
     frozenStyle = visualStyle;
-    freezeGeneration += 1;
+    frameLive = false;
+    frameSharp = false;
     freezeVisible = true;
   }
 
   function imageMatchesCurrentSource(image: HTMLImageElement) {
-    if (!renderedImageSource) return false;
+    if (!imageAddress) return false;
     try {
-      return image.currentSrc === new URL(renderedImageSource, document.baseURI).href;
+      return image.currentSrc === new URL(imageAddress, document.baseURI).href;
     } catch {
-      return image.currentSrc === renderedImageSource;
+      return image.currentSrc === imageAddress;
     }
   }
 
@@ -369,29 +533,82 @@
     clearWaitingTimer();
     waitingForTarget = false;
     mediaError = '';
+    connectionLost = false;
     // Keep the frozen old pixels until the next paint after the *latest* target load. Stale
     // completions from sources superseded by rapid navigation must never release the freeze.
-    requestAnimationFrame(() => {
+    const reveal = () => requestAnimationFrame(() => {
       if (generation !== transitionGeneration || !imageMatchesCurrentSource(image)) return;
-      freezeGeneration += 1;
-      freezeVisible = false;
+      presentedGeneration = generation;
+      hideFrame();
       recordViewerPresentation(generation);
       onPresented?.(source);
     });
+    if (!frameLive) {
+      reveal();
+      return;
+    }
+    // The file shows already. Painting a large original holds back the frames after it, so
+    // someone who steps on quickly must not have to wait for one.
+    const settle = frameSharp && !isAnimatedGif(renderedFile) ? 150 - (performance.now() - requestedAt) : 0;
+    setTimeout(() => {
+      if (generation !== transitionGeneration || !imageMatchesCurrentSource(image)) return;
+      image.decode().then(reveal, reveal);
+    }, Math.max(0, settle));
   }
 
   function syncImageError(event: Event) {
     const image = event.currentTarget;
     if (!(image instanceof HTMLImageElement) || !imageMatchesCurrentSource(image)) return;
-    // A failed/unsupported latest target has no paint event that can release the frozen frame.
-    // End this handoff explicitly so stale pixels never stand in for the current file.
+    void mediaFailed(renderedImageSource);
+  }
+
+  const mediaMissing = 'Media file could not be loaded. It may be missing from disk.';
+
+  /** Tells a file that cannot be shown from a server that does not answer. */
+  async function serverAnswers(source: string) {
+    if (source.startsWith('blob:')) return true;
+    try {
+      const response = await fetch(source, { headers: { Range: 'bytes=0-0' } });
+      void response.body?.cancel();
+      return ![502, 503, 504].includes(response.status);
+    } catch {
+      return false;
+    }
+  }
+
+  async function mediaFailed(source: string) {
+    const generation = transitionGeneration;
+    const target = renderedFile;
+    const answers = await serverAnswers(source);
+    if (generation !== transitionGeneration) return;
     clearWaitingTimer();
+    clearTimeout(stillTimer);
     waitingForTarget = false;
-    mediaError = 'Media file could not be loaded. It may be missing from disk.';
-    freezeGeneration += 1;
-    freezeVisible = false;
-    intrinsicWidth = 0;
-    intrinsicHeight = 0;
+    mediaError = answers ? mediaMissing : '';
+    connectionLost = !answers;
+    // The previous file never stands in for the current one, but a still of the file itself may stay.
+    if (answers || !frameLive) {
+      hideFrame();
+      intrinsicWidth = 0;
+      intrinsicHeight = 0;
+      if (!answers) showStill(target);
+    }
+    if (!answers) retryTimer = setTimeout(retryMedia, Math.min(15000, 2000 * 2 ** retries++));
+  }
+
+  async function retryMedia() {
+    clearTimeout(retryTimer);
+    if (!connectionLost) return;
+    const generation = transitionGeneration;
+    const playable = videoElement ?? audioElement;
+    if (playable) {
+      playable.load();
+      return;
+    }
+    // Without an address in between, the image would not load the same one again.
+    imageHeld = true;
+    await tick();
+    if (generation === transitionGeneration) takeDownload(renderedFile, renderedImageSource, generation);
   }
 
   function syncTextPresented() {
@@ -424,6 +641,9 @@
     clearWaitingTimer();
     waitingForTarget = false;
     mediaError = '';
+    connectionLost = false;
+    if (resumeAt > 0) media.currentTime = resumeAt;
+    resumeAt = 0;
     recordViewerPresentation(generation);
     onPresented?.(renderedImageSource);
   }
@@ -474,12 +694,37 @@
     if (media instanceof HTMLAudioElement) markPlayablePresented(media);
   }
 
+  function syncVideoFrame() {
+    syncVideo();
+    const video = videoElement;
+    const generation = transitionGeneration;
+    if (!video || !playableMatchesCurrentSource(video)) return;
+    // Too late for a still to help.
+    clearTimeout(stillTimer);
+    presentedGeneration = generation;
+    // A prepared first frame looks like the video itself, which plays already: holding it
+    // any longer would make the video stall and then jump.
+    if (!frameLive || frameSharp) {
+      hideFrame();
+      return;
+    }
+    let shown = false;
+    const show = () => {
+      if (shown || generation !== transitionGeneration) return;
+      shown = true;
+      frameLeaving = true;
+      leavingTimer = setTimeout(hideFrame, 160);
+    };
+    // The data is there before the picture is on the screen.
+    if (typeof video.requestVideoFrameCallback === 'function') video.requestVideoFrameCallback(show);
+    requestAnimationFrame(() => requestAnimationFrame(show));
+  }
+
   function syncPlayableError(event: Event) {
     const media = event.currentTarget;
     if (!(media instanceof HTMLMediaElement) || !playableMatchesCurrentSource(media)) return;
-    clearWaitingTimer();
-    waitingForTarget = false;
-    mediaError = 'Media file could not be loaded. It may be missing from disk.';
+    if (media.currentTime > 0) resumeAt = media.currentTime;
+    void mediaFailed(renderedFile.media_urls.content);
   }
 
   function revealPlaybackControls() {
@@ -937,7 +1182,7 @@
   }
 </script>
 
-<svelte:window onkeydown={handleViewerKeydown} />
+<svelte:window onkeydown={handleViewerKeydown} ononline={() => void retryMedia()} />
 
 <!-- Pointer motion only tracks fullscreen cursor idleness; keyboard viewer controls are handled globally. -->
 <!-- svelte-ignore a11y_no_static_element_interactions -->
@@ -958,20 +1203,30 @@
     onlostpointercapture={losePanDragCapture}
   >
     <div class="viewer-pan-surface" style={panSurfaceStyle}>
+      <canvas
+        bind:this={freezeCanvasElement}
+        data-shows={frameLive ? (frameSharp ? 'requested' : 'placeholder') : 'previous'}
+        class="viewer-image-freeze"
+        class:visible={freezeVisible}
+        class:leaving={frameLeaving}
+        style={frameLive ? visualStyle : frozenStyle}
+        aria-hidden="true"
+      ></canvas>
       {#if renderedFile.viewer_support !== 'unsupported_media_type'}
       {#if renderedFile.media_kind === 'video'}
         <!-- svelte-ignore a11y_media_has_caption -->
         <video
           bind:this={videoElement}
           class="viewer-visual-media"
+          class:viewer-image-concealed={freezeVisible && !frameLive}
           style={visualStyle}
           src={renderedFile.media_urls.content}
-          poster={renderedFile.media_urls.preview}
           preload="auto"
           autoplay
           loop
           onclick={(event) => { void togglePlayback(); restoreStageFocusAfterPointer(event); }}
           onloadedmetadata={syncVideoPresented}
+          onloadeddata={syncVideoFrame}
           oncanplay={syncVideo}
           onerror={syncPlayableError}
           ontimeupdate={syncVideo}
@@ -985,19 +1240,13 @@
           <audio bind:this={audioElement} src={renderedFile.media_urls.content} controls preload="auto" onvolumechange={(event) => setVolume(event.currentTarget.volume, event.currentTarget.muted)} onloadedmetadata={syncAudioPresented} onerror={syncPlayableError}></audio>
         </div>
       {:else if !textShown}
-        <canvas
-          bind:this={freezeCanvasElement}
-          class="viewer-image-freeze"
-          class:visible={freezeVisible}
-          style={frozenStyle}
-          aria-hidden="true"
-        ></canvas>
         <img
           bind:this={imageElement}
           class="viewer-visual-media"
           class:viewer-image-concealed={freezeVisible}
           style={visualStyle}
-          src={renderedImageSource}
+          src={imageHeld ? undefined : imageAddress}
+          data-source={renderedImageSource}
           alt={renderedFile.name}
           draggable={false}
           onload={syncImage}
@@ -1061,9 +1310,14 @@
     </div>
   {/if}
 
-  {#if waitingForTarget}<div class="viewer-loading-indicator" role="status" aria-live="polite">Loading media…</div>{/if}
-  {#if mediaError}<div class="viewer-media-error" role="alert">{mediaError}</div>{/if}
-  {#if navigationError}<div class="viewer-media-error" role="alert">Unable to navigate: {navigationError}</div>{/if}
+  {#if waitingForTarget}<div class="viewer-notice" role="status" aria-live="polite"><span class="viewer-notice-spinner" aria-hidden="true"></span>Loading…</div>{/if}
+  {#if connectionLost}
+    <div class="viewer-notice" role="alert">No connection to the server. Trying again… <button type="button" onclick={() => void retryMedia()}>Try now</button></div>
+  {:else if mediaError}
+    <div class="viewer-media-error" role="alert">{mediaError}</div>
+  {:else if navigationError}
+    <div class="viewer-notice" role="alert">Can't move to other files: {navigationError}</div>
+  {/if}
   {#if fitModeFeedback}<div class="viewer-mode-feedback" role="status" aria-live="polite">{fitModeFeedback}</div>{/if}
 
   {#if !editor}
@@ -1147,6 +1401,17 @@
     display: block;
   }
 
+  .viewer-image-freeze.leaving {
+    opacity: 0;
+    transition: opacity 150ms ease;
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    .viewer-image-freeze.leaving {
+      transition: none;
+    }
+  }
+
   :global(.viewer-stage .viewer-visual-media.viewer-image-concealed) {
     visibility: hidden;
   }
@@ -1162,7 +1427,55 @@
     opacity: 0.58;
   }
 
-  .viewer-loading-indicator,
+  /* Out of the way of the picture, which may show already. */
+  .viewer-notice {
+    position: absolute;
+    z-index: 5;
+    left: 50%;
+    top: 12px;
+    transform: translateX(-50%);
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    max-width: calc(100% - 24px);
+    padding: 7px 12px;
+    border-radius: 999px;
+    background: rgba(0, 0, 0, 0.76);
+    color: #fff;
+    font: 500 12px/1.3 var(--font-ui, inherit);
+    pointer-events: none;
+  }
+
+  .viewer-notice button {
+    padding: 0;
+    border: 0;
+    background: none;
+    color: inherit;
+    font: inherit;
+    text-decoration: underline;
+    white-space: nowrap;
+    cursor: pointer;
+    pointer-events: auto;
+  }
+
+  /* The toolbar is at the top there. */
+  @media (max-width: 900px) {
+    .viewer-notice {
+      top: auto;
+      bottom: 12px;
+      width: max-content;
+    }
+  }
+
+  .viewer-notice-spinner {
+    width: 10px;
+    height: 10px;
+    border: 1.5px solid rgba(255, 255, 255, 0.8);
+    border-top-color: transparent;
+    border-radius: 50%;
+    animation: g-spin 0.9s linear infinite;
+  }
+
   .viewer-media-error {
     position: absolute;
     z-index: 5;

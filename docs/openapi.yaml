@@ -1302,6 +1302,13 @@ paths:
             default: 200
             minimum: 0
             maximum: 500
+        - name: unlisted
+          in: query
+          required: false
+          description: Whether to include the tags of the namespaces in `ui.unlisted_namespaces`.
+          schema:
+            type: boolean
+            default: false
       responses:
         "200":
           description: Tags, optionally with counts.
@@ -1409,6 +1416,7 @@ paths:
   /search/suggestions:
     post:
       summary: Return search suggestions with free-form query state in the request body.
+      description: A leading `-`, which excludes a tag, is allowed. Tags are returned without it.
       security:
         - sessionAuth: []
       requestBody:
@@ -1438,7 +1446,7 @@ paths:
           required: false
           schema:
             type: string
-          description: Current token prefix. Use namespace:value prefixes such as `kind:` for value suggestions.
+          description: Current token prefix. Tags in `ui.unlisted_namespaces` are only found with their namespace. Use namespace:value prefixes such as `kind:` for value suggestions.
         - name: existing
           in: query
           required: false
@@ -1584,6 +1592,47 @@ paths:
           $ref: "#/components/responses/Forbidden"
         "404":
           $ref: "#/components/responses/NotFound"
+  /smart-search:
+    get:
+      summary: Get the state of smart search.
+      description: Reports how many files smart search knows, and what its background job does. Searches use the `@smart:` and `@similar_to:` terms of the file query; matches are ordered by similarity instead of `sort` and `order`, and end after 300 files. While the model is missing or does not run, such a query fails with 503 and the code `smart_search_unavailable`.
+      security:
+        - sessionAuth: []
+      responses:
+        "200":
+          description: State of smart search.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/SmartSearchStatusResponse"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+    delete:
+      summary: Delete the model and the index of smart search.
+      description: Only possible while smart search is turned off. Turning it on again downloads the model and looks at every file anew.
+      security:
+        - sessionAuth: []
+      parameters:
+        - $ref: "#/components/parameters/CSRF"
+      responses:
+        "200":
+          description: State of smart search after the deletion.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/SmartSearchStatusResponse"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "409":
+          description: Smart search is turned on.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
   /maintenance-jobs:
     get:
       summary: List manually runnable maintenance jobs.
@@ -1739,7 +1788,7 @@ paths:
   /operations/cancel-all:
     delete:
       summary: Cancel all visible active durable background operations.
-      description: Cancels every visible pending or running durable operation. Terminal history and hidden implementation operations are not affected.
+      description: Cancels every visible pending or running durable operation. Jobs that start by themselves stay stopped until they are run again through `/maintenance-jobs/{id}`. Terminal history and hidden implementation operations are not affected.
       security:
         - sessionAuth: []
       parameters:
@@ -1794,6 +1843,7 @@ paths:
           $ref: "#/components/responses/NotFound"
     delete:
       summary: Cancel an active durable background operation.
+      description: A job that starts by itself, such as indexing for smart search, stays stopped until it is run again through `/maintenance-jobs/{id}`.
       security:
         - sessionAuth: []
       parameters:
@@ -1922,7 +1972,7 @@ components:
         group: { type: string }
         type:
           type: string
-          enum: [bool, int, bytes, string, choice, color, strings, ints, tags, upload_targets, choices, links]
+          enum: [bool, int, bytes, string, choice, color, strings, ints, tags, namespaces, upload_targets, choices, links]
         choices:
           type: array
           items: { type: string }
@@ -2373,7 +2423,7 @@ components:
                 description: Visible editable tags and -tag exclusions prefilled for this upload target.
     MaintenanceJob:
       type: object
-      required: [id, name, description, running]
+      required: [id, name, description, running, stopped]
       properties:
         id:
           type: string
@@ -2384,6 +2434,43 @@ components:
         running:
           type: boolean
           description: True when this maintenance job already has a pending or running durable operation.
+        stopped:
+          type: boolean
+          description: True after the job was canceled. It then does not start by itself, for example for new files, until it is run again.
+    SmartSearchStatusResponse:
+      type: object
+      required: [enabled, files, indexed_files, stored_bytes]
+      properties:
+        enabled:
+          type: boolean
+        activity:
+          type: string
+          enum: [downloading, indexing]
+          description: What the background job does. Omitted when it does not run.
+        downloaded_bytes:
+          type: integer
+          format: int64
+        download_bytes:
+          type: integer
+          format: int64
+        files:
+          type: integer
+          description: Files with different content that smart search can look at.
+        indexed_files:
+          type: integer
+          description: Files it has looked at, including those it could not read.
+        stored_bytes:
+          type: integer
+          format: int64
+          description: What the model and the index take up, also while smart search is off.
+        error:
+          type: string
+          description: Why the background job failed last. It is tried again a few times.
+        work:
+          $ref: "#/components/schemas/BackgroundWork"
+        stopped:
+          type: boolean
+          description: True after indexing was canceled. New files are not looked at until the maintenance job `smart-search` is run again.
     MaintenanceJobListResponse:
       type: object
       required: [items]
@@ -2401,6 +2488,32 @@ components:
         created:
           type: boolean
           description: True when this invocation created new durable maintenance work.
+    BackgroundWork:
+      type: object
+      description: What a job is doing right now or, once it has ended, what it got done. Saved about once a second.
+      required: [stage, done, total, failed]
+      properties:
+        stage:
+          type: string
+          description: Text for the user, such as "Indexing".
+        unit:
+          type: string
+          enum: [files, bytes]
+          description: What is counted. Omitted when nothing is.
+        done:
+          type: integer
+          format: int64
+          minimum: 0
+        total:
+          type: integer
+          format: int64
+          minimum: 0
+          description: 0 while it is not known.
+        failed:
+          type: integer
+          format: int64
+          minimum: 0
+          description: How many files could not be processed. They are part of the total, but not of done.
     BackgroundOperation:
       type: object
       required: [id, kind, status, progress_total, progress_completed, progress_failed, created_at]
@@ -2409,6 +2522,13 @@ components:
           type: string
         kind:
           type: string
+        title:
+          type: string
+          description: Name of the job for the user. Only given for jobs that work through the library.
+        icon:
+          type: string
+        work:
+          $ref: "#/components/schemas/BackgroundWork"
         status:
           type: string
           enum: [pending, running, completed, failed, canceled]
@@ -2655,6 +2775,15 @@ components:
           description: Total tracked files in the library.
         facets:
           $ref: "#/components/schemas/Facets"
+        unlisted:
+          type: array
+          description: The namespaces in `ui.unlisted_namespaces` that have tags. Only `unlisted=true` includes those tags.
+          items:
+            type: object
+            required: [namespace, tags]
+            properties:
+              namespace: { type: string }
+              tags: { type: integer }
     Tag:
       type: object
       required: [name]

@@ -4,7 +4,13 @@ package serve
 
 import "io"
 
+// Without libvips, thumbnails of turned photos used to lie on their side. Only
+// JPEGs have to be made again.
+const jpegDerivativeVersion = "|upright-v1"
+
 type govipsDisabledThumbnailer struct{}
+
+func keepDecodedImagesInMemory() {}
 
 func newPrimaryImageThumbnailer() Thumbnailer {
 	return govipsDisabledThumbnailer{}

@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"io"
 	"path/filepath"
+	"slices"
 	"strings"
 
 	core "gooru.local/gooru"
@@ -55,17 +56,31 @@ func (m *MediaService) backgroundTaskRequests(location types.LocationInfo) []cor
 }
 
 func (m *MediaService) ensureBrowsingThumbnail(file types.FileInfo) error {
-	size, format, relativePath, ok := m.browsingThumbnailSpec(file)
-	if !ok {
+	artifact, err := m.browsingThumbnail(file)
+	if errors.Is(err, errNoBrowsingThumbnail) {
 		return nil
 	}
+	if err != nil {
+		return err
+	}
+	return artifact.Close()
+}
+
+var errNoBrowsingThumbnail = errors.New("files of this kind have no thumbnail")
+
+// browsingThumbnail returns the thumbnail that the grid shows. The caller closes it.
+func (m *MediaService) browsingThumbnail(file types.FileInfo) (*derivativeArtifact, error) {
+	size, format, relativePath, ok := m.browsingThumbnailSpec(file)
+	if !ok {
+		return nil, errNoBrowsingThumbnail
+	}
 	if m.derivativeStoreErr != nil {
-		return m.derivativeStoreErr
+		return nil, m.derivativeStoreErr
 	}
 	if m.derivatives == nil {
-		return fmt.Errorf("media derivative store is not configured")
+		return nil, fmt.Errorf("media derivative store is not configured")
 	}
-	artifact, err := m.derivatives.GetOrGenerate(relativePath, func(dst io.Writer) error {
+	return m.derivatives.GetOrGenerate(relativePath, func(dst io.Writer) error {
 		release, err := m.acquireGenerationSlot(context.Background())
 		if err != nil {
 			return err
@@ -73,10 +88,6 @@ func (m *MediaService) ensureBrowsingThumbnail(file types.FileInfo) error {
 		defer release()
 		return m.generateDerivative(file, dst, size, format, "thumbnail")
 	})
-	if err != nil {
-		return err
-	}
-	return artifact.Close()
 }
 
 func (s *Server) backgroundThumbnailHandler(ctx context.Context, task core.BackgroundTask) error {
@@ -103,52 +114,52 @@ func (s *Server) NewBackgroundRuntime(client *core.Client, workerID string) (Bac
 	if err := recoverBackgroundOperationReservations(client, s.config().Uploads.Targets); err != nil {
 		return nil, err
 	}
-	if _, err := client.EnsureMediaMetadataSweep(); err != nil {
-		return nil, fmt.Errorf("recover media metadata sweep: %w", err)
+	// Each resource class does one thing at a time.
+	type worker struct {
+		class, name string
+		handlers    map[string]core.BackgroundTaskHandler
 	}
-	mediaRuntime, err := client.NewBackgroundRuntime(core.BackgroundWorkerConfig{
-		ResourceClass: backgroundThumbnailResourceClass,
-		WorkerID:      workerID + "-media",
-		Handlers: map[string]core.BackgroundTaskHandler{
-			backgroundThumbnailTaskKind:                   s.backgroundThumbnailHandler,
-			backgroundMediaMetadataTaskKind:               s.backgroundMediaMetadataHandler,
-			core.BackgroundMediaMetadataSweepTaskKind:     s.backgroundMediaMetadataSweepHandler,
-		},
-	})
-	if err != nil {
-		return nil, err
-	}
-	storageRuntime, err := client.NewBackgroundRuntime(core.BackgroundWorkerConfig{
-		ResourceClass: backgroundFileRemovalResourceClass,
-		WorkerID:      workerID + "-storage",
-		Handlers: map[string]core.BackgroundTaskHandler{
+	workers := []worker{
+		{backgroundThumbnailResourceClass, "media", map[string]core.BackgroundTaskHandler{
+			backgroundThumbnailTaskKind:     s.backgroundThumbnailHandler,
+			backgroundMediaMetadataTaskKind: s.backgroundMediaMetadataHandler,
+		}},
+		{backgroundFileRemovalResourceClass, "storage", map[string]core.BackgroundTaskHandler{
 			backgroundFileRemovalTaskKind:        s.backgroundFileRemovalHandler,
 			backgroundFileRemovalCleanupTaskKind: s.backgroundFileRemovalCleanupHandler(client),
-		},
-	})
-	if err != nil {
-		return nil, err
-	}
-	uploadRuntime, err := client.NewBackgroundRuntime(core.BackgroundWorkerConfig{
-		ResourceClass: backgroundUploadResourceClass,
-		WorkerID:      workerID + "-upload",
-		Handlers: map[string]core.BackgroundTaskHandler{
+		}},
+		{backgroundUploadResourceClass, "upload", map[string]core.BackgroundTaskHandler{
 			backgroundUploadTaskKind:        s.backgroundUploadHandler(client),
 			backgroundUploadCleanupTaskKind: s.backgroundUploadCleanupHandlerV2(client),
-		},
-	})
-	if err != nil {
-		return nil, err
-	}
-	metadataRuntime, err := client.NewBackgroundRuntime(core.BackgroundWorkerConfig{
-		ResourceClass: core.BackgroundTagMutationResourceClass,
-		WorkerID:      workerID + "-metadata",
-		Handlers: map[string]core.BackgroundTaskHandler{
+		}},
+		{core.BackgroundTagMutationResourceClass, "metadata", map[string]core.BackgroundTaskHandler{
 			core.BackgroundTagMutationTaskKind: s.backgroundTagMutationHandler,
-		},
-	})
-	if err != nil {
-		return nil, err
+		}},
 	}
-	return multiBackgroundRuntime{runtimes: []BackgroundRuntime{mediaRuntime, storageRuntime, uploadRuntime, metadataRuntime}}, nil
+	for _, job := range s.jobs {
+		at := slices.IndexFunc(workers, func(w worker) bool { return w.class == job.ResourceClass })
+		if at < 0 {
+			at = len(workers)
+			workers = append(workers, worker{job.ResourceClass, job.ResourceClass, map[string]core.BackgroundTaskHandler{}})
+		}
+		workers[at].handlers[job.Kind] = job.handle
+	}
+	var runtimes []BackgroundRuntime
+	for _, w := range workers {
+		runtime, err := client.NewBackgroundRuntime(core.BackgroundWorkerConfig{
+			ResourceClass: w.class,
+			WorkerID:      workerID + "-" + w.name,
+			Handlers:      w.handlers,
+		})
+		if err != nil {
+			return nil, err
+		}
+		runtimes = append(runtimes, runtime)
+	}
+	for _, job := range s.jobs {
+		if err := job.recover(); err != nil {
+			return nil, fmt.Errorf("resume background job %s: %w", job.Kind, err)
+		}
+	}
+	return multiBackgroundRuntime{runtimes: runtimes}, nil
 }

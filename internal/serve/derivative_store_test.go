@@ -104,7 +104,7 @@ func TestEncryptedDerivativeStorePersistsCiphertextAndReusesArtifact(t *testing.
 		t.Fatalf("unexpected decrypted derivative: %q", firstData)
 	}
 
-	cachePath := filepath.Join(root, encryptedDerivativeNamespace, "ab", "cover.jpg")
+	cachePath := store.path(filepath.Join("ab", "cover.jpg"))
 	ciphertext, err := os.ReadFile(cachePath)
 	if err != nil {
 		t.Fatal(err)
@@ -143,7 +143,7 @@ func TestEncryptedDerivativeStorePersistsCiphertextAndReusesArtifact(t *testing.
 func TestEncryptedDerivativeStoreRegeneratesUnreadableCacheEntry(t *testing.T) {
 	root := t.TempDir()
 	store := newEncryptedDerivativeStore(root, bytes.Repeat([]byte{0x51}, 32))
-	cachePath := filepath.Join(root, encryptedDerivativeNamespace, "ab", "cover.jpg")
+	cachePath := store.path(filepath.Join("ab", "cover.jpg"))
 	if err := os.MkdirAll(filepath.Dir(cachePath), 0700); err != nil {
 		t.Fatal(err)
 	}
@@ -225,7 +225,7 @@ func TestProtectedDerivativeStoreWritesOnlyEncryptedCacheEntries(t *testing.T) {
 		t.Fatal(err)
 	}
 	_ = artifact.Close()
-	data, err := os.ReadFile(filepath.Join(cacheDir, encryptedDerivativeNamespace, "ab", "cover.jpg"))
+	data, err := os.ReadFile(store.(*encryptedDerivativeStore).path(filepath.Join("ab", "cover.jpg")))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -234,5 +234,20 @@ func TestProtectedDerivativeStoreWritesOnlyEncryptedCacheEntries(t *testing.T) {
 	}
 	if _, err := os.Stat(filepath.Join(cacheDir, "ab", "cover.jpg")); !os.IsNotExist(err) {
 		t.Fatalf("protected cache collided with plaintext derivative namespace: %v", err)
+	}
+}
+
+func TestEncryptedDerivativeNamesNeedTheKey(t *testing.T) {
+	const identity = "ab/abcdef.jpg"
+	key, other := bytes.Repeat([]byte{1}, 32), bytes.Repeat([]byte{2}, 32)
+	name := filepath.Base(newEncryptedDerivativeStore("", key).path(identity))
+	if name == filepath.Base(identity) || name == filepath.Base(newEncryptedDerivativeStore("", other).path(identity)) {
+		t.Fatalf("%s can be computed without the key", name)
+	}
+	if name != filepath.Base(newEncryptedDerivativeStore("", key).path(identity)) {
+		t.Fatal("the same picture is not found again")
+	}
+	if name == filepath.Base(newEncryptedDerivativeStore("", key).path("ab/other.jpg")) {
+		t.Fatal("two pictures share a name")
 	}
 }

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { normalizeViewerRotation, pointOnRotated, rotateViewer, viewerGeometry, viewerMediaStyle } from './viewer';
+import { normalizeViewerRotation, pointOnRotated, rotateViewer, viewerGeometry, viewerMediaStyle, stillGeometry } from './viewer';
 
 describe('viewer geometry policy', () => {
   it('normalizes geometry while preserving continuous visual rotation', () => {
@@ -116,5 +116,20 @@ describe('viewer geometry policy', () => {
 
   it('renders geometry as a centered rotation transform', () => {
     expect(viewerMediaStyle({ width: 100, height: 50, rotation: 360, scale: 1 })).toContain('rotate(360deg)');
+  });
+});
+
+describe('stillGeometry', () => {
+  it('keeps the stored size when the still has its shape', () => {
+    expect(stillGeometry({ width: 6000, height: 4000 }, { width: 384, height: 256 })).toEqual({ width: 6000, height: 4000 });
+  });
+
+  it('turns the stored size of media that is stored on its side', () => {
+    expect(stillGeometry({ width: 1280, height: 720 }, { width: 144, height: 256 })).toEqual({ width: 720, height: 1280 });
+  });
+
+  it('follows the still when the stored size is unknown or of another shape', () => {
+    expect(stillGeometry({ width: 0, height: 0 }, { width: 30, height: 20 })).toEqual({ width: 30, height: 20 });
+    expect(stillGeometry({ width: 1000, height: 1000 }, { width: 200, height: 100 })).toEqual({ width: 1000, height: 500 });
   });
 });

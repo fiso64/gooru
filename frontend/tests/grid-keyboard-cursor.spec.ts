@@ -284,22 +284,6 @@ test('single-file tag editor saves each change immediately', async ({ page }) =>
 });
 
 
-test('cursor download sends a single-file selector', async ({ page }) => {
-  const requests: Array<Record<string, unknown>> = [];
-  await page.route('**/api/v1/file-downloads', async (route) => {
-    requests.push(route.request().postDataJSON());
-    await route.fulfill({ contentType: 'application/json', body: JSON.stringify({ id: 'dl-one', url: '/api/v1/file-downloads/dl-one' }) });
-  });
-  await page.route('**/api/v1/file-downloads/*', async (route) => route.fulfill({ status: 204 }));
-  await mockApp(page);
-
-  await page.keyboard.press('ArrowDown');
-  await page.keyboard.press('d');
-  await expect.poll(() => requests.length).toBe(1);
-  expect(requests[0]).toEqual({ file_ids: ['one'] });
-});
-
-
 test('modified arrows leave the active media cursor and browser default untouched', async ({ page }) => {
   await mockApp(page);
   await page.keyboard.press('ArrowDown');

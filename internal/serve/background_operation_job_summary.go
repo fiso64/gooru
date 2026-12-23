@@ -52,6 +52,17 @@ func backgroundOperationJobSummary(dto BackgroundOperationDTO) (backgroundOperat
 		return outcome, dto.ResultAffectedCount, dto.ResultFailedCount
 	}
 
+	if dto.Work != nil {
+		done, failed := dto.Work.Done, dto.Work.Failed
+		switch {
+		case failed == 0:
+			return backgroundOperationOutcomeSuccess, &done, &failed
+		case done == 0:
+			return backgroundOperationOutcomeError, &done, &failed
+		}
+		return backgroundOperationOutcomePartialSuccess, &done, &failed
+	}
+
 	outcome := backgroundOperationOutcomeSuccess
 	zero := int64(0)
 	failedCount := &zero

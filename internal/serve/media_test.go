@@ -216,8 +216,7 @@ func TestImageThumbnailerFallsBackWhenVipsMissing(t *testing.T) {
 }
 
 func TestFFmpegThumbnailArgsSeekBeforeInput(t *testing.T) {
-	offset := 1500 * time.Millisecond
-	args := ffmpegThumbnailArgs("in.mp4", "out.jpg", 128, "jpeg", &offset)
+	args := ffmpegThumbnailArgs(videoFile("in.mp4"), 128, "jpeg", 1500*time.Millisecond)
 	got := strings.Join(args, " ")
 	if !strings.Contains(got, "-ss 1.500 -i in.mp4") {
 		t.Fatalf("expected seek before input, got %v", args)
@@ -239,10 +238,7 @@ func TestVideoThumbnailOffsetStrategy(t *testing.T) {
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
 			ffprobe := writeFakeFFprobe(t, tc.duration, 0)
-			got, ok := videoThumbnailOffset(context.Background(), ffprobe, "video.mp4")
-			if !ok {
-				t.Fatal("expected offset strategy")
-			}
+			got := videoThumbnailOffset(context.Background(), ffprobe, videoFile("video.mp4"))
 			if got != tc.want {
 				t.Fatalf("expected offset %s, got %s", tc.want, got)
 			}
@@ -252,10 +248,7 @@ func TestVideoThumbnailOffsetStrategy(t *testing.T) {
 
 func TestVideoThumbnailOffsetFallsBackWhenProbeFails(t *testing.T) {
 	ffprobe := writeFakeFFprobe(t, "", 2)
-	got, ok := videoThumbnailOffset(context.Background(), ffprobe, "video.mp4")
-	if !ok {
-		t.Fatal("expected fallback offset strategy")
-	}
+	got := videoThumbnailOffset(context.Background(), ffprobe, videoFile("video.mp4"))
 	if got != 3*time.Second {
 		t.Fatalf("expected 3s fallback offset, got %s", got)
 	}
@@ -435,11 +428,7 @@ if [ "$1" = "-version" ]; then
   echo "fake ffmpeg 1.0"
   exit 0
 fi
-last=""
-for arg in "$@"; do
-  last="$arg"
-done
-printf "fake derivative\n" > "$last"
+printf "fake derivative\n"
 `
 	if err := os.WriteFile(path, []byte(script), 0700); err != nil {
 		t.Fatalf("write fake ffmpeg: %v", err)
@@ -457,18 +446,12 @@ if [ "$1" = "-version" ]; then
   echo "fake ffmpeg 1.0"
   exit 0
 fi
-last=""
-args=""
-for arg in "$@"; do
-  last="$arg"
-  args="$args $arg"
-done
+args=" $*"
 printf "%s\n" "$args" >> "` + logPath + `"
 if echo " $args " | grep -q " -ss "; then
-  : > "$last"
   exit 0
 fi
-printf "fallback derivative\n" > "$last"
+printf "fallback derivative\n"
 `
 	if err := os.WriteFile(path, []byte(script), 0700); err != nil {
 		t.Fatalf("write fallback ffmpeg: %v", err)
@@ -560,7 +543,7 @@ func (l mediaLibrary) GetFile(_ context.Context, id int64) (types.FileInfo, erro
 	return l.file, nil
 }
 
-func (mediaLibrary) ListTags(_ context.Context, _ bool, _ int) ([]TagDTO, error) {
+func (mediaLibrary) ListTags(_ context.Context, _ bool, _ int, _ []string) ([]TagDTO, error) {
 	return nil, nil
 }
 

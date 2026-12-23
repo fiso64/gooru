@@ -85,6 +85,10 @@ func (GoImageThumbnailer) ThumbnailSourceQuality(name string, src io.ReadSeeker,
 		return fmt.Errorf("%w: %v", ErrUnsupportedMedia, err)
 	}
 	resized := scaleImage(img, size)
+	if _, err := src.Seek(0, io.SeekStart); err != nil {
+		return err
+	}
+	resized = uprightImage(resized, jpegOrientation(src))
 	switch format {
 	case "jpeg":
 		return jpeg.Encode(dst, resized, &jpeg.Options{Quality: quality})
@@ -137,7 +141,7 @@ func newMediaSourceResolver(cfg Config) (*filesource.Resolver, error) {
 }
 
 func newDerivativeStore(cfg Config) (derivativeStore, error) {
-	root, err := derivativeCacheRoot(cfg)
+	root, err := mediaCacheRoot(cfg.Media)
 	if err != nil {
 		return nil, err
 	}
@@ -145,17 +149,6 @@ func newDerivativeStore(cfg Config) (derivativeStore, error) {
 		return newEncryptedDerivativeStore(root, cfg.Encryption.Key), nil
 	}
 	return newPersistentDerivativeStore(root), nil
-}
-
-func derivativeCacheRoot(cfg Config) (string, error) {
-	if strings.TrimSpace(cfg.Media.CacheDir) != "" {
-		return cfg.Media.CacheDir, nil
-	}
-	dir, err := os.UserCacheDir()
-	if err != nil {
-		dir = os.TempDir()
-	}
-	return filepath.Join(dir, "gooru", "media-cache"), nil
 }
 
 func (m *MediaService) ServeContent(w http.ResponseWriter, r *http.Request, file types.FileInfo) {
@@ -334,6 +327,9 @@ func (m *MediaService) derivativeRelativePath(file types.FileInfo, kind string, 
 	backendVersion := m.thumbnailer.BackendVersion()
 	if strings.EqualFold(filepath.Ext(file.Path), ".cbz") {
 		backendVersion += "|cbz-cover-v1"
+	}
+	if mediaTypeForPath(file.Path) == "image/jpeg" {
+		backendVersion += jpegDerivativeVersion
 	}
 	qualityKey := ""
 	if kind == "preview" && format == "jpeg" {

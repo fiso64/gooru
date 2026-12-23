@@ -84,7 +84,7 @@
   <PopupMenu bind:this={menu} bind:open={menuOpen} label="Runnable maintenance jobs" width={250}>
     {#each maintenanceJobs as job (job.id)}
       <button type="button" role="menuitem" disabled={jobBusy(job)} title={job.description} onclick={() => start(job)}>
-        <span class="maintenance-menu-item">{job.name}{#if jobBusy(job)}<span>Running</span>{/if}</span>
+        <span class="maintenance-menu-item">{job.name}{#if jobBusy(job)}<span>Running</span>{:else if job.stopped}<span>Stopped</span>{/if}</span>
       </button>
     {:else}
       <p>{loading ? 'Loading…' : 'No runnable jobs'}</p>

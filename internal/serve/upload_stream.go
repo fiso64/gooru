@@ -273,7 +273,7 @@ func finalizeStreamedUpload(target UploadTarget, file streamedUpload, conflictPo
 	if err != nil {
 		return savedUpload{}, uploadFileError{name: file.name, err: err}
 	}
-	stagedPath, err := moveStreamedUploadIntoDir(file.path, target.Path, file.name)
+	stagedPath, err := moveStreamedUploadIntoDir(file.path, target.Path)
 	if err != nil {
 		return savedUpload{}, uploadFileError{name: file.name, err: err}
 	}
@@ -385,7 +385,7 @@ func chooseUploadDestination(dir, name, conflictPolicy string) (string, error) {
 	return "", errors.New("could not choose a non-conflicting upload filename")
 }
 
-func moveStreamedUploadIntoDir(srcPath, dir, name string) (string, error) {
+func moveStreamedUploadIntoDir(srcPath, dir string) (string, error) {
 	if filepath.Clean(filepath.Dir(srcPath)) == filepath.Clean(dir) {
 		return srcPath, nil
 	}
@@ -394,7 +394,7 @@ func moveStreamedUploadIntoDir(srcPath, dir, name string) (string, error) {
 		return "", errors.New("failed to read staged upload")
 	}
 	defer src.Close()
-	dst, err := os.CreateTemp(dir, "."+filepath.Base(name)+".tmp-*")
+	dst, err := os.CreateTemp(dir, ".gooru-upload-*")
 	if err != nil {
 		return "", errors.New("failed to create target staging file")
 	}

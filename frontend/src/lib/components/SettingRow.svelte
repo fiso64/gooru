@@ -3,6 +3,7 @@
   import { bytesToMebibytes, choiceLabel, mebibytesToBytes, parseInteger, readableSetting } from '$lib/utils/settings';
   import CustomLinksEditor from './CustomLinksEditor.svelte';
   import SettingListInput from './SettingListInput.svelte';
+  import SmartSearchStatus from './SmartSearchStatus.svelte';
   import TagListInput from './TagListInput.svelte';
   import ThemePicker from './ThemePicker.svelte';
   import UploadFoldersEditor from './UploadFoldersEditor.svelte';
@@ -28,7 +29,7 @@
   const wide = $derived((setting.type === 'upload_targets' || setting.type === 'links') && !setting.locked);
   // Folders, links and sets of choices are too long for a button.
   const resetLabel = $derived(wide || setting.type === 'choices' ? 'Reset' : `Reset to ${readableSetting(setting, setting.fallback)}`);
-  const canReset = $derived(setting.stored && setting.locked !== 'policy' && setting.locked !== 'encryption');
+  const canReset = $derived(setting.stored && (setting.type !== 'bool' || setting.value !== setting.fallback) && setting.locked !== 'policy' && setting.locked !== 'encryption');
   // Follows the slider while it is dragged; the value is stored on release.
   let sliding = $state<string | null>(null);
 
@@ -67,6 +68,7 @@
     </div>
     {#if setting.description}<p>{setting.description}</p>{/if}
     {#if setting.locked && lockReasons[setting.locked]}<p>{lockReasons[setting.locked]}</p>{/if}
+    {#if setting.name === 'smart_search.enabled'}<SmartSearchStatus />{/if}
     {#if setting.restart_required}<p class="setting-pending" role="status">Restart Gooru to apply.</p>{/if}
     {#if error}<p class="setting-error" role="alert">{error}</p>{/if}
   </div>
@@ -104,6 +106,8 @@
       <UploadFoldersEditor folders={setting.value as UploadFolder[]} disabled={busy} onSave={onStore} />
     {:else if setting.type === 'tags'}
       <TagListInput label={`Add to ${setting.label.toLowerCase()}`} tags={list} {busy} onChange={storeList} />
+    {:else if setting.type === 'namespaces'}
+      <TagListInput label={`Add to ${setting.label.toLowerCase()}`} tags={list} placeholder="add namespace" namespaces {busy} onChange={storeList} />
     {:else if setting.type === 'strings' || setting.type === 'ints'}
       <SettingListInput label={`Add to ${setting.label.toLowerCase()}`} items={list} disabled={busy} numeric={setting.type === 'ints'} onChange={storeList} />
     {:else}

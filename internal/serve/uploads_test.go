@@ -527,7 +527,7 @@ func (l *recordingUploadLibrary) GetFile(_ context.Context, _ int64) (types.File
 	return types.FileInfo{}, ErrNotFound
 }
 
-func (l *recordingUploadLibrary) ListTags(_ context.Context, _ bool, _ int) ([]TagDTO, error) {
+func (l *recordingUploadLibrary) ListTags(_ context.Context, _ bool, _ int, _ []string) ([]TagDTO, error) {
 	return nil, nil
 }
 

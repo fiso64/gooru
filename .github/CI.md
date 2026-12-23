@@ -52,11 +52,11 @@ inputs and explicit manual dispatch:
   configuration.
 - [Nix package](workflows/nix-package.yml): Nix and build identity inputs, Go
   dependency metadata, or production frontend build/dependency configuration.
-  Publication on `main` is unchanged.
-- [Release](workflows/release.yml): a `VERSION`-changing PR runs the complete
-  package matrix. Version tags also run release validation and publishing.
+- [Release](workflows/release.yml): started by `scripts/release.sh` for a release
+  candidate, or by hand as a dry run. It builds all packages once and does not
+  repeat the tests, which must have passed on `develop`.
 - [Debian service package](workflows/deb-service-package.yml): changes to the
-  service or instance-management packaging and pushes to `main`.
+  service or instance-management packaging, in PRs and on `develop`.
 - [E2E Smoke](workflows/e2e-smoke.yml): manually started, isolated upload/delete
   benchmarking.
 

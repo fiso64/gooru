@@ -1,9 +1,12 @@
 import { ApiError } from '$lib/api/client';
-import type { ApiErrorResponse, Job } from '$lib/api/types';
+import type { ApiErrorResponse, BackgroundWork, Job } from '$lib/api/types';
 
 export interface BackgroundOperation {
   id: string;
   kind: string;
+  title?: string;
+  icon?: string;
+  work?: BackgroundWork;
   status: 'pending' | 'running' | 'completed' | 'failed' | 'canceled';
   outcome?: 'success' | 'partial_success' | 'error';
   affected_count?: number;
@@ -41,6 +44,8 @@ export interface MaintenanceJob {
   name: string;
   description: string;
   running: boolean;
+  /** Canceled by a user, so it does not start by itself. */
+  stopped?: boolean;
 }
 
 export interface MaintenanceJobListResponse {
@@ -130,6 +135,9 @@ export function backgroundOperationAsJob(operation: BackgroundOperation): Job {
   return {
     id: operation.id,
     type: operation.kind,
+    title: operation.title,
+    icon: operation.icon,
+    work: operation.work,
     status: operation.status,
     outcome: operation.outcome,
     affected_count: operation.affected_count,

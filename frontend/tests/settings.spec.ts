@@ -20,6 +20,7 @@ async function mockSettings(page: Page) {
     setting('ui.grid_size', 'Library', 'int', 150, { unit: 'px', min: 50, max: 1000, in_file: true, source: 'file' }),
     setting('ui.hover_play_gifs', 'Library', 'bool', false),
     setting('ui.hidden_tags', 'Library', 'tags', []),
+    setting('ui.unlisted_namespaces', 'Library', 'namespaces', ['url']),
     setting('uploads.targets', 'Uploads', 'upload_targets', [{ id: 'main', name: 'Main', path: '/srv/main', added_at_strategy: 'queue', default_tags: null }]),
     setting('server.listen', 'Server', 'string', '127.0.0.1:5678', { locked: 'file_only' })
   ];
@@ -149,6 +150,15 @@ test('tag fields complete tags', async ({ page }) => {
   await page.getByRole('option', { name: /artist:alice/ }).click();
   await expect(row(page, 'ui.hidden_tags').getByRole('button', { name: 'Remove artist:alice' })).toBeVisible();
   expect(patches.at(-1)).toEqual([{ name: 'ui.hidden_tags', value: ['artist:alice'] }]);
+
+  const unlisted = page.getByLabel('Add to ui.unlisted_namespaces', { exact: true });
+  await unlisted.fill('art');
+  await expect(page.getByRole('option')).toHaveCount(1);
+  await unlisted.press('Enter');
+  await expect.poll(() => patches.at(-1)).toEqual([{ name: 'ui.unlisted_namespaces', value: ['url', 'artist'] }]);
+  await unlisted.fill('pool:');
+  await unlisted.press('Enter');
+  await expect.poll(() => patches.at(-1)).toEqual([{ name: 'ui.unlisted_namespaces', value: ['url', 'artist', 'pool'] }]);
 
   await page.getByRole('button', { name: 'Edit Main' }).click();
   await page.getByLabel('Add default tag', { exact: true }).fill('alice');

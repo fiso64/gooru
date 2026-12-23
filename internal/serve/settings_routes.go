@@ -84,6 +84,18 @@ func (c *Configuration) source(definition settingDefinition) string {
 	return "default"
 }
 
+// unanswered reports whether nobody has decided on a setting that can be changed here.
+func (c *Configuration) unanswered(name string) bool {
+	if c == nil {
+		return false
+	}
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	definition, ok := findSetting(name)
+	_, stored := c.stored[name]
+	return ok && !stored && !c.setInFile(name) && c.lock(definition) == ""
+}
+
 // Describe reports every setting for the settings page.
 func (c *Configuration) Describe() SettingsResponse {
 	c.mu.Lock()
@@ -130,6 +142,7 @@ func (s *Server) SetConfiguration(configuration *Configuration, store SettingsSt
 	apply := func(running Config) {
 		live := s.cfg
 		live.UI, live.Media, live.Uploads, live.Logging = running.UI, running.Media, running.Uploads, running.Logging
+		live.SmartSearch = running.SmartSearch
 		s.live.Store(&live)
 		s.media.live.Store(&live.Media)
 		if library, ok := s.library.(*hiddenTagLibrary); ok {
@@ -142,6 +155,7 @@ func (s *Server) SetConfiguration(configuration *Configuration, store SettingsSt
 	configuration.store = store
 	configuration.onChange = func(running Config) {
 		apply(running)
+		s.smartSearch.configure()
 		if onChange != nil {
 			onChange(running)
 		}

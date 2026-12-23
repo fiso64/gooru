@@ -49,7 +49,11 @@ function quoteSearchToken(value: string): string {
 function tokenFromBody(body: string, neg: boolean): SearchToken {
   const colon = body.indexOf(':');
   if (colon === -1) return { ns: '', val: body, neg };
-  return { ns: body.slice(0, colon), val: body.slice(colon + 1), neg };
+  const ns = body.slice(0, colon);
+  const val = body.slice(colon + 1);
+  // `@smart:-car` is another way to write `-@smart:car`.
+  const inner = ns.toLowerCase() === '@smart' ? /^\s*-\s*(.+)$/s.exec(val) : null;
+  return inner ? { ns, val: inner[1], neg: !neg } : { ns, val, neg };
 }
 
 export function parseSearchToken(input: string): SearchToken {
@@ -238,6 +242,16 @@ export function conjunctionTerms(items: SearchItem[], index: number): SearchToke
   return terms;
 }
 
+/** Excludes the term or group starting at `index`; null when nothing there can be excluded. */
+export function excludeSearchItem(items: SearchItem[], index: number): SearchItem[] | null {
+  const item = items[index];
+  let excluded: SearchItem;
+  if (item?.kind === 'open') excluded = { ...item, neg: true };
+  else if (item?.kind === 'term') excluded = { ...item, token: { ...item.token, neg: true } };
+  else return null;
+  return items.map((current, i) => (i === index ? excluded : current));
+}
+
 /** Removes the item at `index`, and its partner when it is a parenthesis. */
 export function removeSearchItem(items: SearchItem[], index: number): { items: SearchItem[]; removed: number[] } {
   const partner = matchingParen(items, index);
@@ -313,6 +327,41 @@ export function topLevelTerms(query: string): string[] | null {
   }
   if (start >= 0) terms.push(query.slice(start, end));
   return terms;
+}
+
+/** A term that ranks files by what they show; a query has at most one. */
+export function isSmartToken(token: SearchToken): boolean {
+  const ns = token.ns.toLowerCase();
+  return ns === '@smart' || ns === '@similar_to';
+}
+
+export function similarTo(fileID: string): string {
+  return searchTokenToString({ ns: '@similar_to', val: fileID, neg: false });
+}
+
+/** How the results of a query are ranked, or null if they are sorted. An excluded term ranks backwards. */
+export function smartOrder(query: string): 'best' | 'least' | null {
+  if (!query.includes('@')) return null;
+  const item = parseSearchQuery(query).find((item) => item.kind === 'term' && isSmartToken(item.token));
+  return item?.kind !== 'term' ? null : item.token.neg ? 'least' : 'best';
+}
+
+export function hasSmartTerm(query: string): boolean {
+  return smartOrder(query) !== null;
+}
+
+/** What the query describes, or '' if it has no description. A leading `-` asks for the least similar. */
+export function smartDescription(query: string): string {
+  const item = parseSearchQuery(query).find((item) => item.kind === 'term' && item.token.ns.toLowerCase() === '@smart');
+  return item?.kind === 'term' ? `${item.token.neg ? '-' : ''}${item.token.val}` : '';
+}
+
+/** The query with its description replaced, or removed if `description` is empty. */
+export function withSmartDescription(query: string, description: string): string {
+  const rest = searchItemsToQuery(parseSearchQuery(query).filter((item) => item.kind !== 'term' || !isSmartToken(item.token)));
+  const neg = description.trim().startsWith('-');
+  const text = description.trim().replace(/^-\s*/, '');
+  return text ? appendQueryTerm(rest, searchTokenToString({ ns: '@smart', val: text, neg })) : rest;
 }
 
 /** AND-s `term` onto `query`, grouping a top-level OR so precedence is kept. */

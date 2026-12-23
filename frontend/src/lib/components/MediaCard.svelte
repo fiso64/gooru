@@ -5,20 +5,22 @@
   import { mediaDimensions, mediaDuration } from '$lib/utils/format';
   import { activateNearViewport } from '$lib/utils/viewportActivation';
   import { activeHoverPreviewID } from '$lib/stores/hoverPreview';
-  import { runtimeConfig } from '$lib/stores/runtimeConfig';
+  import { hasRuntimeCapability, runtimeCapability, runtimeConfig } from '$lib/stores/runtimeConfig';
+  import { registerGridThumbnail } from '$lib/utils/gridThumbnails';
   import TextThumbnail from './TextThumbnail.svelte';
-  import { isAnimatedGif, isTextMedia } from '$lib/utils/media';
+  import { canFindSimilar, isAnimatedGif, isTextMedia } from '$lib/utils/media';
   import type { FileItem } from '$lib/api/types';
 
   const hoverDwellMs = 150;
 
   let {
     file, cardWidth, cardHeight = cardWidth, fitMedia = false, mediaInset = 0, pixelRatio, viewportRoot, selected,
-    selectionActive, onOpen, onToggleSelect, onThumbnailAspect, onGridKeydown
+    selectionActive, onOpen, onToggleSelect, onFindSimilar, onThumbnailAspect, onGridKeydown
   } = $props<{
     file: FileItem; cardWidth: number; cardHeight?: number; fitMedia?: boolean; mediaInset?: number; pixelRatio: number; viewportRoot?: Element;
     selected: boolean; selectionActive: boolean; onOpen: (file: FileItem) => void;
     onToggleSelect: (file: FileItem, range: boolean) => void;
+    onFindSimilar?: (file: FileItem) => void;
     onThumbnailAspect?: (fileID: string, aspect: number) => void;
     onGridKeydown?: (event: KeyboardEvent) => void;
   }>();
@@ -171,7 +173,7 @@
 
 <article bind:this={cardHost} class={`thumb${fitMedia ? ' thumb-fit' : ''}${selected ? ' is-selected' : ''}${selectionActive ? ' is-selecting' : ''}`} style={`--thumb-media-inset:${mediaInset}px;${cardHeight !== cardWidth ? `height:${cardHeight}px;aspect-ratio:auto` : ''}`} onpointerenter={startHoverPreview} onpointerleave={stopHoverPreview}>
   <button class="thumb-open" type="button" data-file-id={file.id} aria-label={selectionActive ? `${selected ? 'Deselect' : 'Select'} ${file.name}` : `Preview ${file.name}`} onclick={openOrSelect} onkeydown={handleKeydown}>
-    {#if thumbnailActive && isTextMedia(file)}{#key file.media_urls.content}<TextThumbnail {file} />{/key}{:else if file.media_kind === 'audio' || file.media_kind === 'other'}<span class="thumb-icon"><Icon name={file.media_kind === 'audio' ? 'audio' : 'file'} size={36} /></span>{:else if thumbnailActive}<img class:preview-covered={hoverPreviewActive && previewReady} src={thumbnailSource} alt={file.name} decoding="async" draggable="false" onload={reportThumbnailAspect} />{/if}
+    {#if thumbnailActive && isTextMedia(file)}{#key file.media_urls.content}<TextThumbnail {file} />{/key}{:else if file.media_kind === 'audio' || file.media_kind === 'other'}<span class="thumb-icon"><Icon name={file.media_kind === 'audio' ? 'audio' : 'file'} size={36} /></span>{:else if thumbnailActive}<img use:registerGridThumbnail={file.id} class:preview-covered={hoverPreviewActive && previewReady} src={thumbnailSource} alt={file.name} decoding="async" draggable="false" onload={reportThumbnailAspect} />{/if}
     {#if hoverPreviewActive && videoFile}
       <video class:contain-preview={fitMedia} class:is-ready={previewReady} class="hover-preview-media" data-testid="hover-video-preview" src={file.media_urls.content} muted autoplay loop playsinline preload="metadata" onloadeddata={markPreviewReady} ontimeupdate={updateVideoProgress} ondurationchange={updateVideoProgress}></video>
       <span class:is-ready={previewReady} class="hover-video-progress" data-testid="hover-video-progress" aria-hidden="true"><span style={`transform:scaleX(${videoProgress})`}></span></span>
@@ -183,6 +185,7 @@
     <span class="thumb-meta"><span class="thumb-meta-name">{file.name}</span><span>{mediaDimensions(file)}</span></span>
   </button>
   <button class={`thumb-checkbox${selected ? ' is-selected' : ''}`} type="button" role="checkbox" aria-checked={selected} aria-label={`${selected ? 'Deselect' : 'Select'} ${file.name}`} onclick={(event) => onToggleSelect(file, event.shiftKey)}>{#if selected}<Icon name="check" size={12} active />{/if}</button>
+  {#if onFindSimilar && !selectionActive && hasRuntimeCapability($runtimeConfig, runtimeCapability.smartSearch) && canFindSimilar(file)}<button class="thumb-similar" type="button" aria-label={`Find similar to ${file.name}`} title="Find similar" onclick={() => onFindSimilar(file)}><Icon name="similar" size={13} /></button>{/if}
   {#if selectionActive}<button class="thumb-preview" type="button" aria-label={`Preview ${file.name}`} title="Preview" onclick={() => onOpen(file)}><Icon name="search" size={13} /></button>{/if}
 </article>
 

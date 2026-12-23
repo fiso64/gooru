@@ -1,18 +1,17 @@
 package serve
 
 import (
-	"bytes"
 	"context"
 	"errors"
 	"fmt"
 	"io"
-	"os"
-	"os/exec"
 	"path/filepath"
 	"strconv"
 	"strings"
 	"sync"
 	"time"
+
+	"gooru.local/internal/childproc"
 )
 
 type UnsupportedMediaError struct {
@@ -143,177 +142,99 @@ func (t *MediaThumbnailer) ThumbnailSource(name string, src io.ReadSeeker, dst i
 	}
 }
 
-type commandThumbnailer struct {
-	backend   string
-	path      string
-	version   string
-	run       func(ctx context.Context, path string, src string, dst string, size int, format string) error
-	sourceRun func(ctx context.Context, path string, src io.ReadSeeker, dst io.Writer, size int, format string) error
-}
-
-func newCommandThumbnailer(backend string, path string, versionArgs []string, run func(context.Context, string, string, string, int, string) error) commandThumbnailer {
-	path = strings.TrimSpace(path)
-	if path == "" {
-		return commandThumbnailer{backend: backend, version: backend + ":missing"}
-	}
-	resolved, err := exec.LookPath(path)
-	if err != nil {
-		return commandThumbnailer{backend: backend, path: path, version: backend + ":missing"}
-	}
-	return commandThumbnailer{
-		backend: backend,
-		path:    resolved,
-		version: backend + ":" + commandVersion(resolved, versionArgs),
-		run:     run,
-	}
-}
-
-func (t commandThumbnailer) BackendVersion() string {
-	return t.version
-}
-
-func (t commandThumbnailer) Thumbnail(src string, dst io.Writer, size int, format string) error {
-	if t.path == "" || t.run == nil {
-		return &UnsupportedMediaError{Backend: t.backend, Reason: "backend executable is not available", Err: ErrUnsupportedMedia}
-	}
-	ext := derivativeExtension(format)
-	tmp, err := os.CreateTemp("", "gooru-"+t.backend+"-*."+ext)
-	if err != nil {
-		return err
-	}
-	tmpPath := tmp.Name()
-	if err := tmp.Close(); err != nil {
-		_ = os.Remove(tmpPath)
-		return err
-	}
-	defer os.Remove(tmpPath)
-
-	ctx, cancel := context.WithTimeout(context.Background(), 45*time.Second)
-	defer cancel()
-	if err := t.run(ctx, t.path, src, tmpPath, size, format); err != nil {
-		if errors.Is(err, ErrUnsupportedMedia) {
-			return err
-		}
-		return &UnsupportedMediaError{Backend: t.backend, Reason: "backend failed to generate derivative", Err: err}
-	}
-	out, err := os.Open(tmpPath)
-	if err != nil {
-		return err
-	}
-	defer out.Close()
-	_, err = io.Copy(dst, out)
-	return err
-}
-
-func (t commandThumbnailer) ThumbnailSource(_ string, src io.ReadSeeker, dst io.Writer, size int, format string) error {
-	if t.path == "" || t.sourceRun == nil {
-		return &UnsupportedMediaError{Backend: t.backend, Reason: "backend cannot read protected media sources", Err: ErrUnsupportedMedia}
-	}
-	ctx, cancel := context.WithTimeout(context.Background(), 45*time.Second)
-	defer cancel()
-	if err := t.sourceRun(ctx, t.path, src, dst, size, format); err != nil {
-		if errors.Is(err, ErrUnsupportedMedia) {
-			return err
-		}
-		return &UnsupportedMediaError{Backend: t.backend, Reason: "backend failed to generate derivative", Err: err}
-	}
-	return nil
+// ffmpegThumbnailer makes pictures of videos. It has no way to write a file:
+// ffmpeg reads a videoInput and answers with the picture on its output, in
+// ordinary and in protected mode alike.
+type ffmpegThumbnailer struct {
+	ffmpeg  string // empty if it is not there
+	ffprobe string
+	version string
 }
 
 func NewFFmpegVideoThumbnailer(ffmpegPath string, ffprobePath string) Thumbnailer {
-	ffprobePath = resolveCommandPath(ffprobePath)
-	ffmpeg := newCommandThumbnailer("ffmpeg", ffmpegPath, []string{"-version"}, func(ctx context.Context, exe string, src string, dst string, size int, format string) error {
-		offset, ok := videoThumbnailOffset(ctx, ffprobePath, src)
-		if ok {
-			if err := runFFmpegThumbnail(ctx, exe, ffmpegThumbnailArgs(src, dst, size, format, &offset), dst); err == nil {
-				return nil
-			}
-		}
-		fallback := time.Duration(0)
-		return runFFmpegThumbnail(ctx, exe, ffmpegThumbnailArgs(src, dst, size, format, &fallback), dst)
-	})
-	ffmpeg.sourceRun = func(ctx context.Context, exe string, src io.ReadSeeker, dst io.Writer, size int, format string) error {
-		offset, _ := videoThumbnailOffsetFromSource(ctx, ffprobePath, src)
-		if err := runFFmpegThumbnailFromSource(ctx, exe, src, dst, size, format, &offset); err == nil {
-			return nil
-		}
-		fallback := time.Duration(0)
-		return runFFmpegThumbnailFromSource(ctx, exe, src, dst, size, format, &fallback)
+	ffmpeg, ffmpegVersion := findCommand("ffmpeg", ffmpegPath)
+	_, ffprobeVersion := findCommand("ffprobe", ffprobePath)
+	return ffmpegThumbnailer{
+		ffmpeg:  ffmpeg,
+		ffprobe: resolveCommandPath(ffprobePath),
+		version: ffmpegVersion + "|" + ffprobeVersion,
 	}
-	ffprobeVersion := commandThumbnailer{backend: "ffprobe", path: strings.TrimSpace(ffprobePath), version: "ffprobe:missing"}
-	if ffprobeVersion.path != "" {
-		if resolved, err := exec.LookPath(ffprobeVersion.path); err == nil {
-			ffprobeVersion.path = resolved
-			ffprobeVersion.version = "ffprobe:" + commandVersion(resolved, []string{"-version"})
-		}
-	}
-	ffmpeg.version = ffmpeg.version + "|" + ffprobeVersion.version
-	return ffmpeg
 }
 
-func runFFmpegThumbnail(ctx context.Context, exe string, args []string, dst string) error {
-	if err := commandError(exec.CommandContext(ctx, exe, args...).Run()); err != nil {
-		return err
+// findCommand returns where a program is, if anywhere, and what it is.
+func findCommand(name, path string) (resolved, version string) {
+	path = strings.TrimSpace(path)
+	if path == "" {
+		return "", name + ":missing"
 	}
-	info, err := os.Stat(dst)
+	resolved, err := childproc.LookPath(path)
 	if err != nil {
-		return err
+		return "", name + ":missing"
 	}
-	if info.Size() == 0 {
-		return errors.New("ffmpeg produced an empty thumbnail")
-	}
-	return nil
+	return resolved, name + ":" + commandVersion(resolved, []string{"-version"})
 }
 
-func videoThumbnailOffsetFromSource(ctx context.Context, ffprobePath string, src io.ReadSeeker) (time.Duration, bool) {
-	if strings.TrimSpace(ffprobePath) == "" {
-		return 3 * time.Second, true
-	}
-	if _, err := src.Seek(0, io.SeekStart); err != nil {
-		return 0, false
-	}
-	cmd := exec.CommandContext(ctx, ffprobePath,
-		"-v", "error",
-		"-show_entries", "format=duration",
-		"-of", "default=noprint_wrappers=1:nokey=1",
-		"pipe:0",
-	)
-	cmd.Stdin = src
-	out, err := cmd.Output()
-	_, seekErr := src.Seek(0, io.SeekStart)
-	if err != nil || seekErr != nil {
-		return 3 * time.Second, true
-	}
-	return videoOffsetFromDurationOutput(out)
+func (t ffmpegThumbnailer) BackendVersion() string {
+	return t.version
 }
 
-func runFFmpegThumbnailFromSource(ctx context.Context, exe string, src io.ReadSeeker, dst io.Writer, size int, format string, offset *time.Duration) error {
-	if _, err := src.Seek(0, io.SeekStart); err != nil {
-		return err
+func (t ffmpegThumbnailer) Thumbnail(src string, dst io.Writer, size int, format string) error {
+	return t.ThumbnailVideo(videoFile(src), dst, size, format)
+}
+
+func (t ffmpegThumbnailer) ThumbnailSource(_ string, src io.ReadSeeker, dst io.Writer, size int, format string) error {
+	return t.ThumbnailVideo(videoStream(src), dst, size, format)
+}
+
+func (t ffmpegThumbnailer) ThumbnailVideo(in videoInput, dst io.Writer, size int, format string) error {
+	if t.ffmpeg == "" {
+		return &UnsupportedMediaError{Backend: "ffmpeg", Reason: "backend executable is not available", Err: ErrUnsupportedMedia}
 	}
-	cmd := exec.CommandContext(ctx, exe, ffmpegThumbnailSourceArgs(size, format, offset)...)
-	cmd.Stdin = src
-	var output bytes.Buffer
-	cmd.Stdout = &output
-	if err := commandError(cmd.Run()); err != nil {
-		return err
+	ctx, cancel := context.WithTimeout(context.Background(), 45*time.Second)
+	defer cancel()
+	picture, err := t.frame(ctx, in, size, format, videoThumbnailOffset(ctx, t.ffprobe, in))
+	if err != nil {
+		picture, err = t.frame(ctx, in, size, format, 0)
 	}
-	if output.Len() == 0 {
-		return errors.New("ffmpeg produced an empty thumbnail")
+	if err != nil {
+		if errors.Is(err, ErrUnsupportedMedia) {
+			return err
+		}
+		return &UnsupportedMediaError{Backend: "ffmpeg", Reason: "backend failed to generate derivative", Err: err}
 	}
-	_, err := io.Copy(dst, &output)
+	_, err = dst.Write(picture)
 	return err
 }
 
-func ffmpegThumbnailSourceArgs(size int, format string, offset *time.Duration) []string {
+func (t ffmpegThumbnailer) frame(ctx context.Context, in videoInput, size int, format string, offset time.Duration) ([]byte, error) {
+	picture, err := in.run(ctx, t.ffmpeg, ffmpegThumbnailArgs(in, size, format, offset)...)
+	if err != nil {
+		return nil, commandError(err)
+	}
+	if len(picture) == 0 {
+		return nil, errors.New("ffmpeg produced an empty thumbnail")
+	}
+	return picture, nil
+}
+
+func ffmpegThumbnailArgs(in videoInput, size int, format string, offset time.Duration) []string {
 	vcodec := "mjpeg"
 	if format == "png" {
 		vcodec = "png"
 	}
 	scale := fmt.Sprintf("scale=if(gte(iw\\,ih)\\,min(%d\\,iw)\\,-2):if(gte(ih\\,iw)\\,min(%d\\,ih)\\,-2)", size, size)
-	args := []string{"-v", "error", "-i", "pipe:0"}
-	if offset != nil && *offset > 0 {
-		args = append(args, "-ss", formatSeconds(*offset))
+	var seek []string
+	if offset > 0 {
+		seek = []string{"-ss", formatSeconds(offset)}
+	}
+	args := []string{"-v", "error"}
+	if in.stream == nil {
+		args = append(args, seek...)
+		args = append(args, "-i", in.location)
+	} else {
+		// A stream cannot be sought in: ffmpeg reads up to the frame.
+		args = append(args, "-i", in.location)
+		args = append(args, seek...)
 	}
 	return append(args,
 		"-frames:v", "1",
@@ -329,66 +250,46 @@ func resolveCommandPath(path string) string {
 	if path == "" {
 		return ""
 	}
-	resolved, err := exec.LookPath(path)
+	resolved, err := childproc.LookPath(path)
 	if err != nil {
 		return path
 	}
 	return resolved
 }
 
-func videoThumbnailOffset(ctx context.Context, ffprobePath string, src string) (time.Duration, bool) {
+// videoThumbnailOffset picks a frame that is likely past a black start.
+func videoThumbnailOffset(ctx context.Context, ffprobePath string, in videoInput) time.Duration {
 	if strings.TrimSpace(ffprobePath) == "" {
-		return 3 * time.Second, true
+		return 3 * time.Second
 	}
-	out, err := exec.CommandContext(ctx, ffprobePath,
+	out, err := in.run(ctx, ffprobePath,
 		"-v", "error",
 		"-show_entries", "format=duration",
 		"-of", "default=noprint_wrappers=1:nokey=1",
-		src,
-	).Output()
+		in.location,
+	)
 	if err != nil {
-		return 3 * time.Second, true
+		return 3 * time.Second
 	}
 	return videoOffsetFromDurationOutput(out)
 }
 
-func videoOffsetFromDurationOutput(out []byte) (time.Duration, bool) {
+func videoOffsetFromDurationOutput(out []byte) time.Duration {
 	seconds, err := strconv.ParseFloat(strings.TrimSpace(string(out)), 64)
 	if err != nil || seconds <= 0 {
-		return 3 * time.Second, true
+		return 3 * time.Second
 	}
 	offset := time.Duration(seconds * 0.10 * float64(time.Second))
 	if offset < 500*time.Millisecond {
-		offset = 500*time.Millisecond
+		offset = 500 * time.Millisecond
 	}
 	if offset > 3*time.Second {
-		offset = 3*time.Second
+		offset = 3 * time.Second
 	}
 	if max := time.Duration(seconds*float64(time.Second)) - 250*time.Millisecond; max > 0 && offset > max {
 		offset = max
 	}
-	return offset, true
-}
-
-func ffmpegThumbnailArgs(src string, dst string, size int, format string, offset *time.Duration) []string {
-	vcodec := "mjpeg"
-	if format == "png" {
-		vcodec = "png"
-	}
-	scale := fmt.Sprintf("scale=if(gte(iw\\,ih)\\,min(%d\\,iw)\\,-2):if(gte(ih\\,iw)\\,min(%d\\,ih)\\,-2)", size, size)
-	args := []string{"-v", "error", "-y"}
-	if offset != nil && *offset > 0 {
-		args = append(args, "-ss", formatSeconds(*offset))
-	}
-	args = append(args,
-		"-i", src,
-		"-frames:v", "1",
-		"-vf", scale,
-		"-f", "image2",
-		"-vcodec", vcodec,
-		dst,
-	)
-	return args
+	return offset
 }
 
 func formatSeconds(d time.Duration) string {
@@ -420,7 +321,7 @@ func commandVersion(path string, args []string) string {
 
 	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
 	defer cancel()
-	out, err := exec.CommandContext(ctx, path, args...).CombinedOutput()
+	out, err := childproc.CommandContext(ctx, path, args...).CombinedOutput()
 	version := "unknown"
 	if err == nil {
 		line := strings.TrimSpace(strings.SplitN(string(out), "\n", 2)[0])

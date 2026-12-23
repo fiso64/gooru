@@ -1,7 +1,7 @@
 <script lang="ts">
   import Icon from './Icon.svelte';
   import type { Job } from '$lib/api/types';
-  import { jobAffectedCount, jobFailedCount, jobProgressPercent } from '$lib/jobs';
+  import { jobAffectedCount, jobFailedCount, jobProgressPercent, workLabel } from '$lib/jobs';
 
   let {
     job,
@@ -29,7 +29,11 @@
   const affectedCount = $derived(jobAffectedCount(job));
   const failedCount = $derived(jobFailedCount(job));
 
+  // What it does now, or how far it got. A finished job shows its result instead.
+  const work = $derived(job.work && job.status !== 'completed' ? workLabel(job.work) : '');
+
   function titleFor(job: Job) {
+    if (job.title) return job.title;
     const type = job.type;
     if (type === 'upload_import') return job.stage === 'receiving' ? 'Upload media' : 'Import media';
     if (type.includes('tag')) return 'Tag edit';
@@ -65,7 +69,7 @@
 <div class="job-row">
   <div class="job-row-head">
     <span class="name">
-      <Icon name={iconFor(job.type)} size={14} />
+      <Icon name={job.icon ?? iconFor(job.type)} size={14} />
       <b>{titleFor(job)}</b>
     </span>
     <span class="job-row-actions">
@@ -81,8 +85,8 @@
     </div>
   {/if}
   <div class="job-meta">
-    {#if percent !== undefined}<span>{percent}%</span>{/if}
-    {#if affectedCount !== undefined}<span>{affectedCount.toLocaleString()} file{affectedCount === 1 ? '' : 's'}</span>{/if}
+    {#if work}<span class="job-work">{work}</span>{:else if percent !== undefined}<span>{percent}%</span>{/if}
+    {#if !work && affectedCount !== undefined}<span>{affectedCount.toLocaleString()} file{affectedCount === 1 ? '' : 's'}</span>{/if}
     {#if failedCount !== undefined && failedCount > 0}<span>{failedCount.toLocaleString()} failed</span>{/if}
     {#if detail}<span class="job-detail">{detail}</span>{/if}
   </div>
@@ -181,6 +185,11 @@
     color: var(--text-4);
   }
 
+  .job-work {
+    flex: 0 0 auto;
+    color: var(--text-2);
+  }
+
   .job-detail {
     min-width: 0;
     overflow: hidden;
@@ -207,6 +216,13 @@
   .job-row:focus-within .job-cancel {
     opacity: 1;
     pointer-events: auto;
+  }
+
+  @media (hover: none) {
+    .job-cancel {
+      opacity: 1;
+      pointer-events: auto;
+    }
   }
 
   .job-cancel:hover {

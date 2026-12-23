@@ -90,6 +90,8 @@ type Client struct {
 	sources                    *filesource.Resolver
 	backgroundOperationChanges backgroundOperationChangeBus
 	fileRegistrationHooks      []FileRegistrationHook
+	ranker                     Ranker
+	encrypted                  bool
 }
 
 // New creates a new Client using ordinary plaintext database and filesystem
@@ -169,7 +171,7 @@ func NewWithOptions(dbPath string, verbose bool, options OpenOptions) (*Client, 
 	}
 	hasher.SetSourceResolver(sources)
 
-	return &Client{store: store, hasher: hasher, sources: sources}, nil
+	return &Client{store: store, hasher: hasher, sources: sources, encrypted: len(options.Database.EncryptionKey) > 0}, nil
 }
 
 func openDatabaseStore(dbPath string, verbose bool, options DatabaseOpenOptions) (*database.Store, error) {

@@ -31,9 +31,13 @@ export interface UploadFolder {
 }
 export type JobStatus = 'pending' | 'running' | 'completed' | 'failed' | 'canceled';
 export type JobOutcome = 'success' | 'partial_success' | 'error';
+export type BackgroundWork = components['schemas']['BackgroundWork'];
 export interface Job {
   id: string;
   type: string;
+  title?: string;
+  icon?: string;
+  work?: BackgroundWork;
   status: JobStatus;
   outcome?: JobOutcome;
   affected_count?: number;
@@ -54,6 +58,7 @@ export type UploadMatchesResponse = components['schemas']['UploadMatchesResponse
 export type UploadImportResponse = components['schemas']['UploadImportResponse'];
 export type UploadTargetsResponse = components['schemas']['UploadTargetsResponse'];
 export type AuthUser = components['schemas']['User'];
+export type SmartSearchStatus = components['schemas']['SmartSearchStatusResponse'];
 export type AuthMeResponse = components['schemas']['AuthMeResponse'];
 export type ApiErrorResponse = components['schemas']['ErrorResponse'];
 

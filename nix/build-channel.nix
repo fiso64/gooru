@@ -1,2 +1,2 @@
-# Keep true on develop; set false when preparing a release on main.
+# Keep true on develop; scripts/release.sh sets it to false on main.
 false

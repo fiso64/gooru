@@ -20,7 +20,8 @@ func (s *Store) GetBackgroundOperation(id string) (BackgroundOperation, bool, er
 	}
 	operation, err := scanBackgroundOperation(s.DB.QueryRow(`
 		SELECT id, kind, visible, status, progress_total, progress_completed, progress_failed,
-		       created_at, started_at, finished_at, error_code, error_message
+		       created_at, started_at, finished_at, error_code, error_message,
+		       work_stage, work_unit, work_done, work_total, work_failed
 		FROM background_operations
 		WHERE id = ?
 	`, id))
@@ -50,7 +51,8 @@ func (s *Store) GetBackgroundOperations(ids []string) (map[string]BackgroundOper
 	for placeholders, args := range stringBindBatches(ids) {
 		rows, err := s.Query(`
 			SELECT id, kind, visible, status, progress_total, progress_completed, progress_failed,
-			       created_at, started_at, finished_at, error_code, error_message
+			       created_at, started_at, finished_at, error_code, error_message,
+			       work_stage, work_unit, work_done, work_total, work_failed
 			FROM background_operations
 			WHERE id IN (`+placeholders+`)
 		`, args...)
@@ -122,7 +124,8 @@ func (s *Store) ListBackgroundOperationsPage(visibleOnly bool, limit, offset int
 
 	query := `
 		SELECT id, kind, visible, status, progress_total, progress_completed, progress_failed,
-		       created_at, started_at, finished_at, error_code, error_message
+		       created_at, started_at, finished_at, error_code, error_message,
+		       work_stage, work_unit, work_done, work_total, work_failed
 		FROM background_operations
 	`
 	if visibleOnly {
@@ -174,6 +177,11 @@ func scanBackgroundOperation(scanner backgroundOperationScanner) (BackgroundOper
 		&finishedAt,
 		&operation.ErrorCode,
 		&operation.ErrorMessage,
+		&operation.Work.Stage,
+		&operation.Work.Unit,
+		&operation.Work.Done,
+		&operation.Work.Total,
+		&operation.Work.Failed,
 	); err != nil {
 		return BackgroundOperation{}, err
 	}

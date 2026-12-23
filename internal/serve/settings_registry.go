@@ -17,6 +17,7 @@ const (
 	SettingStrings       SettingType = "strings"
 	SettingInts          SettingType = "ints"
 	SettingTags          SettingType = "tags"
+	SettingNamespaces    SettingType = "namespaces"
 	SettingUploadTargets SettingType = "upload_targets"
 	// Any number of the choices, and links with a name and an address.
 	SettingChoices SettingType = "choices"
@@ -38,6 +39,9 @@ type settingDefinition struct {
 	// FileOnly settings decide who can reach the server, which host resources it
 	// uses, or how stored settings are found. The web interface only shows them.
 	FileOnly bool
+	// Asked settings are a question in the web interface until they are answered,
+	// so a stored value is kept even if it is the default.
+	Asked bool
 }
 
 const (
@@ -71,10 +75,14 @@ var settingDefinitions = []settingDefinition{
 		Description: ""},
 	{Name: "ui.hidden_tags", Label: "Hidden tags", Group: groupLibrary, Type: SettingTags,
 		Description: "Files with these tags only show up when you search for the tag."},
+	{Name: "ui.unlisted_namespaces", Label: "Unlisted namespaces", Group: groupLibrary, Type: SettingNamespaces,
+		Description: "Their tags, such as links, are left out of completions and the Tags page. Files still show them, and searching for them still works."},
 	{Name: "ui.hover_play_gifs", Label: "Play GIFs on hover", Group: groupLibrary, Type: SettingBool,
 		Description: ""},
 	{Name: "ui.hover_play_videos", Label: "Play videos on hover", Group: groupLibrary, Type: SettingBool,
 		Description: ""},
+	{Name: "smart_search.enabled", Label: "Smart search", Group: groupLibrary, Type: SettingBool, Asked: true,
+		Description: "Find pictures by describing them, or by another picture. Runs on this server. Turning it on downloads a 1.4 GB model, then looks at every file once."},
 
 	{Name: "ui.viewer_fit_mode", Label: "Size when opened", Group: groupViewer, Type: SettingChoice, Choices: []string{"fit_window", "fit_down_only", "original_size_if_fit", "actual"},
 		Description: ""},

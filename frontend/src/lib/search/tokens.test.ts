@@ -1,5 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import {
+  smartOrder,
+  excludeSearchItem,
   appendQueryTerm,
   balancedRange,
   conjunctionTerms,
@@ -12,6 +14,10 @@ import {
   removeSearchRange,
   searchItemsToQuery,
   searchTokenToString,
+  hasSmartTerm,
+  similarTo,
+  smartDescription,
+  withSmartDescription,
   topLevelTerms,
   wrapSearchItems,
   type SearchItem
@@ -138,6 +144,25 @@ describe('item helpers', () => {
   });
 });
 
+describe('excludeSearchItem', () => {
+  const exclude = (query: string, index: number) => {
+    const items = excludeSearchItem(parseSearchQuery(query), index);
+    return items && searchItemsToQuery(items);
+  };
+
+  it('excludes the tag or group at the index', () => {
+    expect(exclude('a b', 1)).toBe('a -b');
+    expect(exclude('a (b | c)', 1)).toBe('a -(b | c)');
+    expect(exclude('a -b', 1)).toBe('a -b');
+  });
+
+  it('leaves everything else alone', () => {
+    expect(exclude('a', 1)).toBeNull();
+    expect(exclude('a | b', 1)).toBeNull();
+    expect(exclude('(a b)', 3)).toBeNull();
+  });
+});
+
 describe('topLevelTerms and appendQueryTerm', () => {
   it('splits top-level conjunctions and keeps groups intact', () => {
     expect(topLevelTerms('a -(b | c) not d type:photo')).toEqual(['a', '-(b | c)', 'not d', 'type:photo']);
@@ -178,5 +203,34 @@ describe('insideQuote', () => {
     expect(insideQuote('"a (', 4)).toBe(true);
     expect(insideQuote('"a" (', 5)).toBe(false);
     expect(insideQuote('"a\\" (', 6)).toBe(true);
+  });
+});
+
+describe('smart search terms', () => {
+  it('replaces the description and keeps the filters', () => {
+    const query = withSmartDescription('type:photo', ' red (old) car "x" ');
+    expect(query).toBe('type:photo "@smart:red (old) car \\"x\\""');
+    expect(smartDescription(query)).toBe('red (old) car "x"');
+    expect(withSmartDescription(query, 'cat')).toBe('type:photo @smart:cat');
+    expect(withSmartDescription(query, '')).toBe('type:photo');
+  });
+
+  it('groups alternatives and replaces a file to compare with', () => {
+    expect(withSmartDescription('a | b', 'cat')).toBe('(a | b) @smart:cat');
+    expect(withSmartDescription(`${similarTo('file_1')} a`, 'cat')).toBe('a @smart:cat');
+  });
+
+  it('keeps the minus of an excluded description', () => {
+    expect(withSmartDescription('a', '-red car')).toBe('a -"@smart:red car"');
+    expect(smartDescription('a -"@smart:red car"')).toBe('-red car');
+    expect(withSmartDescription('a', '-')).toBe('a');
+    expect(searchItemsToQuery(parseSearchQuery('a "@smart:-red car"'))).toBe('a -"@smart:red car"');
+    expect(smartDescription('-@smart:-car')).toBe('car');
+    expect([smartOrder('@smart:cat'), smartOrder('-@smart:cat'), smartOrder('cat')]).toEqual(['best', 'least', null]);
+  });
+
+  it('recognizes ranked queries', () => {
+    expect(hasSmartTerm(similarTo('file_1'))).toBe(true);
+    expect(hasSmartTerm('@tagged smart:cat')).toBe(false);
   });
 });

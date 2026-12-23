@@ -31,11 +31,12 @@ type Server struct {
 	managedFiles         *managedfile.Writer
 	backgroundContent    contentHashLibrary
 	backgroundOperations backgroundOperationReader
-	maintenanceJobs      maintenanceJobRunner
 	configuration        *Configuration
 	live                 liveConfig
 	tagRenames           tagRenames
 	fileReplaceMu        sync.Mutex
+	smartSearch          *smartSearch
+	jobs                 jobs
 }
 
 func NewServer(cfg Config) *Server {
@@ -47,11 +48,9 @@ func NewServerWithLibrary(cfg Config, library Library) *Server {
 	media := newComposedMediaServiceFromConfig(cfg)
 	var backgroundContent contentHashLibrary
 	var backgroundOperations backgroundOperationReader
-	var maintenanceJobs maintenanceJobRunner
 	if gooruLibrary, ok := library.(*GooruLibrary); ok {
 		backgroundContent = gooruLibrary
 		backgroundOperations = &durableFileRemovalOperationStore{GooruLibrary: gooruLibrary}
-		maintenanceJobs = gooruLibrary
 		gooruLibrary.backgroundTasks = media.backgroundTaskRequests
 		gooruLibrary.metadata = metadata
 		gooruLibrary.encryption = cfg.Encryption
@@ -66,7 +65,7 @@ func NewServerWithLibrary(cfg Config, library Library) *Server {
 	if cfg.Encryption.Enabled {
 		managedFiles = managedfile.NewProtected(cfg.Encryption.Key)
 	}
-	return &Server{
+	server := &Server{
 		cfg:                  cfg,
 		library:              library,
 		media:                media,
@@ -78,8 +77,10 @@ func NewServerWithLibrary(cfg Config, library Library) *Server {
 		managedFiles:         managedFiles,
 		backgroundContent:    backgroundContent,
 		backgroundOperations: backgroundOperations,
-		maintenanceJobs:      maintenanceJobs,
 	}
+	server.smartSearch = newSmartSearch(server)
+	server.jobs = newJobs(server)
+	return server
 }
 
 func (s *Server) SetAuthStore(store *AuthStore) {
@@ -144,6 +145,7 @@ func (s *Server) Handler() http.Handler {
 	mux.Handle("/api/v1/tags/namespaces", authMiddleware(s.cfg, s.auth, methodHandler(http.MethodGet, s.handleTagNamespaces)))
 	mux.Handle("/api/v1/tags/rename", s.adminProtected(requestBodyLimitMiddleware(metadataRequestBodyLimit, methodHandler(http.MethodPost, s.handleRenameTag))))
 	mux.Handle("/api/v1/tags", authMiddleware(s.cfg, s.auth, methodHandler(http.MethodGet, s.handleListTags)))
+	mux.Handle("/api/v1/smart-search", s.adminProtected(http.HandlerFunc(s.handleSmartSearch)))
 	mux.Handle("/api/v1/maintenance-jobs", s.adminProtected(http.HandlerFunc(s.handleMaintenanceJobs)))
 	mux.Handle("/api/v1/maintenance-jobs/", s.adminProtected(http.HandlerFunc(s.handleMaintenanceJob)))
 	mux.Handle("/api/v1/operations/cancel-all", s.adminProtected(http.HandlerFunc(s.handleCancelAllOperations)))
