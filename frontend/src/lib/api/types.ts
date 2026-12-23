@@ -50,6 +50,7 @@ export interface Job {
   result?: unknown;
   error?: string;
 }
+export type UploadMatchesResponse = components['schemas']['UploadMatchesResponse'];
 export type UploadImportResponse = components['schemas']['UploadImportResponse'];
 export type UploadTargetsResponse = components['schemas']['UploadTargetsResponse'];
 export type AuthUser = components['schemas']['User'];

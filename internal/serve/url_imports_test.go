@@ -94,6 +94,9 @@ func TestURLImportFromDownloadToLibrary(t *testing.T) {
 			if file == nil || file.Name != "photo.png" || file.Type != "image/png" || file.Size != int64(len(picture)) || file.ModifiedMS != modified.UnixMilli() {
 				t.Fatalf("event = %+v file = %+v", event, file)
 			}
+			if hash, err := client.HashContent(bytes.NewReader(picture), int64(len(picture))); err != nil || file.ContentID != hash {
+				t.Fatalf("content id = %q, want %q (%v)", file.ContentID, hash, err)
+			}
 			stored := filesIn(t, dir)
 			if len(stored) != 1 {
 				t.Fatalf("stored = %v", stored)

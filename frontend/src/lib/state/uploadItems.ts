@@ -1,6 +1,7 @@
 import type { Job, UploadImportResponse } from '$lib/api/types';
 import { urlImportUploadFile, type URLImport } from '$lib/api/urlImports';
 import { isTerminalJob } from '$lib/utils/format';
+import type { CheckResult, LibraryMatch } from './libraryCheck';
 
 export type UploadItemStatus =
   | 'staged'
@@ -39,6 +40,14 @@ export interface UploadItem {
   targetID?: string;
   queueTimeMs?: number;
   remoteFileID?: string;
+  /** Tells staged items apart while others come and go. */
+  stagedKey?: number;
+  /** Known for a staged item once it was compared with the library. */
+  contentHash?: string;
+  /** The library's file with the same content as this staged item. */
+  existing?: LibraryMatch;
+  /** An earlier staged item has the same content. */
+  stagedTwice?: boolean;
   status: UploadItemStatus;
   progress: number;
   error?: string;
@@ -64,7 +73,7 @@ export function normalizeUploadItemTags(tags: string[]): string[] {
   return result;
 }
 
-export function uploadItemTagSyncDelta(item: UploadItem): UploadItemTagSyncDelta {
+export function uploadItemTagSyncDelta(item: Pick<UploadItem, 'tags' | 'tagSyncBaseTags'>): UploadItemTagSyncDelta {
   const desired = normalizeUploadItemTags(item.tags ?? []);
   const base = normalizeUploadItemTags(item.tagSyncBaseTags ?? []);
   const desiredSet = new Set(desired);
@@ -80,6 +89,8 @@ function hasUploadItemTagSyncDelta(item: UploadItem): boolean {
   return delta.add.length > 0 || delta.remove.length > 0;
 }
 
+let nextStagedKey = 0;
+
 export function stagedUploadItems(files: File[], targetID = '', queueTimeMs = Date.now(), tags: string[] = []): UploadItem[] {
   const initialTags = normalizeUploadItemTags(tags);
   return files.map((file) => ({
@@ -90,6 +101,7 @@ export function stagedUploadItems(files: File[], targetID = '', queueTimeMs = Da
     tags: [...initialTags],
     targetID,
     queueTimeMs,
+    stagedKey: nextStagedKey++,
     status: 'staged',
     progress: 0
   }));
@@ -102,7 +114,8 @@ export function stagedURLImportItems(imports: URLImport[], targetID = '', queueT
     size: imports[index].size,
     type: imports[index].type,
     previewFile: undefined,
-    urlImportID: imports[index].id
+    urlImportID: imports[index].id,
+    contentHash: imports[index].content_id
   }));
 }
 
@@ -161,6 +174,53 @@ function uploadItemTagSyncBaseMatches(current: string[] | undefined, expected: s
     && normalizedCurrent.every((tag, index) => tag === normalizedExpected[index]);
 }
 
+/** Applies what was changed since the base to the tags the library has now. */
+function rebaseTags(desired: string[], base: string[], remote: string[]): string[] {
+  const delta = uploadItemTagSyncDelta({ tags: desired, tagSyncBaseTags: base });
+  const removed = new Set(delta.remove);
+  return normalizeUploadItemTags([...remote, ...delta.add]).filter((tag) => !removed.has(tag));
+}
+
+/**
+ * Notes what the library has for a staged item. Its tags become those of the
+ * library's file, plus the ones added and minus the ones removed while staged.
+ */
+export function setLibraryMatchInPlace(item: UploadItem, { hash, match }: CheckResult): void {
+  item.contentHash = hash;
+  if (match) item.tags = rebaseTags(item.tags ?? [], item.existing?.tags ?? [], match.tags);
+  item.existing = match;
+}
+
+/** Marks the second and further staged items with the same content. */
+export function markStagedTwiceInPlace(items: UploadItem[]): void {
+  const seen = new Set<string>();
+  for (const item of items) {
+    if (item.status !== 'staged') continue;
+    const hash = item.contentHash;
+    const stagedTwice = Boolean(hash && seen.has(hash));
+    if (Boolean(item.stagedTwice) !== stagedTwice) item.stagedTwice = stagedTwice;
+    if (hash) seen.add(hash);
+  }
+}
+
+/** A staged item whose content is in the library needs no upload, only its tags. */
+export function itemInLibrary(item: UploadItem, existing: LibraryMatch, batchID: number): UploadItem {
+  const next: UploadItem = {
+    ...item,
+    batchID,
+    remoteFileID: existing.id,
+    tagSyncBaseTags: [...existing.tags],
+    tagSyncError: '',
+    existing: undefined,
+    stagedTwice: undefined,
+    status: 'duplicate_existing',
+    progress: 100,
+    error: ''
+  };
+  next.tagSyncPending = hasUploadItemTagSyncDelta(next);
+  return next;
+}
+
 export function rebaseUploadItemTagsFromRemoteInPlace(
   items: UploadItem[],
   index: number,
@@ -169,23 +229,8 @@ export function rebaseUploadItemTagsFromRemoteInPlace(
 ): boolean {
   const current = items[index];
   if (!current || !uploadItemTagSyncBaseMatches(current.tagSyncBaseTags, expectedBaseTags)) return false;
-  const delta = uploadItemTagSyncDelta(current);
-  const base = normalizeUploadItemTags(remoteTags);
-  const desired = [...base];
-  const desiredSet = new Set(desired);
-  for (const tag of delta.add) {
-    if (!desiredSet.has(tag)) {
-      desired.push(tag);
-      desiredSet.add(tag);
-    }
-  }
-  if (delta.remove.length) {
-    const removed = new Set(delta.remove);
-    current.tags = desired.filter((tag) => !removed.has(tag));
-  } else {
-    current.tags = desired;
-  }
-  current.tagSyncBaseTags = base;
+  current.tags = rebaseTags(current.tags ?? [], current.tagSyncBaseTags ?? [], remoteTags);
+  current.tagSyncBaseTags = normalizeUploadItemTags(remoteTags);
   const pending = hasUploadItemTagSyncDelta(current);
   if (!pending) current.tagSyncError = '';
   current.tagSyncPending = pending && !current.tagSyncError;
@@ -288,7 +333,7 @@ export function itemsFromResult(response: UploadImportResponse, previous: Upload
 
   return response.files.map((file, index) => {
     const prior = consumePrevious(file.name, index);
-    return {
+    const item: UploadItem = {
       name: file.name,
       size: file.size,
       type: prior?.type ?? '',
@@ -306,6 +351,12 @@ export function itemsFromResult(response: UploadImportResponse, previous: Upload
       progress: 100,
       error: file.error
     };
+    if (file.tags) {
+      item.tags = rebaseTags(item.tags ?? [], item.tagSyncBaseTags ?? item.tags ?? [], file.tags);
+      item.tagSyncBaseTags = [...file.tags];
+      item.tagSyncPending = hasUploadItemTagSyncDelta(item);
+    }
+    return item;
   });
 }
 

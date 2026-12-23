@@ -13,6 +13,7 @@
   import { parseURLs } from '$lib/utils/pastedURLs';
   import { mergeTagCandidateOccurrenceCounts, type TagCandidate } from '$lib/utils/tagSuggestions';
   import { formatBytes, parseTags } from '$lib/utils/format';
+  import { defaultLibraryURLState, searchForLibraryURLState } from '$lib/utils/appRoute';
   import { uploadShortcutAction } from '$lib/utils/keyboard';
   import { effectiveUploadTargetID, type UploadItem, type UploadTargetOption } from '$lib/state/uploadItems';
   import { editUploadTags, type UploadBulkTagOperation } from '$lib/state/uploadBulkTags';
@@ -23,6 +24,7 @@
     uploadItems,
     uploadTags,
     uploadBusy,
+    checkingFiles = 0,
     cancelBusy,
     cancelRequested = false,
     uploadStatus,
@@ -48,6 +50,7 @@
     onCancel,
     onClear,
     onRemove,
+    onRemoveDuplicates,
     onViewerUntrack,
     onViewerDelete,
     onViewerTagSearch
@@ -55,6 +58,8 @@
     uploadItems: UploadItem[];
     uploadTags: string;
     uploadBusy: boolean;
+    /** Staged files that are still being compared with the library. */
+    checkingFiles?: number;
     cancelBusy: boolean;
     cancelRequested?: boolean;
     uploadStatus: string;
@@ -80,6 +85,7 @@
     onCancel: (jobID: string) => void;
     onClear: (scope: 'staged' | 'done') => void;
     onRemove: (index: number) => void;
+    onRemoveDuplicates: () => void;
     onViewerUntrack: (file: FileItem) => void;
     onViewerDelete: (file: FileItem) => void;
     onViewerTagSearch: (tag: string) => void;
@@ -121,6 +127,7 @@
   });
   const completionTags = $derived(mergeTagCandidateOccurrenceCounts(tags, stagedTagCandidates));
   const stagedBytes = $derived(stagedRows.reduce((sum: number, row: IndexedUploadRow) => sum + row.item.size, 0));
+  const stagedDuplicates = $derived(stagedRows.reduce((sum: number, row: IndexedUploadRow) => sum + (row.item.existing || row.item.stagedTwice ? 1 : 0), 0));
   const queueBytes = $derived(queueRows.reduce((sum: number, row: IndexedUploadRow) => sum + row.item.size, 0));
   const initialTags = $derived(parseTags(uploadTags));
   const selectedTargetID = $derived(effectiveUploadTargetID(targetID, targets));
@@ -221,7 +228,8 @@
     if (operation !== 'set' && operand.length === 0) return;
     for (const row of stagedRows) {
       const previous = row.item.tags ?? [];
-      const next = editUploadTags(previous, operation, operand);
+      // SET replaces the tags chosen here, not those the library has.
+      const next = editUploadTags(previous, operation, operation === 'set' ? [...(row.item.existing?.tags ?? []), ...operand] : operand);
       if (previous.length === next.length && previous.every((tag, index) => tag === next[index])) continue;
       onItemTagsInput(row.index, next);
     }
@@ -292,6 +300,12 @@
     onRemove(index);
   }
 
+  function removeDuplicates() {
+    closeViewer();
+    itemTagDrafts = {};
+    onRemoveDuplicates();
+  }
+
   function setStagedFilter(value: string) {
     stagedFilter = value;
     stagedPage = 0;
@@ -322,7 +336,7 @@
     <div class="page-header">
       <div class="g-eyebrow g-eyebrow-accent">Upload</div>
       <h1>Import media into your library</h1>
-      <p>Files are content-hashed on receipt. Duplicates are detected automatically.</p>
+      <p>Files the library already has are marked, and only their tags are updated.</p>
     </div>
 
     <form class="upload-stack" onsubmit={(event) => { event.preventDefault(); submitStaged(); }}>
@@ -444,7 +458,7 @@
       {#if stagedRows.length > 0}
         <section>
           <div class="upload-list-head">
-            <div class="g-eyebrow">Staged · {stagedRows.length} {stagedRows.length === 1 ? 'file' : 'files'} · {formatBytes(stagedBytes)}</div>
+            <div class="g-eyebrow">Staged · {stagedRows.length} {stagedRows.length === 1 ? 'file' : 'files'} · {formatBytes(stagedBytes)}{checkingFiles > 0 ? ` · checking ${checkingFiles.toLocaleString()}` : ''}</div>
             <div class="upload-list-actions">
               <input
                 class="g-input compact upload-filter-input"
@@ -454,6 +468,11 @@
                 aria-label="Filter staged files"
                 oninput={(event) => setStagedFilter(event.currentTarget.value)}
               />
+              {#if stagedDuplicates > 0}
+                <button class="g-btn g-btn-sm" type="button" title="Remove staged files that are already in the library or staged twice" onclick={removeDuplicates}>
+                  Remove {stagedDuplicates.toLocaleString()} {stagedDuplicates === 1 ? 'duplicate' : 'duplicates'}
+                </button>
+              {/if}
               <button class="g-btn g-btn-sm" type="button" onclick={() => clearRows('staged')}><Icon name="close" size={12} /> Clear staged</button>
               <button class="g-btn g-btn-primary g-btn-sm" type="submit">
                 <Icon name="upload" size={12} /> Upload {stagedRows.length} {stagedRows.length === 1 ? 'file' : 'files'}
@@ -495,7 +514,13 @@
                       />
                     </div>
                     <div class="size">{formatBytes(item.size)}</div>
-                    <div class="progress is-staged" aria-hidden="true"></div>
+                    {#if item.existing}
+                      <a class="upload-duplicate" href={`/${searchForLibraryURLState({ ...defaultLibraryURLState, fileID: item.existing.id })}`} target="_blank" title="Open the file in the library">Already in library</a>
+                    {:else if item.stagedTwice}
+                      <div class="upload-duplicate">Staged twice</div>
+                    {:else}
+                      <div class="progress is-staged" aria-hidden="true"></div>
+                    {/if}
                     <div class="status">
                       <button class="g-btn g-btn-ghost g-btn-sm g-btn-icon" type="button" title="Remove from staging" aria-label={`Remove ${item.name} from staging`} onclick={() => removeStagedItem(row.index)}>
                         <Icon name="close" size={11} />
@@ -763,7 +788,21 @@
     background: color-mix(in oklab, var(--accent-soft) 60%, transparent);
   }
 
-  .upload-row :is(button:not(.upload-row-open-target), input) {
+  .upload-duplicate {
+    color: var(--text-2);
+    font-size: 12px;
+  }
+
+  a.upload-duplicate {
+    color: var(--accent);
+    text-decoration: none;
+  }
+
+  a.upload-duplicate:hover {
+    text-decoration: underline;
+  }
+
+  .upload-row :is(button:not(.upload-row-open-target), input, a) {
     position: relative;
     z-index: 2;
   }

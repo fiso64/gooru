@@ -15,7 +15,7 @@ in {
         pname = "gooru-frontend";
         version = version;
         src = ../frontend;
-        npmDepsHash = "sha256-ojcKr57dNf71ayZAdgljUOX+RArRLp2R+LsaHn83MbM=";
+        npmDepsHash = "sha256-trd+7mn4+HpZ88MWLIQbPd1oO2RImpOhzX3uW2EYVrg=";
         npmBuildScript = "build";
         installPhase = ''
           runHook preInstall

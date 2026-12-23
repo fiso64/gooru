@@ -10,6 +10,7 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"time"
 
@@ -35,6 +36,8 @@ type UploadedFileDTO struct {
 	TargetID string `json:"target_id"`
 	Status   string `json:"status"`
 	Error    string `json:"error,omitempty"`
+	// Tags of a file that was in the library before, with those of the upload.
+	Tags []string `json:"tags,omitempty"`
 }
 
 type StagedUpload struct {
@@ -646,6 +649,7 @@ func (l *GooruLibrary) importUploadedFiles(ctx context.Context, files []StagedUp
 				return UploadImportResponse{}, fmt.Errorf("resolve duplicate upload identity %q: public id is unavailable", file.Name)
 			}
 			dto.Status = "duplicate_existing"
+			dto.Tags = mergeUploadTags(slices.Clone(existing.Tags), tagsByHash[info.Hash])
 			trackedAtPath := analysis.Status == types.StatusOK && !(l.encryption.Enabled && IsManagedUploadPath(l.managedTargets, file.Path))
 			duplicateExistingDiscards = append(duplicateExistingDiscards, struct {
 				file          StagedUpload

@@ -10,6 +10,7 @@ export interface URLImport {
   modified_ms?: number;
   /** Tags of the post the link led to. */
   tags?: string[];
+  content_id?: string;
 }
 
 export interface URLImportProgress {

@@ -57,3 +57,29 @@ func (s *Store) GetHashesBySizes(sizes []int64) (map[int64]map[string]struct{}, 
 	}
 	return hashesBySize, nil
 }
+
+// GetTrackedSizes returns those of the given logical sizes that at least one
+// tracked file has.
+func (s *Store) GetTrackedSizes(sizes []int64) ([]int64, error) {
+	tracked := make([]int64, 0)
+	for placeholders, args := range bindBatches(sizes) {
+		rows, err := s.Query("SELECT DISTINCT size_bytes FROM locations WHERE size_bytes IN ("+placeholders+")", args...)
+		if err != nil {
+			return nil, err
+		}
+		for rows.Next() {
+			var size int64
+			if err := rows.Scan(&size); err != nil {
+				rows.Close()
+				return nil, err
+			}
+			tracked = append(tracked, size)
+		}
+		err = rows.Err()
+		rows.Close()
+		if err != nil {
+			return nil, err
+		}
+	}
+	return tracked, nil
+}

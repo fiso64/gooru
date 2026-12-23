@@ -4,6 +4,7 @@
 
 ### Added
 
+- The Upload page marks staged files that are **Already in library** or staged twice, before anything is uploaded, and shows the tags the library has for them. **Remove duplicates** takes them out of the list. Uploading one only changes its tags; the file is not sent again.
 - Files in an upload folder can be replaced from the viewer with **Replace file**. The file keeps its tags and its place in the library; the old version is not kept.
 - Text files up to 1 MB can be edited in the viewer with **Edit text** or `e`. Markdown is highlighted while it is edited.
 - Text and Markdown files open in the viewer, and the library shows the start of their text, formatted for Markdown. They have their own kind, `type:text`. Markdown is formatted; pictures it links to on other sites are shown as links, so opening a file never contacts them.

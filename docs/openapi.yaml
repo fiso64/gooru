@@ -1054,6 +1054,9 @@ paths:
                         description: For a link to a Danbooru or Gelbooru post, its tags of the kinds chosen in `uploads.booru_tags`. The upload does not add them by itself.
                         type: array
                         items: { type: string }
+                      content_id:
+                        description: Content hash, to look the file up with `/upload-matches`.
+                        type: string
                   error:
                     type: object
                     required: [code, message]
@@ -1137,6 +1140,47 @@ paths:
           $ref: "#/components/responses/Unauthorized"
         "404":
           $ref: "#/components/responses/NotFound"
+  /upload-matches:
+    post:
+      summary: Look up which files the library has already, before uploading them.
+      description: >-
+        Send the sizes of the files first. A file whose size is not in the answer is not in the library. Hash the
+        others as `hashing_strategy` says, and send the hashes. `full` is the BLAKE3 hash of the content. `partial` is
+        the same for files under 655360 bytes; for larger ones it is the BLAKE3 hash of the size in decimal, a colon,
+        and ten samples of 65536 bytes. Sample `i` starts at `i * floor((size - 65536) / 9)`, the last one at
+        `size - 65536`. Hashes are lowercase hexadecimal.
+      security:
+        - sessionAuth: []
+      parameters:
+        - $ref: "#/components/parameters/CSRF"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                sizes:
+                  type: array
+                  maxItems: 10000
+                  items: { type: integer, format: int64 }
+                hashes:
+                  type: array
+                  maxItems: 10000
+                  items: { type: string }
+      responses:
+        "200":
+          description: The sizes and hashes that the library has.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/UploadMatchesResponse"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
   /upload-targets:
     get:
       summary: List configured upload targets.
@@ -2233,6 +2277,27 @@ components:
                 type: array
                 items:
                   type: string
+    UploadMatchesResponse:
+      type: object
+      required: [hashing_strategy, sizes, files]
+      properties:
+        hashing_strategy:
+          type: string
+          enum: [partial, full]
+        sizes:
+          type: array
+          items: { type: integer, format: int64 }
+        files:
+          type: array
+          items:
+            type: object
+            required: [content_id, id, tags]
+            properties:
+              content_id: { type: string }
+              id: { type: string }
+              tags:
+                type: array
+                items: { type: string }
     UploadImportResponse:
       type: object
       required: [files, affected_count]
@@ -2258,6 +2323,10 @@ components:
                 enum: [uploaded, imported, duplicate_existing, duplicate_in_batch, skipped, error]
               error:
                 type: string
+              tags:
+                description: For `duplicate_existing`, the tags the library's file has after the upload.
+                type: array
+                items: { type: string }
         affected_count:
           type: integer
         notifications:
