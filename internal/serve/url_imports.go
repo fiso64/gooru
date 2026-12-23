@@ -62,8 +62,10 @@ type urlImport struct {
 type urlImportStore struct {
 	mu      sync.Mutex
 	entries map[string]*urlImport
-	client  *http.Client
-	files   func(dir string) (*filesource.Resolver, error)
+	// downloading counts files on their way, which are not among the entries yet.
+	downloading int
+	client      *http.Client
+	files       func(dir string) (*filesource.Resolver, error)
 }
 
 func newURLImportStore(cfg Config) *urlImportStore {
@@ -80,6 +82,21 @@ func newURLImportStore(cfg Config) *urlImportStore {
 	return store
 }
 
+// reserve makes room for a file before it is downloaded.
+func (s *urlImportStore) reserve() (release func(), err error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if len(s.entries)+s.downloading >= maxURLImports {
+		return nil, urlImportError{http.StatusConflict, "too_many_url_imports", "too many downloaded files are waiting to be uploaded"}
+	}
+	s.downloading++
+	return func() {
+		s.mu.Lock()
+		defer s.mu.Unlock()
+		s.downloading--
+	}, nil
+}
+
 func (s *urlImportStore) add(entry *urlImport) error {
 	id := make([]byte, 24)
 	if _, err := rand.Read(id); err != nil {
@@ -87,9 +104,6 @@ func (s *urlImportStore) add(entry *urlImport) error {
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	if len(s.entries) >= maxURLImports {
-		return urlImportError{http.StatusConflict, "too_many_url_imports", "too many downloaded files are waiting to be uploaded"}
-	}
 	entry.id = base64.RawURLEncoding.EncodeToString(id)
 	s.entries[entry.id] = entry
 	entry.expiry = time.AfterFunc(urlImportTTL, func() { s.remove(entry.ownerID, entry.id) })
@@ -273,6 +287,12 @@ func (s *Server) handleURLImportDownload(w http.ResponseWriter, r *http.Request)
 		writeError(w, http.StatusForbidden, "uploads_disabled", err.Error(), nil)
 		return
 	}
+	release, err := s.urlImports.reserve()
+	if err != nil {
+		writeError(w, http.StatusConflict, "too_many_url_imports", err.Error(), nil)
+		return
+	}
+	defer release()
 	// The other site may take longer to answer than the write timeout allows.
 	// Each write sets its own deadline again.
 	controller := http.NewResponseController(w)

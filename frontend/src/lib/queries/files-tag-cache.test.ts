@@ -23,7 +23,7 @@ function list(fileID: string, tags: string[]): FileListResponse {
 }
 
 describe('explicit tag mutation cache reconciliation', () => {
-  it('patches retained unfiltered pages without changing filtered membership', () => {
+  it('patches retained pages without changing filtered membership', () => {
     const client = new QueryClient();
     const unfiltered = fileKeys.pages(1, '', '', 'added', 'desc', 60, false, 0);
     const filtered = fileKeys.pages(1, 'blue', '', 'added', 'desc', 60, false, 0);
@@ -40,7 +40,7 @@ describe('explicit tag mutation cache reconciliation', () => {
     const filteredData = client.getQueryData<{ pages: FileListResponse[] }>(filtered);
     expect(unfilteredData?.pages[0].files[0].tags).toEqual(['blue', 'reviewed']);
     expect(unfilteredData?.pages[1].files[0].tags).toEqual([]);
-    expect(filteredData?.pages[0].files[0].tags).toEqual(['blue']);
+    expect(filteredData?.pages[0].files.map((file) => file.tags)).toEqual([['blue', 'reviewed']]);
   });
 
   it('requires a refresh when tagging reports a file metadata change', () => {

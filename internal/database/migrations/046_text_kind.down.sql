@@ -22,7 +22,15 @@ DROP TRIGGER sort_kind_location_insert;
 DROP TRIGGER sort_kind_location_identity_update;
 DROP TRIGGER sort_kind_metadata_delete;
 
+-- The metadata update triggers are still in place. Without these they read all
+-- counts again for each converted file.
+CREATE INDEX idx_046_tag_kind_counts_empty ON tag_kind_counts(files_count) WHERE files_count <= 0;
+CREATE INDEX idx_046_tag_key_kind_counts_empty ON tag_key_kind_counts(files_count) WHERE files_count <= 0;
+
 UPDATE media_metadata SET media_kind = 'other' WHERE lower(media_kind) = 'text';
+
+DROP INDEX idx_046_tag_kind_counts_empty;
+DROP INDEX idx_046_tag_key_kind_counts_empty;
 
 UPDATE locations SET sort_kind = 'other'
 WHERE lower(extension) IN ('.txt', '.text', '.log', '.nfo', '.md', '.markdown', '.csv', '.tsv', '.json', '.xml', '.yaml', '.yml', '.toml', '.ini', '.srt', '.vtt', '.html', '.htm', '.css', '.js')

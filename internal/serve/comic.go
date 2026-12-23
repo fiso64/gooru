@@ -345,10 +345,15 @@ func (m *MediaService) ServeComic(w http.ResponseWriter, r *http.Request, file t
 	}
 	w.Header().Set("Content-Type", contentType)
 	w.Header().Set("X-Content-Type-Options", "nosniff")
-	// Ordinary mode opts comic pages into a short private cache. Protected API
+	// Ordinary mode opts comic pages into a private cache. Protected API
 	// middleware owns the stronger no-store policy and enforces it at commit,
 	// so this feature handler does not need to know whether protection is active.
-	w.Header().Set("Cache-Control", "private, max-age=3600")
+	cacheControl := "private, max-age=3600"
+	if r.URL.Query().Get("v") == contentVersion(file) {
+		// The address changes with the content.
+		cacheControl = "private, max-age=31536000, immutable"
+	}
+	w.Header().Set("Cache-Control", cacheControl)
 	_, _ = io.Copy(w, io.LimitReader(reader, maxComicPageBytes))
 }
 

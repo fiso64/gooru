@@ -115,15 +115,20 @@ export function createUploadWorkflow() {
   let statusCounts: UploadStatusCounts = {};
   let nextBatchID = 0;
   const stagedTagCounts = createUploadStagedTagCounts();
-  let stagedTagCandidates = $state(stagedTagCounts.candidates());
+  // Built when something reads it, not for each of the files a bulk edit changes.
+  let stagedTagsVersion = $state(0);
+  const stagedTagCandidates = $derived.by(() => {
+    void stagedTagsVersion;
+    return stagedTagCounts.candidates();
+  });
 
   function refreshStagedTagCandidates() {
-    stagedTagCandidates = stagedTagCounts.candidates();
+    stagedTagsVersion += 1;
   }
 
   function clearStagedTagCandidates() {
     stagedTagCounts.clear();
-    stagedTagCandidates = [];
+    stagedTagsVersion += 1;
   }
 
   $effect(() => {
@@ -294,7 +299,9 @@ export function createUploadWorkflow() {
       if (!job || itemIndices === undefined) return { completed: false, changedFiles: false };
       const currentItems = itemIndices.map((itemIndex) => items[itemIndex]).filter((item) => Boolean(item));
       const nextItems = itemsFromJob(currentItems, job);
-      itemIndices.forEach((itemIndex, resultIndex) => replaceItem(itemIndex, nextItems[resultIndex]));
+      itemIndices.forEach((itemIndex, resultIndex) => {
+        if (nextItems[resultIndex] !== currentItems[resultIndex]) replaceItem(itemIndex, nextItems[resultIndex]);
+      });
       if (!isTerminalJob(job)) return { completed: false, changedFiles: false };
 
       const nextTrackedJobs = { ...trackedJobs };

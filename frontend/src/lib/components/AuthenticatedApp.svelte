@@ -47,7 +47,7 @@
   import { useQueryClient } from '@tanstack/svelte-query';
   import type { FileItem, Job, SavedSearch } from '$lib/api/types';
 
-  const uploadMetadataRefreshIntervalMs = 700;
+  const uploadMetadataRefreshIntervalMs = 2000;
   const pagedMode = $derived($runtimeConfig.paginationMode === 'paged');
 
   const queryClient = useQueryClient();
@@ -630,9 +630,10 @@
       let currentViewTotal: number | undefined;
       const requests: Promise<unknown>[] = [
         tagsQuery.refetch(),
-        kindFacetsQuery.refetch(),
         jobsQuery.refetch()
       ];
+      // Fetching ignores that a query is off; without data nothing shows it.
+      if (kindFacetsQuery.data) requests.push(kindFacetsQuery.refetch());
       if (trackUploadResults) {
         requests.push(uploadResultsCountQuery.refetch().then((result) => {
           currentViewTotal = result.data?.total_count;
@@ -751,10 +752,15 @@
     }
   }
 
+  let urlImportUploadTimer: number | undefined;
+
   function stageURLImports(imports: URLImport[]) {
     for (const item of imports) heldURLImports.add(item.id);
     upload.selectURLImports(imports);
-    if (upload.autoUpload) queueMicrotask(() => void submitUpload());
+    if (!upload.autoUpload) return;
+    // Links finish one by one. Those that finish together become one upload.
+    clearTimeout(urlImportUploadTimer);
+    urlImportUploadTimer = window.setTimeout(() => void submitUpload(), 1000);
   }
 
   // A download is kept for as long as a row needs it: until the row is removed,

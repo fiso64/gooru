@@ -5,6 +5,8 @@
   import { loadText } from '$lib/utils/textContent';
 
   const maxBytes = 1024 * 1024;
+  // Formatting more than this would hold up the viewer for seconds.
+  const maxFormatted = 200_000;
 
   let { file, onReady, onError } = $props<{
     file: ViewerStageMedia;
@@ -16,6 +18,7 @@
   let text = $state<string | undefined>();
   let formatted = $state<DocumentFragment | undefined>();
   let truncated = $state(false);
+  let plainForSize = $state(false);
 
   onMount(() => {
     const request = new AbortController();
@@ -30,7 +33,8 @@
         isMarkdown(file) ? import('$lib/utils/markdown') : undefined
       ]);
       if (signal.aborted) return;
-      formatted = markdown?.renderMarkdown(content.text);
+      plainForSize = Boolean(markdown) && content.text.length > maxFormatted;
+      formatted = plainForSize ? undefined : markdown?.renderMarkdown(content.text);
       truncated = content.truncated;
       text = content.text;
       onReady();
@@ -55,6 +59,7 @@
 <div bind:this={scroller} class="text-scroller">
   {#if text !== undefined}
     <article class="text-page" class:plain={!formatted} aria-label={file.name}>
+      {#if plainForSize}<p class="text-note first">This file is too long to format, so its text is shown as it is.</p>{/if}
       {#if formatted}
         <MarkdownContent content={formatted} />
       {:else if text === ''}
@@ -113,6 +118,7 @@
   }
 
   .text-note:first-child { margin-top: 0; }
+  .text-note.first { margin-bottom: 24px; }
 
   @media (max-width: 800px) {
     /* The buttons are above the page. */

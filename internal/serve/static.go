@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"crypto/sha256"
 	"encoding/hex"
+	"mime"
 	"net/http"
 	"os"
 	"path"
@@ -82,8 +83,53 @@ func serveStaticFile(w http.ResponseWriter, r *http.Request, root string, assetP
 	} else {
 		w.Header().Set("Cache-Control", "public, max-age=300")
 	}
+	if compressed := openCompressed(w, r, root, assetPath); compressed != nil {
+		defer compressed.Close()
+		http.ServeContent(w, r, info.Name(), info.ModTime(), compressed)
+		return true
+	}
 	http.ServeContent(w, r, info.Name(), info.ModTime(), file)
 	return true
+}
+
+// openCompressed returns the copy of an asset that the frontend build compressed,
+// if there is one the browser accepts, and sets the headers for it.
+func openCompressed(w http.ResponseWriter, r *http.Request, root, assetPath string) *os.File {
+	accepted := strings.ToLower(r.Header.Get("Accept-Encoding"))
+	for _, encoding := range []struct{ name, extension string }{{"br", ".br"}, {"gzip", ".gz"}} {
+		if !acceptsEncoding(accepted, encoding.name) {
+			continue
+		}
+		filename, ok := safeJoin(root, assetPath+encoding.extension)
+		if !ok {
+			continue
+		}
+		file, err := os.Open(filename)
+		if err != nil {
+			continue
+		}
+		contentType := mime.TypeByExtension(filepath.Ext(assetPath))
+		if contentType == "" {
+			// Otherwise the type would be guessed from the compressed bytes.
+			_ = file.Close()
+			return nil
+		}
+		w.Header().Set("Content-Type", contentType)
+		w.Header().Set("Content-Encoding", encoding.name)
+		w.Header().Add("Vary", "Accept-Encoding")
+		return file
+	}
+	return nil
+}
+
+func acceptsEncoding(accepted, name string) bool {
+	for _, part := range strings.Split(accepted, ",") {
+		encoding, quality, _ := strings.Cut(part, ";")
+		if strings.TrimSpace(encoding) == name {
+			return !strings.HasPrefix(strings.ReplaceAll(quality, " ", ""), "q=0") || strings.Contains(quality, "0.")
+		}
+	}
+	return false
 }
 
 func safeJoin(root string, assetPath string) (string, bool) {

@@ -32,8 +32,8 @@
   const completeLibraryCount = $derived(allTagsQuery.data?.library_count ?? libraryCount);
 
   const queryClient = useQueryClient();
-  let hiddenSetting = $state<Setting>();
-  const hiddenTags = $derived((hiddenSetting?.value ?? []) as string[]);
+  let hiddenSetting = $state.raw<Setting>();
+  const hiddenTags = $derived(new Set((hiddenSetting?.value ?? []) as string[]));
   let menu: PopupMenu;
   let menuTag = $state('');
   let menuOpen = $state(false);
@@ -66,7 +66,7 @@
   async function toggleHidden() {
     if (hiding) return;
     hiding = true;
-    const value = hiddenTags.includes(menuTag) ? hiddenTags.filter((tag) => tag !== menuTag) : [...hiddenTags, menuTag];
+    const value = hiddenTags.has(menuTag) ? [...hiddenTags].filter((tag) => tag !== menuTag) : [...hiddenTags, menuTag];
     try {
       const { settings } = await new ApiClient($authState.csrfToken).updateSettings([{ name: 'ui.hidden_tags', value }]);
       hiddenSetting = settings.find((setting) => setting.name === 'ui.hidden_tags');
@@ -102,7 +102,11 @@
     }
   }
 
+  // A library can have 100,000 tags or more. Tiles are added as the page is scrolled.
+  const tileStep = 600;
+  const byName = new Intl.Collator();
   let filter = $state('');
+  let tileLimit = $state(tileStep);
   let tagPage = $state<HTMLElement | undefined>();
   const preferredNamespaces = ['', 'rating', 'subject', 'location', 'people', 'color', 'year', 'collection', 'film', 'camera'];
 
@@ -127,9 +131,29 @@
     return ordered.map((namespace) => ({
       namespace,
       label: namespace || 'tags',
-      tags: (groups.get(namespace) ?? []).sort((a, b) => (b.count ?? 0) - (a.count ?? 0) || a.name.localeCompare(b.name))
+      tags: (groups.get(namespace) ?? []).sort((a, b) => (b.count ?? 0) - (a.count ?? 0) || byName.compare(a.name, b.name))
     }));
   });
+
+  const shownGroups = $derived.by(() => {
+    let left = tileLimit;
+    const shown: Array<(typeof grouped)[number] & { total: number }> = [];
+    for (const group of grouped) {
+      if (left <= 0) break;
+      shown.push({ ...group, tags: group.tags.slice(0, left), total: group.tags.length });
+      left -= group.tags.length;
+    }
+    return shown;
+  });
+  const moreTiles = $derived(grouped.reduce((total, group) => total + group.tags.length, 0) > tileLimit);
+
+  function addTilesNearEnd(node: HTMLElement) {
+    const observer = new IntersectionObserver((entries) => {
+      if (entries.some((entry) => entry.isIntersecting)) tileLimit += tileStep;
+    }, { rootMargin: '1200px 0px' });
+    observer.observe(node);
+    return () => observer.disconnect();
+  }
 
   function focusFirstTag(event: KeyboardEvent) {
     if (event.defaultPrevented || !matchesShortcut(event, 'ArrowDown') || isEditableShortcutTarget(event.target)) return;
@@ -170,7 +194,7 @@
 
     <div class="tag-filter-sticky">
       <label class="sr-only" for="tag-filter">Filter tags</label>
-      <input id="tag-filter" class="g-input" placeholder="Filter tags…" bind:value={filter} />
+      <input id="tag-filter" class="g-input" placeholder="Filter tags…" bind:value={filter} oninput={() => (tileLimit = tileStep)} />
     </div>
 
     {#if loading}
@@ -182,15 +206,15 @@
     {:else if error}
       <div class="empty-row error-state">{error}</div>
     {:else if grouped.length}
-      {#each grouped as group}
+      {#each shownGroups as group (group.namespace)}
         <section>
           <div class="tag-ns-header">
             <h3 class:tag-group-ns={group.namespace}>{group.label}</h3>
-            <span class="count">{group.tags.length.toLocaleString()} {group.tags.length === 1 ? 'tag' : 'tags'}</span>
+            <span class="count">{group.total.toLocaleString()} {group.total === 1 ? 'tag' : 'tags'}</span>
           </div>
           <div class="tagscloud">
-            {#each group.tags as tag}
-              {@const hidden = hiddenTags.includes(tag.name)}
+            {#each group.tags as tag (tag.name)}
+              {@const hidden = hiddenTags.has(tag.name)}
               <div class="tag-tile" class:is-hidden={hidden} class:is-open={menuOpen && menuTag === tag.name}>
               <button class="tagscloud-item" type="button" title={tag.name} onclick={() => onTag(tag.name)}>
                 {#if hidden}<Icon name="eye_off" size={13} /><span class="sr-only">Hidden</span>{/if}
@@ -203,6 +227,7 @@
           </div>
         </section>
       {/each}
+      {#if moreTiles}{#key tileLimit}<div {@attach addTilesNearEnd}></div>{/key}{/if}
     {:else if tags.length}
       <div class="empty-row">No tags match “{filter}”.</div>
     {:else}
@@ -214,7 +239,7 @@
 <PopupMenu bind:this={menu} bind:open={menuOpen} label={`Options for ${menuTag}`}>
   <button type="button" role="menuitem" onclick={startRename}>Rename…</button>
   {#if hiddenSetting}
-    <button type="button" role="menuitem" disabled={hiding || Boolean(hiddenSetting.locked)} onclick={toggleHidden}>{hiddenTags.includes(menuTag) ? 'Show in library' : 'Hide from library'}</button>
+    <button type="button" role="menuitem" disabled={hiding || Boolean(hiddenSetting.locked)} onclick={toggleHidden}>{hiddenTags.has(menuTag) ? 'Show in library' : 'Hide from library'}</button>
     {#if hiddenSetting.locked}<p>Hidden tags are set in the config file.</p>{/if}
   {/if}
   {#if hideError}<p class="setting-error" role="alert">{hideError}</p>{/if}

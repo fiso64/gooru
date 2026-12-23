@@ -10,6 +10,7 @@ import (
 	"encoding/hex"
 	"errors"
 	"fmt"
+	"log/slog"
 	"strings"
 	"sync"
 	"time"
@@ -31,6 +32,8 @@ type AuthStore struct {
 	cleanupInterval time.Duration
 	cleanupMu       sync.Mutex
 	nextCleanupAt   time.Time
+	touchMu         sync.Mutex
+	touching        map[string]bool
 	now             func() time.Time
 	hashPassword    func(string) (string, error)
 	verifyPassword  func(string, string) (bool, error)
@@ -173,12 +176,35 @@ WHERE s.token_hash = ?`, tokenHash).Scan(
 		return AuthSession{}, ErrSessionNotFound
 	}
 	if now.Sub(auth.Session.LastSeenAt) >= s.lastSeenTimeout {
-		if _, err := s.db.ExecContext(ctx, `UPDATE sessions SET last_seen_at = ? WHERE id = ?`, now, auth.Session.ID); err == nil {
-			auth.Session.LastSeenAt = now
-		}
+		s.touchSession(auth.Session.ID, now)
+		auth.Session.LastSeenAt = now
 	}
 	auth.Token = token
 	return auth, nil
+}
+
+// touchSession records that a session is in use. It does not hold up the request,
+// which would wait for any other write to the database to end.
+func (s *AuthStore) touchSession(id string, now time.Time) {
+	s.touchMu.Lock()
+	defer s.touchMu.Unlock()
+	if s.touching[id] {
+		return
+	}
+	if s.touching == nil {
+		s.touching = make(map[string]bool)
+	}
+	s.touching[id] = true
+	go func() {
+		ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+		defer cancel()
+		if _, err := s.db.ExecContext(ctx, `UPDATE sessions SET last_seen_at = ? WHERE id = ?`, now, id); err != nil {
+			slog.Debug("failed to record session use", "error", err)
+		}
+		s.touchMu.Lock()
+		defer s.touchMu.Unlock()
+		delete(s.touching, id)
+	}()
 }
 
 func (s *AuthStore) RevokeSession(ctx context.Context, sessionID string) error {
