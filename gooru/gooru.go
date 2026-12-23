@@ -90,6 +90,7 @@ type Client struct {
 	sources                    *filesource.Resolver
 	backgroundOperationChanges backgroundOperationChangeBus
 	fileRegistrationHooks      []FileRegistrationHook
+	ranker                     Ranker
 }
 
 // New creates a new Client using ordinary plaintext database and filesystem

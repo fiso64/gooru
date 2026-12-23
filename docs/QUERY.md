@@ -95,6 +95,19 @@ For a value containing spaces, quote the complete token:
 "@filename_contains:summer trip"
 ```
 
+### Smart search
+
+With [smart search](CONFIG.md#smart_search) turned on, the web interface can find pictures by what they show. The switch in the search bar writes this term for you:
+
+```text
+"@smart:red car at night"
+type:video "@smart:people dancing"
+```
+
+`@similar_to:` finds files that look like another one, given by its ID. **Find similar** in the viewer writes it.
+
+Results are ordered by how well they fit instead of the chosen sort order. Every file fits to some degree, so the best 300 are shown. The other terms of the query decide which files are considered. Smart search terms cannot be excluded, combined with `|`, or used more than once in a query, and are not available in the command line interface.
+
 ## Examples
 
 ```text

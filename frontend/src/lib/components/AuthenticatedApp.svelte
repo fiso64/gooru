@@ -18,6 +18,7 @@
   import { ApiClient, ApiError } from '$lib/api/client';
   import { createFileDownload, type FileDownloadSelector } from '$lib/api/fileDownloads';
   import { createFileSelection, deleteFileSelection, fileSelectionMembers } from '$lib/api/fileSelections';
+  import { hasSmartTerm } from '$lib/search/tokens';
   import { authState } from '$lib/stores/auth';
   import { runtimeConfig } from '$lib/stores/runtimeConfig';
   import { createFileCountQuery, createFileFacetsQuery, createFilesQuery, createFileRemovalMutation, createFilesRemovalMutation, createTagMutation, pageTokenOffset, type FileSort } from '$lib/queries/files';
@@ -148,6 +149,7 @@
   const loadedFiles = $derived(filesQuery.data?.pages.flatMap((page) => page.files) ?? []);
   const retainedStartIndex = $derived(pagedMode ? 0 : pageTokenOffset(String(filesQuery.data?.pageParams[0] ?? '')));
   const activeJobs = $derived((jobsQuery.data?.items ?? []).filter((job) => job.status === 'pending' || job.status === 'running'));
+  const ranked = $derived(hasSmartTerm($submittedSearch));
   const fileMetadataKey = $derived(`${authScope}|${$submittedSearch}|${library.sort}|${library.order}|${$runtimeConfig.paginationMode}`);
   const uploadResultQueryKey = $derived(`${authScope}|${$submittedSearch}`);
   // Keep the grid snapshot separate from server-refreshed counts. Upload-time metadata can
@@ -1065,20 +1067,24 @@
                 {newUploadResultCount.toLocaleString()} new item{newUploadResultCount === 1 ? '' : 's'} · Refresh results
               </button>
             {/if}
-            <div class="seg" aria-label="Sort field">
-              {#each fileSortOptions as option}
-                <button
-                  class:active={library.sort === option.value}
-                  type="button"
-                  onclick={() => (library.sort = option.value)}
-                >
-                  {option.label}
-                </button>
-              {/each}
-            </div>
-            <button class="g-btn g-btn-sm" type="button" title="Sort direction" onclick={() => (library.order = library.order === 'desc' ? 'asc' : 'desc')}>
-              <Icon name="sort" size={14} /> {sortOrderLabel(library.sort, library.order)}
-            </button>
+            {#if ranked}
+              <span class="library-order">Best matches first</span>
+            {:else}
+              <div class="seg" aria-label="Sort field">
+                {#each fileSortOptions as option}
+                  <button
+                    class:active={library.sort === option.value}
+                    type="button"
+                    onclick={() => (library.sort = option.value)}
+                  >
+                    {option.label}
+                  </button>
+                {/each}
+              </div>
+              <button class="g-btn g-btn-sm" type="button" title="Sort direction" onclick={() => (library.order = library.order === 'desc' ? 'asc' : 'desc')}>
+                <Icon name="sort" size={14} /> {sortOrderLabel(library.sort, library.order)}
+              </button>
+            {/if}
             <GridViewMenu />
           </div>
         {/snippet}

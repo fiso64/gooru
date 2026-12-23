@@ -55,17 +55,31 @@ func (m *MediaService) backgroundTaskRequests(location types.LocationInfo) []cor
 }
 
 func (m *MediaService) ensureBrowsingThumbnail(file types.FileInfo) error {
-	size, format, relativePath, ok := m.browsingThumbnailSpec(file)
-	if !ok {
+	artifact, err := m.browsingThumbnail(file)
+	if errors.Is(err, errNoBrowsingThumbnail) {
 		return nil
 	}
+	if err != nil {
+		return err
+	}
+	return artifact.Close()
+}
+
+var errNoBrowsingThumbnail = errors.New("files of this kind have no thumbnail")
+
+// browsingThumbnail returns the thumbnail that the grid shows. The caller closes it.
+func (m *MediaService) browsingThumbnail(file types.FileInfo) (*derivativeArtifact, error) {
+	size, format, relativePath, ok := m.browsingThumbnailSpec(file)
+	if !ok {
+		return nil, errNoBrowsingThumbnail
+	}
 	if m.derivativeStoreErr != nil {
-		return m.derivativeStoreErr
+		return nil, m.derivativeStoreErr
 	}
 	if m.derivatives == nil {
-		return fmt.Errorf("media derivative store is not configured")
+		return nil, fmt.Errorf("media derivative store is not configured")
 	}
-	artifact, err := m.derivatives.GetOrGenerate(relativePath, func(dst io.Writer) error {
+	return m.derivatives.GetOrGenerate(relativePath, func(dst io.Writer) error {
 		release, err := m.acquireGenerationSlot(context.Background())
 		if err != nil {
 			return err
@@ -73,10 +87,6 @@ func (m *MediaService) ensureBrowsingThumbnail(file types.FileInfo) error {
 		defer release()
 		return m.generateDerivative(file, dst, size, format, "thumbnail")
 	})
-	if err != nil {
-		return err
-	}
-	return artifact.Close()
 }
 
 func (s *Server) backgroundThumbnailHandler(ctx context.Context, task core.BackgroundTask) error {
@@ -150,5 +160,20 @@ func (s *Server) NewBackgroundRuntime(client *core.Client, workerID string) (Bac
 	if err != nil {
 		return nil, err
 	}
-	return multiBackgroundRuntime{runtimes: []BackgroundRuntime{mediaRuntime, storageRuntime, uploadRuntime, metadataRuntime}}, nil
+	smartRuntime, err := client.NewBackgroundRuntime(core.BackgroundWorkerConfig{
+		ResourceClass: core.BackgroundEmbeddingResourceClass,
+		WorkerID:      workerID + "-smart-search",
+		Handlers: map[string]core.BackgroundTaskHandler{
+			core.BackgroundEmbeddingTaskKind: s.smartSearch.handleTask,
+		},
+	})
+	if err != nil {
+		return nil, err
+	}
+	if s.smartSearch.enabled() {
+		if err := s.smartSearch.recover(); err != nil {
+			return nil, fmt.Errorf("resume smart search indexing: %w", err)
+		}
+	}
+	return multiBackgroundRuntime{runtimes: []BackgroundRuntime{mediaRuntime, storageRuntime, uploadRuntime, metadataRuntime, smartRuntime}}, nil
 }

@@ -197,7 +197,7 @@ test('runs a maintenance job from one dropdown and shows the durable job row', a
 
   await expect.poll(() => invokedPath).toBe('/api/v1/maintenance-jobs/media-metadata-sweep');
   expect(csrfHeader).toBe(session.csrf_token);
-  await expect(page.locator('.jobs-card .job-row').filter({ hasText: 'Media.metadata-sweep' })).toBeVisible();
+  await expect(page.locator('.jobs-card .job-row').filter({ hasText: 'Extract media metadata' })).toBeVisible();
   await expect(page.getByText('Extract media metadata queued.')).toHaveCount(0);
 
   await runJobButton.click();

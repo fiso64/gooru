@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"net/http"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -64,8 +65,19 @@ type SavedSearchLibrary interface {
 	DeleteSavedSearch(ctx context.Context, userID string, id string) (bool, error)
 }
 
-func metaTagDTOs() []MetaTagDTO {
+// metaTags leaves out what the server cannot answer.
+func (s *Server) metaTags() []query.MetaTagDefinition {
 	definitions := query.MetaTags()
+	if s.smartSearch.enabled() {
+		return definitions
+	}
+	return slices.DeleteFunc(definitions, func(definition query.MetaTagDefinition) bool {
+		return definition.Name == query.MetaTagSmart || definition.Name == query.MetaTagSimilarTo
+	})
+}
+
+func (s *Server) metaTagDTOs() []MetaTagDTO {
+	definitions := s.metaTags()
 	items := make([]MetaTagDTO, 0, len(definitions))
 	for _, definition := range definitions {
 		items = append(items, MetaTagDTO{Name: definition.Name, Syntax: definition.Syntax, Hint: definition.Hint, RequiresValue: definition.RequiresValue})
@@ -73,14 +85,14 @@ func metaTagDTOs() []MetaTagDTO {
 	return items
 }
 
-func matchingMetaTagSuggestions(prefix string) []TagDTO {
+func (s *Server) matchingMetaTagSuggestions(prefix string) []TagDTO {
 	candidate := strings.ToLower(strings.TrimSpace(prefix))
 	candidate = strings.TrimPrefix(candidate, "-")
 	if !strings.HasPrefix(candidate, "@") {
 		return nil
 	}
-	items := make([]TagDTO, 0, len(query.MetaTags()))
-	for _, definition := range query.MetaTags() {
+	items := make([]TagDTO, 0, 8)
+	for _, definition := range s.metaTags() {
 		syntax := strings.ToLower(definition.Syntax)
 		if strings.HasPrefix(syntax, candidate) || (definition.RequiresValue && strings.HasPrefix(candidate, syntax)) {
 			items = append(items, TagDTO{Name: definition.Syntax, Value: definition.Hint})
@@ -138,16 +150,16 @@ func (s *Server) handleSearchSuggestions(w http.ResponseWriter, r *http.Request)
 		writeError(w, http.StatusInternalServerError, "internal_error", "failed to load suggestions", nil)
 		return
 	}
-	combined := make([]TagDTO, 0, len(savedItems)+len(targetItems)+len(items)+len(query.MetaTags()))
+	combined := make([]TagDTO, 0, len(savedItems)+len(targetItems)+len(items))
 	combined = append(combined, savedItems...)
 	combined = append(combined, targetItems...)
-	combined = append(combined, matchingMetaTagSuggestions(prefix)...)
+	combined = append(combined, s.matchingMetaTagSuggestions(prefix)...)
 	combined = append(combined, items...)
 	items = combined
 	if len(items) > limit {
 		items = items[:limit]
 	}
-	writeJSON(w, http.StatusOK, SuggestionsResponse{Items: items, MetaTags: metaTagDTOs()})
+	writeJSON(w, http.StatusOK, SuggestionsResponse{Items: items, MetaTags: s.metaTagDTOs()})
 }
 
 func (s *Server) handleTagNamespaces(w http.ResponseWriter, r *http.Request) {

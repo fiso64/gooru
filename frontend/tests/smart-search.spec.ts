@@ -1,0 +1,151 @@
+import { expect, test, type Page } from '@playwright/test';
+
+const session = {
+  user: { id: 'usr_test', username: 'mac', role: 'admin' },
+  capabilities: { upload: true, tag: true, delete: true, admin: true },
+  csrf_token: 'csrf-one'
+};
+const picture = '<svg xmlns="http://www.w3.org/2000/svg" width="96" height="64"><rect width="96" height="64" fill="teal"/></svg>';
+const file = {
+  id: 'file_one', path: 'wave.png', name: 'wave.png', size: 2048, media_kind: 'photo', media_type: 'image/png', tags: [],
+  added_at: '2026-01-01T00:00:00Z', modified_time: '2026-01-01T00:00:00Z', can_delete: true, metadata: { image_width: 96, image_height: 64 },
+  media_urls: { thumbnail: '/api/v1/files/file_one/thumbnail', preview: '/api/v1/files/file_one/preview', content: '/api/v1/files/file_one/content', download: '/api/v1/files/file_one/download' }
+};
+
+async function openApp(page: Page, path: string, config: Record<string, unknown> = { capabilities: ['smart_search'] }) {
+  const json = (body: unknown) => ({ contentType: 'application/json', body: JSON.stringify(body) });
+  await page.route('**/api/v1/**', (route) => route.fulfill(json({ items: [], files: [], tags: [], before: [], after: [], total_count: 0 })));
+  await page.route('**/api/v1/auth/me', (route) => route.fulfill(json(session)));
+  await page.route('**/api/v1/ui-config', (route) => route.fulfill(json(config)));
+  await page.route('**/api/v1/files?**', (route) => route.fulfill(json({ files: [file], total_count: 1 })));
+  await page.route('**/api/v1/files/file_one', (route) => route.fulfill(json(file)));
+  await page.route('**/api/v1/files/file_one/{thumbnail,preview,content}*', (route) => route.fulfill({ contentType: 'image/svg+xml', body: picture }));
+  await page.route('**/api/v1/smart-search', (route) => route.fulfill(json({ enabled: true, activity: 'downloading', downloaded_bytes: 5e8, download_bytes: 15e8, files: 9, indexed_files: 0 })));
+  await page.route('**/api/v1/settings', (route) => route.fulfill(json({ policy: 'prefer_ui', settings: [
+    { name: 'smart_search.enabled', label: 'Smart search', description: '', group: 'Library', type: 'bool', value: true, fallback: false, stored: true }
+  ] })));
+  await page.goto(path);
+}
+
+const query = (page: Page) => new URL(page.url()).searchParams.get('q');
+
+test.setTimeout(15_000);
+
+test('a description is searched next to the tags and can be edited', async ({ page }) => {
+  await openApp(page, '/?q=type:photo');
+  const input = page.getByLabel('Search library');
+  const toggle = page.getByRole('button', { name: 'Smart search' });
+  await toggle.click();
+  await expect(toggle).toHaveAttribute('aria-pressed', 'true');
+  await expect(input).toBeFocused();
+  await page.keyboard.type('red car (or a bus) | boat');
+  await page.keyboard.press('Enter');
+  await expect.poll(() => query(page)).toBe('type:photo "@smart:red car (or a bus) | boat"');
+  await expect(page.getByText('Best matches first')).toBeVisible();
+  await expect(page.getByLabel('Sort field')).toHaveCount(0);
+
+  await page.getByTitle('Edit description').click();
+  await page.keyboard.type('cat');
+  await page.keyboard.press('Enter');
+  await expect.poll(() => query(page)).toBe('type:photo @smart:cat');
+
+  // With nothing typed, the keys act on the pills as they do for tags.
+  await page.keyboard.press('Backspace');
+  await expect.poll(() => query(page)).toBe('type:photo');
+  await toggle.click();
+  await page.keyboard.type('dog');
+  await page.keyboard.press('Enter');
+  await expect.poll(() => query(page)).toBe('type:photo dog');
+});
+
+test('the text search bar shows the description and names the other terms', async ({ page }) => {
+  await openApp(page, '/?q=type:photo+@smart:cat', { ui_theme: 'booru-light', capabilities: ['smart_search'] });
+  const input = page.getByLabel('Search library');
+  await expect(input).toHaveValue('cat');
+  await expect(page.getByRole('button', { name: 'in type:photo' })).toBeVisible();
+  await input.fill('red car');
+  await page.keyboard.press('Enter');
+  await expect.poll(() => query(page)).toBe('type:photo "@smart:red car"');
+  await page.getByRole('button', { name: 'Smart search' }).click();
+  await expect(input).toHaveValue('type:photo "@smart:red car"');
+});
+
+test('the viewer finds similar files', async ({ page }) => {
+  await openApp(page, '/');
+  await page.getByRole('button', { name: 'Preview wave.png' }).click();
+  await page.getByRole('button', { name: 'Find similar' }).click();
+  await expect.poll(() => query(page)).toBe('@similar_to:file_one');
+  await expect(page.locator('.lightbox-rail')).toHaveCount(0);
+  await expect(page.getByText('similar files')).toBeVisible();
+});
+
+test('without smart search there is no sign of it', async ({ page }) => {
+  await openApp(page, '/', { capabilities: [] });
+  await page.getByRole('button', { name: 'Preview wave.png' }).click();
+  await expect(page.locator('.lightbox-rail')).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Find similar' })).toHaveCount(0);
+  await expect(page.getByRole('button', { name: 'Smart search' })).toHaveCount(0);
+});
+
+test('the settings show how far it is', async ({ page }) => {
+  await openApp(page, '/settings');
+  await expect(page.getByText(/Downloading the model, .* of /)).toBeVisible();
+});
+
+test.describe('the question whether to use smart search', () => {
+  async function openUnanswered(page: Page, theme = 'default') {
+    await openApp(page, '/', { ui_theme: theme, capabilities: ['smart_search_offer'] });
+    const answers: unknown[] = [];
+    await page.route('**/api/v1/settings', async (route) => {
+      const { changes } = route.request().postDataJSON();
+      answers.push(...changes);
+      await page.route('**/api/v1/ui-config', (config) => config.fulfill({ json: { ui_theme: theme, capabilities: changes[0].value ? ['smart_search'] : [] } }));
+      await route.fulfill({ json: { policy: 'prefer_ui', settings: [] } });
+    });
+    return answers;
+  }
+  const offer = (page: Page) => page.getByRole('group', { name: 'Smart search' });
+
+  test('appears with the focus and stays out of the way of typing', async ({ page }) => {
+    await openUnanswered(page);
+    const input = page.getByLabel('Search library');
+    await expect(input).toBeVisible();
+    await expect(offer(page)).toHaveCount(0);
+    await input.focus();
+    await expect(offer(page)).toBeVisible();
+    await page.keyboard.type('a');
+    await expect(offer(page)).toHaveCount(0);
+    await page.keyboard.press('Backspace');
+    await expect(offer(page)).toBeVisible();
+    await page.keyboard.press('Escape');
+    await expect(offer(page)).toHaveCount(0);
+    await input.focus();
+    await page.getByText('Saved searches', { exact: true }).click();
+    await expect(offer(page)).toHaveCount(0);
+  });
+
+  test('yes shows the progress and the switch', async ({ page }) => {
+    const answers = await openUnanswered(page);
+    await page.getByLabel('Search library').focus();
+    // Reachable without a mouse.
+    await page.keyboard.press('Tab');
+    await expect(page.getByRole('button', { name: 'Turn on' })).toBeFocused();
+    await page.keyboard.press('Enter');
+    await expect(offer(page).getByText(/Downloading the model, .* of /)).toBeVisible();
+    await expect(page.getByLabel('Search library')).toBeFocused();
+    await expect(page.getByRole('button', { name: 'Smart search' })).toBeVisible();
+    expect(answers).toEqual([{ name: 'smart_search.enabled', value: true }]);
+  });
+
+  test('no is stored and not asked again', async ({ page }) => {
+    const answers = await openUnanswered(page, 'booru-light');
+    const input = page.getByLabel('Search library');
+    await input.focus();
+    await page.getByRole('button', { name: 'No thanks' }).click();
+    await expect(offer(page)).toHaveCount(0);
+    expect(answers).toEqual([{ name: 'smart_search.enabled', value: false }]);
+    await page.getByRole('heading', { name: 'Library' }).click();
+    await input.focus();
+    await expect(offer(page)).toHaveCount(0);
+  });
+});

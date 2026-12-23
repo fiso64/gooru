@@ -2,6 +2,14 @@
 
 ## [Unreleased]
 
+### Added
+
+- Smart search finds photos, GIFs, videos and comics by a description such as "red car at night", and **Find similar** in the viewer finds files that look like the open one. The search bar asks once whether to turn it on, and it can be changed under Settings, in **Library**. It runs entirely on the server. Turning it on downloads a 1.4 GB model once.
+
+### Changed
+
+- Building Gooru needs Go 1.27.
+
 ### Fixed
 
 - The checksum files of a release work with `sha256sum -c` next to the downloaded package.

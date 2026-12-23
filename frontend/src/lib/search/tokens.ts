@@ -315,6 +315,33 @@ export function topLevelTerms(query: string): string[] | null {
   return terms;
 }
 
+/** A term that ranks files by what they show; a query has at most one. */
+export function isSmartToken(token: SearchToken): boolean {
+  const ns = token.ns.toLowerCase();
+  return ns === '@smart' || ns === '@similar_to';
+}
+
+export function similarTo(fileID: string): string {
+  return searchTokenToString({ ns: '@similar_to', val: fileID, neg: false });
+}
+
+export function hasSmartTerm(query: string): boolean {
+  return query.includes('@') && parseSearchQuery(query).some((item) => item.kind === 'term' && isSmartToken(item.token));
+}
+
+/** What the query describes, or '' if it has no description. */
+export function smartDescription(query: string): string {
+  const item = parseSearchQuery(query).find((item) => item.kind === 'term' && item.token.ns.toLowerCase() === '@smart');
+  return item?.kind === 'term' ? item.token.val : '';
+}
+
+/** The query with its description replaced, or removed if `description` is empty. */
+export function withSmartDescription(query: string, description: string): string {
+  const rest = searchItemsToQuery(parseSearchQuery(query).filter((item) => item.kind !== 'term' || !isSmartToken(item.token)));
+  const text = description.trim();
+  return text ? appendQueryTerm(rest, searchTokenToString({ ns: '@smart', val: text, neg: false })) : rest;
+}
+
 /** AND-s `term` onto `query`, grouping a top-level OR so precedence is kept. */
 export function appendQueryTerm(query: string, term: string): string {
   const base = query.trim();

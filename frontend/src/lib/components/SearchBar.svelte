@@ -1,6 +1,7 @@
 <script lang="ts">
   import { tick } from 'svelte';
   import Icon from './Icon.svelte';
+  import SmartSearchOffer from './SmartSearchOffer.svelte';
   import { specialSearchSuggestions } from '$lib/search/specialSuggestions';
   import {
     balancedRange,
@@ -8,6 +9,7 @@
     enclosingCloseIndex,
     highlightSearchQuery,
     insideQuote,
+    isSmartToken,
     lexSearchQuery,
     parseSearchQuery,
     parseSearchToken,
@@ -15,11 +17,15 @@
     removeSearchRange,
     searchItemsToQuery,
     searchTokenToString,
+    smartDescription,
+    withSmartDescription,
     wrapSearchItems,
     type SearchItem,
     type SearchToken
   } from '$lib/search/tokens';
   import { rankCompletionCandidates } from '$lib/utils/completionRanking';
+  import { authState } from '$lib/stores/auth';
+  import { hasRuntimeCapability, runtimeCapability, runtimeConfig } from '$lib/stores/runtimeConfig';
   import { plainTagSuggestions } from '$lib/utils/tagSuggestions';
   import { hasCommandModifier, matchesShortcutModifiers, searchShortcutAction } from '$lib/utils/keyboard';
   import { keepActiveCompletionVisible } from '$lib/utils/completionVisibility';
@@ -101,6 +107,16 @@
   let lastSyncedValue = $state('');
 
   const textMode = $derived(presentation === 'text');
+  // While on, the input takes a description of a picture instead of tags.
+  let smart = $state(false);
+  const smartAvailable = $derived(!embedded && hasRuntimeCapability($runtimeConfig, runtimeCapability.smartSearch));
+  // Focusing the empty bar asks whether to use smart search, until someone answers.
+  let engaged = $state(false);
+  let smartAccepted = $state(false);
+  const smartOffer = $derived(!embedded && $authState.user?.role === 'admin' && hasRuntimeCapability($runtimeConfig, runtimeCapability.smartSearchOffer));
+  const showSmartOffer = $derived(engaged && !draft && items.length === 0 && (smartOffer || smartAccepted));
+  // The text input cannot show the other terms next to the description.
+  const smartRest = $derived(textMode && smart ? withSmartDescription(lastSyncedValue, '') : '');
   const tagItems = $derived(normalizeTags(tags, suggestions));
   const completionContext = $derived<CompletionContext>(
     textMode
@@ -121,10 +137,12 @@
   $effect(() => {
     if (value === lastSyncedValue) return;
     if (textMode) {
+      const description = smartAvailable ? smartDescription(value) : '';
       items = [];
       cursor = 0;
-      draft = value;
-      caret = value.length;
+      smart = Boolean(description);
+      draft = description || value;
+      caret = draft.length;
     } else {
       items = parseSearchQuery(value);
       cursor = items.length;
@@ -133,6 +151,10 @@
     }
     open = false;
     lastSyncedValue = value;
+  });
+
+  $effect(() => {
+    if (smart && !smartAvailable) toggleSmart();
   });
 
   $effect(() => {
@@ -145,7 +167,45 @@
     void tick().then(() => keepActiveCompletionVisible(suggestionsRef));
   });
 
+  function toggleSmart() {
+    smart = !smart;
+    if (textMode) {
+      // Text typed in the wrong mode is kept as the description.
+      if (smart) draft = draft.trim() === lastSyncedValue ? smartDescription(lastSyncedValue) : draft;
+      else draft = lastSyncedValue;
+      placeCaret(draft.length);
+    }
+    open = false;
+    onDraftInput('');
+    inputRef?.focus();
+  }
+
+  function commitDescription() {
+    const query = withSmartDescription(lastSyncedValue, draft);
+    if (textMode) {
+      lastSyncedValue = query;
+      onCommit(query);
+      return;
+    }
+    if (!draft.trim()) return;
+    const next = parseSearchQuery(query);
+    draft = '';
+    setItems(next, next.length);
+  }
+
+  function editDescription(text: string) {
+    smart = true;
+    draft = text;
+    cursor = items.length;
+    clearSelection();
+    void tick().then(() => {
+      inputRef?.focus();
+      inputRef?.select();
+    });
+  }
+
   function beginFilenameSearch() {
+    smart = false;
     if (!textMode) {
       const retained = items.filter((item) => item.kind !== 'term' || item.token.ns.toLowerCase() !== '@filename_contains');
       setItems(retained, retained.length);
@@ -433,7 +493,7 @@
     suppressClick = false;
     if (textMode || draft || event.button !== 0) return;
     const target = event.target as HTMLElement;
-    if (target.closest('.search-suggestions, .searchbar-clear')) return;
+    if (target.closest('.search-suggestions, .searchbar-clear, .smart-offer')) return;
     event.preventDefault();
     inputRef?.focus();
     const point = insertionPointAt(event.clientX, event.clientY);
@@ -588,6 +648,7 @@
     draft = (event.currentTarget as HTMLInputElement).value;
     clearSelection();
     syncInputView();
+    if (smart) return;
     const fragment = completionContext.fragment;
     open = Boolean(fragment.trim());
     active = 0;
@@ -596,7 +657,7 @@
 
   function handleFocus() {
     syncInputView();
-    open = Boolean(completionContext.fragment.trim());
+    open = !smart && Boolean(completionContext.fragment.trim());
   }
 
   function handleRootClick() {
@@ -676,6 +737,15 @@
   }
 
   function handleKeydown(event: KeyboardEvent) {
+    if (smart && !event.isComposing) {
+      if (event.key === 'Enter') {
+        event.preventDefault();
+        commitDescription();
+        return;
+      }
+      // What is typed is plain text. Without any, the keys act on the pills.
+      if (event.key !== 'Escape' && (textMode || draft || event.key.length === 1 && !event.ctrlKey && !event.metaKey)) return;
+    }
     if (handleTokenSelectionKey(event)) {
       event.preventDefault();
       return;
@@ -755,7 +825,9 @@
   {#if item.kind === 'term'}
     <span class:neg={item.token.neg} class:is-selected={isSelected(index)} class="searchbar-pill" data-item-index={index}>
       {#if item.token.neg}<span class="neg-symbol">−</span>{/if}
-      {#if item.token.ns}<span class="ns">{item.token.ns}:</span>{/if}<span>{item.token.val}</span>
+      {#if item.token.ns.toLowerCase() === '@similar_to'}<img src={`/api/v1/files/${encodeURIComponent(item.token.val)}/thumbnail`} alt="" /><span class="searchbar-similar">similar files</span>
+      {:else if smartAvailable && isSmartToken(item.token)}<button class="searchbar-pill-text" type="button" title="Edit description" onclick={(event) => { event.stopPropagation(); if (!suppressClick) editDescription(item.token.val); }}><Icon name="smart" size={12} />{item.token.val}</button>
+      {:else}{#if item.token.ns}<span class="ns">{item.token.ns}:</span>{/if}<span>{item.token.val}</span>{/if}
       <button class="x" type="button" aria-label={`Remove ${searchTokenToString(item.token)}`} onclick={(event) => { event.stopPropagation(); if (!suppressClick) removeItem(index); }}>
         <Icon name="close" size={10} />
       </button>
@@ -788,6 +860,8 @@
   tabindex="-1"
   bind:this={rootRef}
   onmousedown={handleRootMouseDown}
+  onfocusin={() => (engaged = true)}
+  onfocusout={(event) => { if (!rootRef?.contains(event.relatedTarget as Node | null)) engaged = false; }}
   onclick={handleRootClick}
 >
   <span class="searchbar-icon"><Icon name="search" size={15} /></span>
@@ -796,12 +870,13 @@
   {/if}
   <span
     class="searchbar-field"
-    class:searchbar-field-highlighted={textMode}
-    class:searchbar-field-inline={!textMode && cursor < items.length}
+    class:searchbar-field-highlighted={textMode && !smart}
+    class:searchbar-field-smart={smart}
+    class:searchbar-field-inline={!textMode && !smart && cursor < items.length}
     class:searchbar-field-selecting={selection !== null}
     style:--draft-chars={Math.max(draft.length, 1)}
   >
-    {#if textMode}
+    {#if textMode && !smart}
       <span class="searchbar-highlight" aria-hidden="true"
         ><span style:transform={`translateX(${-scrollOffset}px)`}
           >{#each highlight as segment}{#if segment.kind === 'text'}{segment.text}{:else}<span class={`qh-${segment.kind}`}>{segment.text}</span>{/if}{/each}</span
@@ -812,7 +887,7 @@
       bind:this={inputRef}
       class="searchbar-input"
       value={draft}
-      placeholder={textMode || items.length === 0 ? placeholder : ''}
+      placeholder={smart ? 'Describe what to find' : textMode || items.length === 0 ? placeholder : ''}
       spellcheck="false"
       autocapitalize="off"
       autocomplete="off"
@@ -836,6 +911,18 @@
     </button>
   {:else if showShortcutHint}
     <span class="searchbar-shortcut g-kbd" aria-hidden="true">/</span>
+  {/if}
+  {#if smartAvailable}
+    <button class="searchbar-smart" type="button" aria-pressed={smart} aria-label="Smart search" title={smart ? 'Search by tags' : 'Search by describing a picture'} onclick={(event) => { event.stopPropagation(); toggleSmart(); }}>
+      <Icon name="smart" size={14} /><span>Smart</span>
+    </button>
+  {/if}
+  {#if smartRest}
+    <button class="searchbar-rest" type="button" title="Edit tags" onclick={(event) => { event.stopPropagation(); toggleSmart(); }}>in {smartRest}</button>
+  {/if}
+
+  {#if showSmartOffer}
+    <SmartSearchOffer bind:accepted={smartAccepted} onAnswer={() => inputRef?.focus()} onClose={() => { if (document.activeElement instanceof HTMLElement) document.activeElement.blur(); }} />
   {/if}
 
   {#if open && completionContext.fragment.trim() && flat.length > 0}
@@ -870,5 +957,101 @@
     color: var(--text-3);
     font-size: 9px;
     pointer-events: none;
+  }
+
+  .searchbar-smart {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    flex: 0 0 auto;
+    margin: 0 -7px 0 0;
+    padding: 2px 9px 2px 7px;
+    border: 1px solid transparent;
+    border-radius: 12px;
+    background: transparent;
+    color: var(--text-3);
+    font-size: 12px;
+    line-height: 1.5;
+    cursor: pointer;
+  }
+
+  .searchbar-smart:hover {
+    background: var(--surface-3);
+    color: var(--text);
+  }
+
+  .searchbar-smart[aria-pressed='true'] {
+    border-color: var(--accent-line);
+    background: var(--accent-soft);
+    color: var(--accent);
+  }
+
+  .searchbar-field-smart {
+    font-family: var(--font-ui);
+  }
+
+  .searchbar-pill img {
+    width: 18px;
+    height: 18px;
+    margin-left: -4px;
+    border-radius: 2px;
+    object-fit: cover;
+  }
+
+  .searchbar-similar {
+    font-family: var(--font-ui);
+    font-weight: 400;
+  }
+
+  .searchbar-pill-text {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    max-width: min(50vw, 420px);
+    padding: 0;
+    border: 0;
+    background: none;
+    color: inherit;
+    font: inherit;
+    font-family: var(--font-ui);
+    cursor: pointer;
+  }
+
+  .searchbar-rest {
+    flex: 1 0 100%;
+    overflow: hidden;
+    padding: 0;
+    border: 0;
+    background: none;
+    color: var(--text-3);
+    font-size: 11px;
+    text-align: left;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    cursor: pointer;
+  }
+
+  .searchbar-rest:hover {
+    color: var(--text);
+  }
+
+  :global(.gooru-theme-booru-style) .searchbar-smart {
+    margin-right: -4px;
+    padding: 1px 4px;
+    border-radius: 0;
+  }
+
+  :global(.gooru-theme-booru-style) .searchbar-smart span {
+    display: none;
+  }
+
+  @media (max-width: 700px) {
+    .searchbar-smart span {
+      display: none;
+    }
+
+    .searchbar-smart {
+      padding-right: 7px;
+    }
   }
 </style>

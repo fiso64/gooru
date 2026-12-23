@@ -28,15 +28,16 @@ const (
 )
 
 type Config struct {
-	Server     ServerConfig     `yaml:"server"`
-	Database   DatabaseConfig   `yaml:"database"`
-	Encryption EncryptionConfig `yaml:"encryption"`
-	Auth       AuthConfig       `yaml:"auth"`
-	Uploads    UploadsConfig    `yaml:"uploads"`
-	Media      MediaConfig      `yaml:"media"`
-	Tools      ToolsConfig      `yaml:"tools"`
-	Logging    LoggingConfig    `yaml:"logging"`
-	UI         UIConfig         `yaml:"ui"`
+	Server      ServerConfig      `yaml:"server"`
+	Database    DatabaseConfig    `yaml:"database"`
+	Encryption  EncryptionConfig  `yaml:"encryption"`
+	Auth        AuthConfig        `yaml:"auth"`
+	Uploads     UploadsConfig     `yaml:"uploads"`
+	Media       MediaConfig       `yaml:"media"`
+	Tools       ToolsConfig       `yaml:"tools"`
+	Logging     LoggingConfig     `yaml:"logging"`
+	SmartSearch SmartSearchConfig `yaml:"smart_search"`
+	UI          UIConfig          `yaml:"ui"`
 }
 
 type ServerConfig struct {
@@ -50,6 +51,10 @@ type ServerConfig struct {
 	ReadTimeout         time.Duration `yaml:"-"`
 	WriteTimeout        time.Duration `yaml:"-"`
 	IdleTimeout         time.Duration `yaml:"-"`
+}
+
+type SmartSearchConfig struct {
+	Enabled bool `yaml:"enabled"`
 }
 
 type DatabaseConfig struct {

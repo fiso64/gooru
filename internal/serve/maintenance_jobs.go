@@ -31,6 +31,7 @@ type maintenanceJobRunner interface {
 
 type maintenanceJobDefinition struct {
 	job     MaintenanceJobDTO
+	hidden  func(*GooruLibrary) bool
 	running func(*GooruLibrary) (bool, error)
 	run     func(*GooruLibrary) (bool, error)
 }
@@ -51,11 +52,28 @@ var maintenanceJobCatalog = []maintenanceJobDefinition{
 			return l.client.RunMediaMetadataSweep()
 		},
 	},
+	{
+		job: MaintenanceJobDTO{
+			ID:          "smart-search",
+			Name:        "Index for smart search",
+			Description: "Look at files that smart search does not know yet, and try files again that could not be read.",
+		},
+		hidden: func(l *GooruLibrary) bool { return l.smartSearch == nil || !l.smartSearch.enabled() },
+		running: func(l *GooruLibrary) (bool, error) {
+			return l.client.EmbeddingRunning()
+		},
+		run: func(l *GooruLibrary) (bool, error) {
+			return l.smartSearch.run()
+		},
+	},
 }
 
 func (l *GooruLibrary) ListMaintenanceJobs() ([]MaintenanceJobDTO, error) {
 	items := make([]MaintenanceJobDTO, 0, len(maintenanceJobCatalog))
 	for _, definition := range maintenanceJobCatalog {
+		if definition.hidden != nil && definition.hidden(l) {
+			continue
+		}
 		job := definition.job
 		running, err := definition.running(l)
 		if err != nil {
@@ -69,7 +87,7 @@ func (l *GooruLibrary) ListMaintenanceJobs() ([]MaintenanceJobDTO, error) {
 
 func (l *GooruLibrary) RunMaintenanceJob(id string) (MaintenanceJobDTO, bool, error) {
 	definition, found := maintenanceJobByID(id)
-	if !found {
+	if !found || definition.hidden != nil && definition.hidden(l) {
 		return MaintenanceJobDTO{}, false, errMaintenanceJobNotFound
 	}
 	created, err := definition.run(l)
@@ -90,7 +108,9 @@ func (s *Server) handleMaintenanceJobs(w http.ResponseWriter, r *http.Request) {
 	if s.maintenanceJobs == nil {
 		items := make([]MaintenanceJobDTO, 0, len(maintenanceJobCatalog))
 		for _, definition := range maintenanceJobCatalog {
-			items = append(items, definition.job)
+			if definition.hidden == nil {
+				items = append(items, definition.job)
+			}
 		}
 		writeJSON(w, http.StatusOK, MaintenanceJobListResponse{Items: items})
 		return

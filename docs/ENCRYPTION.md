@@ -39,6 +39,7 @@ The configured key is a master recovery key. Gooru derives independent cryptogra
 When protected mode is enabled, Gooru encrypts:
 
 - the Gooru SQLite database, including SQLite sidecars and temporary storage handled by the encrypted VFS;
+- what [smart search](CONFIG.md#smart_search) has learned about each picture, which is stored in that database. The model itself is public and is not encrypted. Pictures and descriptions reach the helper process through memory only, and descriptions are not logged;
 - settings changed in the web interface, which are stored in that database;
 - contents of files Gooru manages under configured upload targets;
 - persistent Gooru-generated media derivatives in a separate protected cache namespace;

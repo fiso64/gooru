@@ -81,6 +81,7 @@ type GooruLibrary struct {
 	managedRoots    []string
 	managedTargets  []UploadTarget
 	backgroundTasks func(types.LocationInfo) []core.BackgroundTaskRequest
+	smartSearch     *smartSearch
 }
 
 func NewGooruLibrary(client *core.Client, verbose bool) *GooruLibrary {
@@ -518,6 +519,10 @@ func (s *Server) handleListFilesRequest(w http.ResponseWriter, r *http.Request, 
 	if err != nil {
 		if errors.Is(err, core.ErrInvalidQuery) {
 			writeError(w, http.StatusBadRequest, "invalid_query", err.Error(), nil)
+			return
+		}
+		if errors.Is(err, errSmartSearchUnavailable) {
+			writeError(w, http.StatusServiceUnavailable, "smart_search_unavailable", err.Error(), nil)
 			return
 		}
 		if strings.Contains(err.Error(), "page_token") {
@@ -1034,6 +1039,8 @@ func (s *Server) handleFilesAround(w http.ResponseWriter, r *http.Request) {
 			writeError(w, http.StatusNotFound, "not_found", "file is not in the current listing", nil)
 		} else if errors.Is(err, core.ErrInvalidQuery) {
 			writeError(w, http.StatusBadRequest, "invalid_query", err.Error(), nil)
+		} else if errors.Is(err, errSmartSearchUnavailable) {
+			writeError(w, http.StatusServiceUnavailable, "smart_search_unavailable", err.Error(), nil)
 		} else {
 			writeError(w, http.StatusInternalServerError, "internal_error", "failed to resolve neighbors", nil)
 		}

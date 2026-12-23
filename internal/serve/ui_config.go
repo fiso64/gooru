@@ -2,7 +2,12 @@ package serve
 
 import "net/http"
 
-const UICapabilityPreviewImages = "preview_images"
+const (
+	UICapabilityPreviewImages = "preview_images"
+	UICapabilitySmartSearch   = "smart_search"
+	// Nobody has decided yet whether to use smart search.
+	UICapabilitySmartSearchOffer = "smart_search_offer"
+)
 
 type UIConfigResponse struct {
 	UITheme                  string   `json:"ui_theme"`
@@ -30,6 +35,11 @@ func (s *Server) handleUIConfig(w http.ResponseWriter, r *http.Request) {
 	capabilities := make([]string, 0, 1)
 	if s.config().Media.PreviewEnabled {
 		capabilities = append(capabilities, UICapabilityPreviewImages)
+	}
+	if s.smartSearch.enabled() {
+		capabilities = append(capabilities, UICapabilitySmartSearch)
+	} else if s.smartSearch.available() && s.configuration.unanswered("smart_search.enabled") {
+		capabilities = append(capabilities, UICapabilitySmartSearchOffer)
 	}
 	writeJSON(w, http.StatusOK, UIConfigResponse{
 		UITheme:                  s.config().UI.Theme,

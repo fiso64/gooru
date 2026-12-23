@@ -9,9 +9,11 @@ cd frontend
 npm ci
 npm run build
 cd ..
-go build -o gooru ./cmd/gooru
+GOEXPERIMENT=simd go build -o gooru ./cmd/gooru
 ./gooru serve --print-default-config > serve.yaml
 ```
+
+`GOEXPERIMENT=simd` lets smart search use the processor's vector instructions. Without it everything works, but smart search is about ten times slower.
 
 Run Gooru from the repository root so it finds `frontend/build`. Rebuild the frontend after making changes to it. See [first run](SERVE.md#first-run) to create a library and admin account, or [optional build tags](#optional-build-tags) for libvips support.
 
@@ -28,7 +30,7 @@ Run a local server with:
 go run ./cmd/gooru serve --config serve.yaml
 ```
 
-The module currently declares Go 1.25.
+The module needs Go 1.27.
 
 ## Frontend
 
@@ -83,7 +85,7 @@ Prefer fixed event names, route patterns, opaque IDs when correlation is necessa
 ### FUSE virtual filesystem
 
 ```bash
-go build -tags fuse -o gooru ./cmd/gooru
+GOEXPERIMENT=simd go build -tags fuse -o gooru ./cmd/gooru
 ```
 
 Requires the platform's FUSE development/runtime support.
@@ -91,7 +93,7 @@ Requires the platform's FUSE development/runtime support.
 ### libvips thumbnails
 
 ```bash
-go build -tags govips -o gooru ./cmd/gooru
+GOEXPERIMENT=simd go build -tags govips -o gooru ./cmd/gooru
 ```
 
 Requires libvips development files at build time and the shared library at runtime.

@@ -32,6 +32,8 @@
   function titleFor(job: Job) {
     const type = job.type;
     if (type === 'upload_import') return job.stage === 'receiving' ? 'Upload media' : 'Import media';
+    if (type === 'media.embed') return 'Index for smart search';
+    if (type === 'media.metadata-sweep') return 'Extract media metadata';
     if (type.includes('tag')) return 'Tag edit';
     if (type.includes('thumbnail')) return 'Generate thumbnails';
     return type

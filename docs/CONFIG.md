@@ -138,6 +138,13 @@ uploads:
 | `media.preview_enabled` | `true` | Generate and serve derived viewer previews. When disabled, preview requests fall back to original media and the WebUI treats original media as the only viewer source. Grid thumbnails remain enabled. |
 | `media.preview_jpeg_quality` | `92` | JPEG quality for generated viewer previews, from `1` to `100`. This does not change grid-thumbnail JPEG quality. |
 
+## `smart_search`
+
+| Option | Default | Description |
+| --- | --- | --- |
+| `smart_search.enabled` | `false` | Find pictures by describing them, or by another picture. When it is turned on, the server downloads a model of about 1.4 GB from Hugging Face into the media cache directory and then looks at every photo, GIF, video and comic once in the background; new files follow by themselves. Nothing about the library is sent anywhere. Until this is set here or answered in the web interface, the search bar asks administrators whether to turn it on. |
+
+The model runs in a helper process at low priority. It needs up to 1 GB of memory and stops after five minutes without work; the next search then takes a second or two longer. Videos and comics are judged by their thumbnail. Expect roughly 0.1 to 0.3 seconds per file on a recent processor. Turning smart search off keeps what it has learned, so it can be turned on again quickly. To free the space, delete `smart-search-model` in the cache directory while it is off.
 
 ## `tools`
 
@@ -230,6 +237,9 @@ media:
 tools:
   ffmpeg_path: ffmpeg
   ffprobe_path: ffprobe
+
+smart_search:
+  enabled: false
 
 logging:
   level: info

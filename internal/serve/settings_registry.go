@@ -38,6 +38,9 @@ type settingDefinition struct {
 	// FileOnly settings decide who can reach the server, which host resources it
 	// uses, or how stored settings are found. The web interface only shows them.
 	FileOnly bool
+	// Asked settings are a question in the web interface until they are answered,
+	// so a stored value is kept even if it is the default.
+	Asked bool
 }
 
 const (
@@ -75,6 +78,8 @@ var settingDefinitions = []settingDefinition{
 		Description: ""},
 	{Name: "ui.hover_play_videos", Label: "Play videos on hover", Group: groupLibrary, Type: SettingBool,
 		Description: ""},
+	{Name: "smart_search.enabled", Label: "Smart search", Group: groupLibrary, Type: SettingBool, Asked: true,
+		Description: "Find pictures by describing them, or by another picture. Runs on this server. Turning it on downloads a 1.4 GB model, then looks at every file once."},
 
 	{Name: "ui.viewer_fit_mode", Label: "Size when opened", Group: groupViewer, Type: SettingChoice, Choices: []string{"fit_window", "fit_down_only", "original_size_if_fit", "actual"},
 		Description: ""},

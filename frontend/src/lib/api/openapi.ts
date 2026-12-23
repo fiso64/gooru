@@ -2309,6 +2309,47 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/smart-search": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get the state of smart search.
+         * @description Reports how many files smart search knows, and what its background job does. Searches use the `@smart:` and `@similar_to:` terms of the file query; matches are ordered by similarity instead of `sort` and `order`, and end after 300 files. While the model is missing or does not run, such a query fails with 503 and the code `smart_search_unavailable`.
+         */
+        get: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description State of smart search. */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["SmartSearchStatusResponse"];
+                    };
+                };
+                401: components["responses"]["Unauthorized"];
+                403: components["responses"]["Forbidden"];
+            };
+        };
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/maintenance-jobs": {
         parameters: {
             query?: never;
@@ -2923,6 +2964,24 @@ export interface components {
             description: string;
             /** @description True when this maintenance job already has a pending or running durable operation. */
             running: boolean;
+        };
+        SmartSearchStatusResponse: {
+            enabled: boolean;
+            /**
+             * @description What the background job does. Omitted when it does not run.
+             * @enum {string}
+             */
+            activity?: "downloading" | "indexing";
+            /** Format: int64 */
+            downloaded_bytes?: number;
+            /** Format: int64 */
+            download_bytes?: number;
+            /** @description Files with different content that smart search can look at. */
+            files: number;
+            /** @description Files it has looked at, including those it could not read. */
+            indexed_files: number;
+            /** @description Why the background job failed last. It is tried again a few times. */
+            error?: string;
         };
         MaintenanceJobListResponse: {
             items: components["schemas"]["MaintenanceJob"][];

@@ -12,6 +12,10 @@ import {
   removeSearchRange,
   searchItemsToQuery,
   searchTokenToString,
+  hasSmartTerm,
+  similarTo,
+  smartDescription,
+  withSmartDescription,
   topLevelTerms,
   wrapSearchItems,
   type SearchItem
@@ -178,5 +182,25 @@ describe('insideQuote', () => {
     expect(insideQuote('"a (', 4)).toBe(true);
     expect(insideQuote('"a" (', 5)).toBe(false);
     expect(insideQuote('"a\\" (', 6)).toBe(true);
+  });
+});
+
+describe('smart search terms', () => {
+  it('replaces the description and keeps the filters', () => {
+    const query = withSmartDescription('type:photo', ' red (old) car "x" ');
+    expect(query).toBe('type:photo "@smart:red (old) car \\"x\\""');
+    expect(smartDescription(query)).toBe('red (old) car "x"');
+    expect(withSmartDescription(query, 'cat')).toBe('type:photo @smart:cat');
+    expect(withSmartDescription(query, '')).toBe('type:photo');
+  });
+
+  it('groups alternatives and replaces a file to compare with', () => {
+    expect(withSmartDescription('a | b', 'cat')).toBe('(a | b) @smart:cat');
+    expect(withSmartDescription(`${similarTo('file_1')} a`, 'cat')).toBe('a @smart:cat');
+  });
+
+  it('recognizes ranked queries', () => {
+    expect(hasSmartTerm(similarTo('file_1'))).toBe(true);
+    expect(hasSmartTerm('@tagged smart:cat')).toBe(false);
   });
 });

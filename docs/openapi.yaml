@@ -1584,6 +1584,23 @@ paths:
           $ref: "#/components/responses/Forbidden"
         "404":
           $ref: "#/components/responses/NotFound"
+  /smart-search:
+    get:
+      summary: Get the state of smart search.
+      description: Reports how many files smart search knows, and what its background job does. Searches use the `@smart:` and `@similar_to:` terms of the file query; matches are ordered by similarity instead of `sort` and `order`, and end after 300 files. While the model is missing or does not run, such a query fails with 503 and the code `smart_search_unavailable`.
+      security:
+        - sessionAuth: []
+      responses:
+        "200":
+          description: State of smart search.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/SmartSearchStatusResponse"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
   /maintenance-jobs:
     get:
       summary: List manually runnable maintenance jobs.
@@ -2384,6 +2401,31 @@ components:
         running:
           type: boolean
           description: True when this maintenance job already has a pending or running durable operation.
+    SmartSearchStatusResponse:
+      type: object
+      required: [enabled, files, indexed_files]
+      properties:
+        enabled:
+          type: boolean
+        activity:
+          type: string
+          enum: [downloading, indexing]
+          description: What the background job does. Omitted when it does not run.
+        downloaded_bytes:
+          type: integer
+          format: int64
+        download_bytes:
+          type: integer
+          format: int64
+        files:
+          type: integer
+          description: Files with different content that smart search can look at.
+        indexed_files:
+          type: integer
+          description: Files it has looked at, including those it could not read.
+        error:
+          type: string
+          description: Why the background job failed last. It is tried again a few times.
     MaintenanceJobListResponse:
       type: object
       required: [items]

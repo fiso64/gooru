@@ -11,6 +11,7 @@
   import { matchesShortcut } from '$lib/utils/keyboard';
   import ActionDialog from './ActionDialog.svelte';
   import Icon from './Icon.svelte';
+  import { hasSmartTerm } from '$lib/search/tokens';
   import SearchBar from './SearchBar.svelte';
   import { createSuggestionsQuery } from '$lib/queries/library';
   import { runtimeConfig } from '$lib/stores/runtimeConfig';
@@ -95,7 +96,7 @@
         <button class="g-btn g-btn-sm" type="button" title={current.query} disabled={busy} onclick={useCurrent}>Use current search</button>
       {/if}
     </div>
-    <div class="saved-sort">
+    {#if !hasSmartTerm(query)}<div class="saved-sort">
       <span id="saved-sort-label">Sort by</span>
       <div class="saved-sort-controls">
         <div class="seg" role="group" aria-labelledby="saved-sort-label">
@@ -107,7 +108,7 @@
           <Icon name="sort" size={14} /> {sortOrderLabel(sort, order)}
         </button>
       </div>
-    </div>
+    </div>{/if}
   {/snippet}
 </ActionDialog>
 

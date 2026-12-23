@@ -13,7 +13,9 @@ export type ConfiguredUITheme = 'default' | 'booru-light' | 'booru-dark';
 export type UITheme = 'default' | 'booru-style';
 
 export const runtimeCapability = {
-  previewImages: 'preview_images'
+  previewImages: 'preview_images',
+  smartSearch: 'smart_search',
+  smartSearchOffer: 'smart_search_offer'
 } as const;
 
 export type RuntimeCapability = (typeof runtimeCapability)[keyof typeof runtimeCapability];

@@ -57,6 +57,11 @@ func (c *Client) simpleUserTagCount(ast *query.Expression) (int, bool, error) {
 type querySQLBuilder func(*query.Expression, map[string]int) (string, []interface{})
 
 func (c *Client) buildQueryASTWith(ast *query.Expression, builder querySQLBuilder) (string, []interface{}, error) {
+	if ids, ranked, err := c.rankLocations(ast); err != nil {
+		return "", nil, err
+	} else if ranked {
+		ast = query.Locations(ids)
+	}
 	tagCounts, err := c.store.BatchGetQueryTagCounts(query.ExtractTags(ast))
 	if err != nil {
 		return "", nil, fmt.Errorf("could not fetch tag statistics for query optimization: %w", err)
@@ -450,6 +455,9 @@ func (c *Client) ListPublicFileIDsByQuery(expression string, verbose bool) ([]st
 
 // GetFilesInfoByQuerySorted parses and executes a location query, returning all matching files in the requested order.
 func (c *Client) GetFilesInfoByQuerySorted(expression string, sort string, order string, verbose bool) ([]types.FileInfo, error) {
+	if ids, ranked, err := c.rankLocationsByQuery(expression); ranked || err != nil {
+		return c.rankedFiles(ids, 0, len(ids), err)
+	}
 	sqlQuery, args, err := c.buildLocationQuery(expression)
 	if err != nil {
 		return nil, err
@@ -477,6 +485,13 @@ func (c *Client) GetFilesInfoByQueryPage(expression string, limit int, offset in
 }
 
 func (c *Client) GetFilesInfoByQueryPageSorted(expression string, limit int, cursor *types.PageCursor, sort string, order string, verbose bool) ([]types.FileInfo, error) {
+	if ids, ranked, err := c.rankLocationsByQuery(expression); ranked || err != nil {
+		offset := 0
+		if cursor != nil {
+			offset = cursor.Offset
+		}
+		return c.rankedFiles(ids, offset, limit, err)
+	}
 	sqlQuery, args, err := c.buildLocationQuery(expression)
 	if err != nil {
 		return nil, err
@@ -489,6 +504,9 @@ func (c *Client) GetFilesInfoByQueryPageSorted(expression string, limit int, cur
 }
 
 func (c *Client) GetFilesInfoByQueryPageSortedOffset(expression string, limit int, offset int, sort string, order string, verbose bool) ([]types.FileInfo, error) {
+	if ids, ranked, err := c.rankLocationsByQuery(expression); ranked || err != nil {
+		return c.rankedFiles(ids, offset, limit, err)
+	}
 	sqlQuery, args, err := c.buildLocationQuery(expression)
 	if err != nil {
 		return nil, err
@@ -612,6 +630,9 @@ func (c *Client) CountTags(counts bool) (int, error) {
 // GetFilesInfoByQueryAround resolves both sides of a file within the complete
 // query, sharing the same location-query compiler and ordering as grid paging.
 func (c *Client) GetFilesInfoByQueryAround(expression string, id int64, sort, order string, count int, verbose bool) ([]types.FileInfo, []types.FileInfo, error) {
+	if ids, ranked, err := c.rankLocationsByQuery(expression); ranked || err != nil {
+		return c.rankedFilesAround(ids, id, count, err)
+	}
 	sqlQuery, args, err := c.buildLocationQuery(expression)
 	if err != nil {
 		return nil, nil, err

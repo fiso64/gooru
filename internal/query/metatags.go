@@ -11,6 +11,8 @@ const (
 	MetaTagSaved            = "saved"
 	MetaTagExternal         = "external"
 	MetaTagInTarget         = "in_target"
+	MetaTagSmart            = "smart"
+	MetaTagSimilarTo        = "similar_to"
 )
 
 type MetaTagDefinition struct {
@@ -31,6 +33,8 @@ var metaTagDefinitions = []MetaTagDefinition{
 	{Name: MetaTagSaved, Syntax: "@saved:", Hint: "saved search", RequiresValue: true},
 	{Name: MetaTagExternal, Syntax: "@external", Hint: "outside managed upload targets", RequiresValue: false},
 	{Name: MetaTagInTarget, Syntax: "@in_target:", Hint: "managed upload target", RequiresValue: true},
+	{Name: MetaTagSmart, Syntax: "@smart:", Hint: "what the picture shows", RequiresValue: true},
+	{Name: MetaTagSimilarTo, Syntax: "@similar_to:", Hint: "looks like the file with this ID", RequiresValue: true},
 }
 
 // MetaTags returns the backend-owned catalog of reserved query syntax exposed by

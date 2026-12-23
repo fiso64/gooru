@@ -3,7 +3,7 @@ package serve
 import "testing"
 
 func TestMetaTagDTOsExposeCompleteQueryCatalog(t *testing.T) {
-	items := metaTagDTOs()
+	items := NewServer(DefaultConfig("")).metaTagDTOs()
 	assertSyntax := func(syntax string, requiresValue bool) {
 		t.Helper()
 		for _, item := range items {

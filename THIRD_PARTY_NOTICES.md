@@ -10,4 +10,11 @@ Gooru is licensed under the GNU Affero General Public License v3.0 only (`AGPL-3
 - **Marked**, distributed through `marked`, is licensed under the MIT License.
 - **DOMPurify**, distributed through `dompurify`, is licensed under the Mozilla Public License 2.0 or the Apache License 2.0.
 
+## Smart search
+
+- **GoMLX** (`github.com/gomlx`: `gomlx`, `compute`, `onnx-gomlx`, `compute-onnx`, `go-huggingface`) runs the model and is licensed under the Apache License 2.0.
+- **SigLIP 2** (`ViT-B-16-SigLIP2`), by Google, is licensed under the Apache License 2.0. Gooru does not contain the model; the server downloads the ONNX version published by the Immich project when smart search is turned on.
+
+## Other dependencies
+
 The frontend lockfile records the SPDX license identifiers for installed npm packages. Go and frontend dependencies are consumed through their package/module manifests rather than vendored source trees in this repository; their upstream copyright and license terms continue to apply. The Nix package installs this notice and Gooru's license under `share/doc/gooru`.

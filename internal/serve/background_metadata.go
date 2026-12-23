@@ -91,6 +91,9 @@ func (s *Server) backgroundMediaMetadataSweepHandler(ctx context.Context, task c
 	if err != nil {
 		return fmt.Errorf("list pending media metadata: %w", err)
 	}
+	// Every registration of files ends in a sweep, so this also notices new
+	// files that need no metadata.
+	s.smartSearch.wake()
 	if len(files) == 0 {
 		return nil
 	}
