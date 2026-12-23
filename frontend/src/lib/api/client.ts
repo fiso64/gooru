@@ -23,6 +23,7 @@ import type {
   TagMutationRequest,
   TagMutationResponse,
   UploadImportResponse,
+  UploadMatchesResponse,
   UploadTargetsResponse
 } from './types';
 
@@ -260,6 +261,10 @@ export class ApiClient {
     return this.unwrap<FileRemovalResponse>(
       this.client.DELETE('/files', { params: { header: this.csrfHeaderParam('DELETE') }, body })
     );
+  }
+
+  async matchUploads(body: { sizes?: number[]; hashes?: string[] }): Promise<UploadMatchesResponse> {
+    return this.unwrap(this.client.POST('/upload-matches', { params: { header: this.csrfHeaderParam('POST') }, body }));
   }
 
   async getUploadTargets(): Promise<UploadTargetsResponse> {

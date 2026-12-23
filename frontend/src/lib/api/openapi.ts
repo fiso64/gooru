@@ -1521,6 +1521,8 @@ export interface paths {
                                 modified_ms?: number;
                                 /** @description For a link to a Danbooru or Gelbooru post, its tags of the kinds chosen in `uploads.booru_tags`. The upload does not add them by itself. */
                                 tags?: string[];
+                                /** @description Content hash, to look the file up with `/upload-matches`. */
+                                content_id?: string;
                             };
                             error?: {
                                 code: string;
@@ -1642,6 +1644,58 @@ export interface paths {
         };
         put?: never;
         post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/upload-matches": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Look up which files the library has already, before uploading them.
+         * @description Send the sizes of the files first. A file whose size is not in the answer is not in the library. Hash the others as `hashing_strategy` says, and send the hashes. `full` is the BLAKE3 hash of the content. `partial` is the same for files under 655360 bytes; for larger ones it is the BLAKE3 hash of the size in decimal, a colon, and ten samples of 65536 bytes. Sample `i` starts at `i * floor((size - 65536) / 9)`, the last one at `size - 65536`. Hashes are lowercase hexadecimal.
+         */
+        post: {
+            parameters: {
+                query?: never;
+                header: {
+                    /** @description CSRF token returned by /auth/login or /auth/me. Required for cookie-authenticated mutating requests. */
+                    "X-Gooru-CSRF": components["parameters"]["CSRF"];
+                };
+                path?: never;
+                cookie?: never;
+            };
+            requestBody: {
+                content: {
+                    "application/json": {
+                        sizes?: number[];
+                        hashes?: string[];
+                    };
+                };
+            };
+            responses: {
+                /** @description The sizes and hashes that the library has. */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["UploadMatchesResponse"];
+                    };
+                };
+                400: components["responses"]["BadRequest"];
+                401: components["responses"]["Unauthorized"];
+                403: components["responses"]["Forbidden"];
+            };
+        };
         delete?: never;
         options?: never;
         head?: never;
@@ -2816,6 +2870,16 @@ export interface components {
                 orphaned_tags?: string[];
             }[];
         };
+        UploadMatchesResponse: {
+            /** @enum {string} */
+            hashing_strategy: "partial" | "full";
+            sizes: number[];
+            files: {
+                content_id: string;
+                id: string;
+                tags: string[];
+            }[];
+        };
         UploadImportResponse: {
             files: {
                 /** @description Opaque stable file-location identifier for imported or existing library content. Omitted when no library file identity is available. */
@@ -2827,6 +2891,8 @@ export interface components {
                 /** @enum {string} */
                 status: "uploaded" | "imported" | "duplicate_existing" | "duplicate_in_batch" | "skipped" | "error";
                 error?: string;
+                /** @description For `duplicate_existing`, the tags the library's file has after the upload. */
+                tags?: string[];
             }[];
             affected_count: number;
             notifications?: {

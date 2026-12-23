@@ -2111,6 +2111,11 @@ button.tagscloud-item {
     grid-template-columns: 42px minmax(0, 1fr);
   }
 
+  .upload-list-head,
+  .upload-list-actions {
+    flex-wrap: wrap;
+  }
+
   .upload-row {
     --upload-thumb: 72px;
     grid-template-columns: var(--upload-thumb) minmax(0, 1fr);
@@ -2119,6 +2124,7 @@ button.tagscloud-item {
   .upload-row .progress,
   .upload-row .status,
   .upload-row .size,
+  .upload-row .upload-duplicate,
   .job-progress,
   .job-meta {
     grid-column: 2;

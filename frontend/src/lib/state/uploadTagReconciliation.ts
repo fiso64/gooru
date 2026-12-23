@@ -1,3 +1,29 @@
+import { uploadItemTagSyncDelta, type UploadItem, type UploadItemTagSyncDelta } from './uploadItems';
+
+export interface UploadTagSyncGroup {
+  delta: UploadItemTagSyncDelta;
+  items: UploadItem[];
+}
+
+/** Collects items whose tags change in the same way, to change them with one request. */
+export function groupPendingTagSyncs(items: UploadItem[], maxItems = 1000): UploadTagSyncGroup[] {
+  const groups: UploadTagSyncGroup[] = [];
+  const open = new Map<string, UploadTagSyncGroup>();
+  for (const item of items) {
+    if (!item.tagSyncPending || !item.remoteFileID || item.tagSyncError) continue;
+    const delta = uploadItemTagSyncDelta(item);
+    const key = JSON.stringify([[...delta.add].sort(), [...delta.remove].sort()]);
+    let group = open.get(key);
+    if (!group || group.items.length >= maxItems) {
+      group = { delta, items: [] };
+      open.set(key, group);
+      groups.push(group);
+    }
+    group.items.push(item);
+  }
+  return groups;
+}
+
 export type UploadTagReconciliationStep = () => Promise<boolean>;
 
 export function createUploadTagReconciliationWave(onSettled: () => Promise<void> | void) {

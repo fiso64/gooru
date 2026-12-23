@@ -44,3 +44,14 @@ func (c *Client) GetFileInfosByContentHashes(hashes []string) (map[string]types.
 func (c *Client) GetFileInfosByPaths(paths []string) (map[string]types.FileInfo, error) {
 	return c.store.GetFileInfosByPaths(paths)
 }
+
+// HashingStrategy tells how the library computes content hashes.
+func (c *Client) HashingStrategy() (types.HashingStrategy, error) {
+	return c.store.GetHashingStrategy()
+}
+
+// GetTrackedSizes returns those of the given logical file sizes that at least
+// one tracked file has.
+func (c *Client) GetTrackedSizes(sizes []int64) ([]int64, error) {
+	return c.store.GetTrackedSizes(sizes)
+}

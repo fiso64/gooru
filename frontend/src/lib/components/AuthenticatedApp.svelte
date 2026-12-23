@@ -37,10 +37,11 @@
   import { selectionRequest } from '$lib/state/selection';
   import { createTagWorkflow } from '$lib/state/tagWorkflow.svelte';
   import { createUploadWorkflow } from '$lib/state/uploadWorkflow.svelte';
+  import { createLibraryCheck, lookUpHashes } from '$lib/state/libraryCheck';
   import { createURLDownloads } from '$lib/state/urlDownloads.svelte';
-  import { heldURLImportID } from '$lib/state/uploadItems';
+  import { heldURLImportID, type UploadItem } from '$lib/state/uploadItems';
   import { downloadURL, releaseURLImports, type URLImport } from '$lib/api/urlImports';
-  import { createUploadTagReconciliationWave } from '$lib/state/uploadTagReconciliation';
+  import { createUploadTagReconciliationWave, groupPendingTagSyncs, type UploadTagSyncGroup } from '$lib/state/uploadTagReconciliation';
   import { errorMessage } from '$lib/utils/format';
   import { matchesShortcut, matchesShortcutCode, isEditableShortcutTarget, libraryShortcutAction } from '$lib/utils/keyboard';
   import { queryWithoutSidebarKind } from '$lib/utils/sidebarKinds';
@@ -56,7 +57,18 @@
   const submittedSearch = library.submittedSearch;
   const suggestionSearch = library.suggestionSearch;
   const tagWorkflow = createTagWorkflow();
-  const upload = createUploadWorkflow();
+  const upload = createUploadWorkflow({
+    // Files that are uploaded at once are compared by the upload itself.
+    onStagedChange: (staged) => libraryCheck.sync(upload.autoUpload ? [] : staged)
+  });
+  let checkingFiles = $state(0);
+  const matchUploads = (body: { sizes?: number[]; hashes?: string[] }) => new ApiClient($authState.csrfToken).matchUploads(body);
+  const lookUpStaged = (hashes: string[]) => lookUpHashes(matchUploads, hashes);
+  const libraryCheck = createLibraryCheck({
+    match: matchUploads,
+    onResults: (results) => upload.applyLibraryCheck(results),
+    onRemaining: (count) => (checkingFiles = count)
+  });
   const urlDownloads = createURLDownloads({
     download: (url, onProgress, signal) => downloadURL($authState.csrfToken, url, onProgress, signal),
     release: (ids) => releaseURLImports($authState.csrfToken, ids),
@@ -673,14 +685,48 @@
   }
 
   function reconcilePendingUploadItemTags() {
-    upload.items.forEach((item, index) => {
-      if (item.tagSyncPending && item.remoteFileID) void reconcileUploadItemTags(index);
+    const pending = upload.items.filter((item) => !tagSyncGroupItems.has(item) && !uploadTagReconciliation.isRunning(item));
+    for (const group of groupPendingTagSyncs(pending)) {
+      if (group.items.length === 1) reconcileUploadItemTags(upload.items.indexOf(group.items[0]));
+      else void reconcileTagSyncGroup(group);
+    }
+  }
+
+  const tagSyncGroupItems = new Set<UploadItem>();
+
+  function reconcileTagSyncGroup({ delta, items }: UploadTagSyncGroup) {
+    // Rows may come and go during the requests.
+    const forEachItem = (update: (index: number) => void) => {
+      const members = new Set(items);
+      upload.items.forEach((item, index) => { if (members.has(item)) update(index); });
+    };
+    for (const item of items) tagSyncGroupItems.add(item);
+    const ids = [...new Set(items.flatMap((item) => item.remoteFileID ?? []))];
+    return uploadTagReconciliation.run(items, async () => {
+      try {
+        for (const operation of ['add', 'remove'] as const) {
+          const changedTags = delta[operation];
+          if (!changedTags.length) continue;
+          await new ApiClient($authState.csrfToken).mutateTags(operation, { file_ids: ids, tags: changedTags });
+          forEachItem((index) => upload.markItemTagSyncApplied(index, operation, changedTags));
+        }
+      } catch (error) {
+        // One file that is gone fails the whole request, so try them one by one.
+        if (!(error instanceof ApiError && error.status === 404)) {
+          forEachItem((index) => upload.markItemTagSyncError(index, errorMessage(error)));
+        }
+      } finally {
+        for (const item of items) tagSyncGroupItems.delete(item);
+      }
+      // Also picks up tags edited in the meantime.
+      forEachItem(reconcileUploadItemTags);
+      return false;
     });
   }
 
   function reconcileUploadItemTags(index: number) {
     const item = upload.items[index];
-    if (!item?.tagSyncPending || !item.remoteFileID) return;
+    if (!item?.tagSyncPending || !item.remoteFileID || tagSyncGroupItems.has(item)) return;
 
     void uploadTagReconciliation.run(item, async () => {
       const currentIndex = upload.items[index] === item ? index : upload.items.indexOf(item);
@@ -724,7 +770,10 @@
     cancelRequestedJobID = '';
     startUploadMetadataRefresh();
     try {
-      const result = await upload.submit((variables) => uploadMutation.mutateAsync(variables));
+      const result = await upload.submit((variables) => uploadMutation.mutateAsync(variables), {
+        lookUp: lookUpStaged,
+        onFound: reconcilePendingUploadItemTags
+      });
       reconcilePendingUploadItemTags();
       if (result.changedFiles) beginTrackingUploadResults();
       if (result.queued) void jobsQuery.refetch();
@@ -751,6 +800,12 @@
       queueMicrotask(() => void submitUpload());
     }
   }
+
+  // The library may have changed while another page was open.
+  $effect(() => {
+    if (library.route !== 'upload') return;
+    untrack(() => void upload.refreshLibraryMatches(lookUpStaged).catch(() => undefined));
+  });
 
   let urlImportUploadTimer: number | undefined;
 
@@ -921,6 +976,7 @@
         uploadItems={upload.items}
         uploadTags={upload.tags}
         uploadBusy={upload.busy}
+        {checkingFiles}
         cancelBusy={upload.cancelBusy}
         cancelRequested={Boolean(cancelRequestedJobID)}
         uploadStatus={upload.status}
@@ -949,6 +1005,7 @@
         onCancel={cancelUploadJob}
         onClear={upload.clear}
         onRemove={upload.removeAt}
+        onRemoveDuplicates={upload.removeStagedDuplicates}
       />
     {:else if library.route === 'jobs'}
       <JobsView jobs={jobsQuery.data?.items ?? []} {authScope} onCancel={cancelJob} />

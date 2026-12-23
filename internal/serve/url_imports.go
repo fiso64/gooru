@@ -245,6 +245,8 @@ type URLImportDTO struct {
 	ModifiedMS int64  `json:"modified_ms,omitempty"`
 	// From the post the link led to, for the user to look over.
 	Tags []string `json:"tags,omitempty"`
+	// Tells whether the library has the file already.
+	ContentID string `json:"content_id,omitempty"`
 }
 
 // urlImportEvent is one line of the response to a download request.
@@ -331,7 +333,7 @@ func (s *Server) handleURLImportDownload(w http.ResponseWriter, r *http.Request)
 		}
 		return
 	}
-	file := &URLImportDTO{ID: entry.id, Name: entry.name, Size: entry.size, Type: entry.kind, Tags: entry.tags}
+	file := &URLImportDTO{ID: entry.id, Name: entry.name, Size: entry.size, Type: entry.kind, Tags: entry.tags, ContentID: s.hashURLImport(entry.path)}
 	if !entry.modTime.IsZero() {
 		file.ModifiedMS = entry.modTime.UnixMilli()
 	}
@@ -434,6 +436,29 @@ func (s *Server) downloadURLImport(ctx context.Context, target UploadTarget, add
 		entry.tags = post.libraryTags(s.config().Uploads.BooruTags)
 	}
 	return entry, nil
+}
+
+// hashURLImport returns the content hash of a download, or nothing if it could
+// not be computed: the upload itself finds duplicates too.
+func (s *Server) hashURLImport(path string) string {
+	library, ok := s.library.(*GooruLibrary)
+	if !ok {
+		return ""
+	}
+	files, err := s.urlImports.files(filepath.Dir(path))
+	if err != nil {
+		return ""
+	}
+	source, err := files.Open(path)
+	if err != nil {
+		return ""
+	}
+	defer source.Close()
+	hash, err := library.client.HashContent(source, source.Size())
+	if err != nil {
+		return ""
+	}
+	return hash
 }
 
 func newURLImportRequest(ctx context.Context, address string) (*http.Request, error) {

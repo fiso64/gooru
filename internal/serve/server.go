@@ -116,6 +116,7 @@ func (s *Server) Handler() http.Handler {
 	mux.Handle("/api/v1/ui-state", s.protected(requestBodyLimitMiddleware(metadataRequestBodyLimit, http.HandlerFunc(s.handleUIState))))
 	mux.Handle("/api/v1/upload-targets", authMiddleware(s.cfg, s.auth, methodHandler(http.MethodGet, s.handleUploadTargets)))
 	mux.Handle("/api/v1/uploads", s.adminProtected(http.HandlerFunc(s.handleUploadEndpoint)))
+	mux.Handle("/api/v1/upload-matches", s.adminProtected(requestBodyLimitMiddleware(metadataRequestBodyLimit, methodHandler(http.MethodPost, s.handleUploadMatches))))
 	mux.Handle("/api/v1/url-imports", s.adminProtected(requestBodyLimitMiddleware(metadataRequestBodyLimit, http.HandlerFunc(s.handleURLImports))))
 	mux.Handle("/api/v1/url-imports/", s.adminProtected(methodHandler(http.MethodGet, s.handleURLImportContent)))
 	mux.Handle("/api/v1/file-selections/", s.adminProtected(requestBodyLimitMiddleware(metadataRequestBodyLimit, http.HandlerFunc(s.handleFileSelection))))
