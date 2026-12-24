@@ -6,6 +6,7 @@ type MutableStorage = ReadWriteStorage & Pick<Storage, 'removeItem'>;
 export const browserPersistenceRegistry = {
   commonTagsCollapsed: { scope: 'local', key: 'common-tags.collapsed' },
   gridView: { scope: 'session', key: 'gooru.library.grid-view.v1' },
+  immersiveView: { scope: 'session', key: 'gooru.viewer.immersive.v1' },
   viewerSessionPreferences: { scope: 'session', key: 'gooru.viewer.preferences.v1' }
 } as const;
 

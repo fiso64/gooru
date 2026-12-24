@@ -189,3 +189,36 @@ test('the extended background comes back after the graphics driver restarts', as
   await expect(page.locator('.viewer-extension.shown')).toHaveCount(0);
   await expect(page.locator('.viewer-extension.shown')).toHaveCount(1);
 });
+
+test('i goes through the immersive backgrounds and keeps the last one', async ({ page }) => {
+  await mockApp(page, false);
+  const immersive = page.locator('.lightbox.immersive');
+  const feedback = page.locator('.viewer-mode-feedback');
+  for (const [name, extensions] of [['Extend', 1], ['Blur', 1], ['Blur more', 0]] as const) {
+    await page.keyboard.press('i');
+    await expect(feedback).toHaveText(`Immersive: ${name}`);
+    await expect(immersive).toHaveCount(1);
+    await expect(page.locator('.viewer-extension.shown')).toHaveCount(extensions);
+  }
+  await page.keyboard.press('i');
+  await expect(feedback).toHaveText('Immersive: Off');
+  await expect(immersive).toHaveCount(0);
+
+  await page.keyboard.press('i');
+  await expect(immersive).toHaveCount(1);
+  await page.keyboard.press('Escape');
+  await expect(page.getByRole('dialog', { name: 'one.jpg' })).toHaveCount(0);
+  await page.goto('/');
+  await page.getByRole('button', { name: 'Preview one.jpg' }).click();
+  await expect(page.locator('.lightbox.extended .viewer-extension.shown')).toHaveCount(1);
+});
+
+test('i turns the immersive background on in fullscreen that stays black', async ({ page }) => {
+  await mockApp(page, true, false, 'extend');
+  await page.keyboard.press('f');
+  const stage = page.locator('.viewer-stage:fullscreen');
+  await expect(stage).toHaveCSS('background-color', 'rgb(0, 0, 0)');
+  await expect(stage.locator('.viewer-backdrop')).toHaveCount(0);
+  await page.keyboard.press('i');
+  await expect(stage.locator('.viewer-extension.shown')).toHaveCount(1);
+});

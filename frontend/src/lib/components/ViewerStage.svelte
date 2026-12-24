@@ -3,6 +3,7 @@
   import Icon from './Icon.svelte';
   import TextDocument from './TextDocument.svelte';
   import VolumeControl from './VolumeControl.svelte';
+  import { cycleImmersiveView } from '$lib/stores/immersiveView';
   import { hasSound } from '$lib/utils/mediaSound';
   import { readViewerSessionPreferences, updateViewerSessionPreferences, type ViewerRotation, type ViewerScaling } from '$lib/state/viewerSessionPreferences';
   import { mediaDuration } from '$lib/utils/format';
@@ -125,8 +126,8 @@
   let rotation = $state<number>(initialViewerPreferences.rotation);
   let fitMode = $state<ViewerFitMode>(initialViewerPreferences.fitMode);
   let scaling = $state<ViewerScaling>(initialViewerPreferences.scaling);
-  let fitModeFeedback = $state('');
-  let fitModeFeedbackTimer: ReturnType<typeof setTimeout> | undefined;
+  let modeFeedback = $state('');
+  let modeFeedbackTimer: ReturnType<typeof setTimeout> | undefined;
   let keepViewerAfterFullscreenExit = false;
   let stageWidth = $state(0);
   let stageHeight = $state(0);
@@ -251,7 +252,7 @@
       document.removeEventListener('fullscreenchange', syncFullscreen);
       if (playbackControlsTimer) clearTimeout(playbackControlsTimer);
       if (cursorIdleTimer) clearTimeout(cursorIdleTimer);
-      if (fitModeFeedbackTimer) clearTimeout(fitModeFeedbackTimer);
+      if (modeFeedbackTimer) clearTimeout(modeFeedbackTimer);
       if (waitingTimer) clearTimeout(waitingTimer);
       clearTimeout(stillTimer);
       clearTimeout(leavingTimer);
@@ -954,17 +955,17 @@
     return 'Actual size';
   }
 
-  function announceFitMode() {
-    fitModeFeedback = fitModeLabel(fitMode);
-    if (fitModeFeedbackTimer) clearTimeout(fitModeFeedbackTimer);
-    fitModeFeedbackTimer = setTimeout(() => { fitModeFeedback = ''; fitModeFeedbackTimer = undefined; }, 1100);
+  function showFeedback(text: string) {
+    modeFeedback = text;
+    if (modeFeedbackTimer) clearTimeout(modeFeedbackTimer);
+    modeFeedbackTimer = setTimeout(() => { modeFeedback = ''; modeFeedbackTimer = undefined; }, 1100);
   }
 
   function setFitMode(mode: ViewerFitMode, announce = false) {
     fitMode = mode;
     updateViewerSessionPreferences({ fitMode });
     resetViewerTransform();
-    if (announce) announceFitMode();
+    if (announce) showFeedback(fitModeLabel(fitMode));
   }
 
   function cycleFitMode() {
@@ -975,9 +976,7 @@
   function toggleScaling() {
     scaling = scaling === 'nearest' ? 'smooth' : 'nearest';
     updateViewerSessionPreferences({ scaling });
-    fitModeFeedback = scaling === 'nearest' ? 'Nearest-neighbor scaling' : 'Smooth scaling';
-    if (fitModeFeedbackTimer) clearTimeout(fitModeFeedbackTimer);
-    fitModeFeedbackTimer = setTimeout(() => { fitModeFeedback = ''; fitModeFeedbackTimer = undefined; }, 1100);
+    showFeedback(scaling === 'nearest' ? 'Nearest-neighbor scaling' : 'Smooth scaling');
   }
 
   function handleViewerWheel(event: WheelEvent) {
@@ -1090,6 +1089,12 @@
 
     const key = event.key.toLowerCase();
     if (editor && key !== 'f') return;
+    if (key === 'i') {
+      event.preventDefault();
+      event.stopPropagation();
+      showFeedback(`Immersive: ${cycleImmersiveView(isFullscreen)}`);
+      return;
+    }
     if (textShown && key !== 'f') {
       // Fitting, scaling and rotating are for pictures. Text scrolls instead.
       if (textDocument?.scrollByKey(event)) {
@@ -1361,7 +1366,7 @@
   {:else if navigationError}
     <div class="viewer-notice" role="alert">Can't move to other files: {navigationError}</div>
   {/if}
-  {#if fitModeFeedback}<div class="viewer-mode-feedback" role="status" aria-live="polite">{fitModeFeedback}</div>{/if}
+  {#if modeFeedback}<div class="viewer-mode-feedback" role="status" aria-live="polite">{modeFeedback}</div>{/if}
 
   {#if !editor}
   <div class="viewer-mode-controls" aria-label="Viewer display controls">

@@ -12,6 +12,7 @@
   import { heldURLImportID } from '$lib/state/uploadItems';
   import { authState } from '$lib/stores/auth';
   import { runtimeConfig } from '$lib/stores/runtimeConfig';
+  import { immersiveView } from '$lib/stores/immersiveView';
   import type { UploadItem } from '$lib/state/uploadItems';
   import { uploadItemHasLocalViewer, uploadViewerNeighborIndex, type UploadViewerScope } from '$lib/state/uploadViewer';
   import { errorMessage, formatBytes, parseTags } from '$lib/utils/format';
@@ -49,8 +50,8 @@
 
   let dialogElement = $state<HTMLDivElement | undefined>();
   let fullscreen = $state(false);
-  const immersive = $derived($runtimeConfig.immersiveViewer && (!fullscreen || $runtimeConfig.immersiveFullscreen));
-  const extended = $derived(immersive && $runtimeConfig.immersiveBackground !== 'blur_more');
+  const immersive = $derived($immersiveView.look !== 'off' && (!fullscreen || $immersiveView.fullscreen));
+  const extended = $derived(immersive && $immersiveView.look !== 'blur_more');
   let extensionShown = $state(false);
   let pictureVersion = $state(0);
   let stage = $state<ViewerStage | undefined>();
@@ -331,10 +332,10 @@
   >
     {#snippet surroundings(inStage: boolean)}
       <ViewerBackdrop file={localMedia} source={localMedia?.media_kind === 'photo' || localMedia?.media_kind === 'gif' ? imageSource : ''} />
-      {#if extended && inStage === fullscreen}<ViewerExtension picture={() => stage?.shownPicture()} version={pictureVersion} look={$runtimeConfig.immersiveBackground === 'blur' ? 'blur' : 'extend'} black={fullscreen} bind:shown={extensionShown} />{/if}
+      {#if extended && inStage === fullscreen}<ViewerExtension picture={() => stage?.shownPicture()} version={pictureVersion} look={$immersiveView.look === 'blur' ? 'blur' : 'extend'} black={fullscreen} bind:shown={extensionShown} />{/if}
     {/snippet}
     {#snippet backdrop()}{@render surroundings(true)}{/snippet}
-    {#if $runtimeConfig.immersiveViewer}{@render surroundings(false)}{/if}
+    {#if $immersiveView.look !== 'off'}{@render surroundings(false)}{/if}
 
     <ViewerSidebar
       titleID="upload-viewer-title"
