@@ -4,8 +4,10 @@
   import Icon from './Icon.svelte';
   import TagListInput from './TagListInput.svelte';
 
-  let { folders, disabled = false, onSave } = $props<{
+  let { folders, fixed = false, disabled = false, onSave } = $props<{
     folders: UploadFolder[];
+    /** Folders cannot be added, moved or removed. */
+    fixed?: boolean;
     disabled?: boolean;
     onSave: (folders: UploadFolder[]) => Promise<boolean>;
   }>();
@@ -43,7 +45,8 @@
 {#snippet form(value: Draft)}
   <form class="upload-folder-form" onsubmit={save}>
     <label class="field-row"><span>Name</span><input class="g-input" bind:value={value.name} required autocomplete="off" {disabled} /></label>
-    <label class="field-row"><span>Folder</span><input class="g-input settings-mono" bind:value={value.path} required placeholder="/path/on/the/server" autocomplete="off" spellcheck="false" {disabled} /></label>
+    {#if fixed}<div class="field-row"><span>Folder</span><code class="upload-folder-path">{value.path}</code></div>
+    {:else}<label class="field-row"><span>Folder</span><input class="g-input settings-mono" bind:value={value.path} required placeholder="/path/on/the/server" autocomplete="off" spellcheck="false" {disabled} /></label>{/if}
     <div class="field-row"><span>Default tags</span>
       <TagListInput label="Add default tag" tags={value.default_tags} busy={disabled} onChange={(tags) => (value.default_tags = tags)} />
     </div>
@@ -60,7 +63,7 @@
       </div>
     {:else}
       <div class="upload-folder-actions">
-        {#if value.id}<button class="g-btn g-btn-sm g-btn-ghost" type="button" {disabled} onclick={() => (confirmingRemoval = true)}>Remove…</button>{/if}
+        {#if value.id && !fixed}<button class="g-btn g-btn-sm g-btn-ghost" type="button" {disabled} onclick={() => (confirmingRemoval = true)}>Remove…</button>{/if}
         <p>{#if moved}Move the files yourself before restarting. Gooru only looks in the new place.{/if}</p>
         <button class="g-btn g-btn-sm" type="button" {disabled} onclick={() => (draft = null)}>Cancel</button>
         <button class="g-btn g-btn-sm g-btn-primary" type="submit" {disabled}>{value.id ? 'Save' : 'Add folder'}</button>
@@ -84,7 +87,7 @@
   {/each}
   {#if draft && !draft.id}
     {@render form(draft)}
-  {:else}
+  {:else if !fixed}
     <button class="g-btn g-btn-sm upload-folder-add" type="button" {disabled} onclick={() => edit()}><Icon name="plus" size={13} /> Add folder</button>
   {/if}
 </div>

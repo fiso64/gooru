@@ -32,7 +32,7 @@ Most changes apply at once. Adding, removing or moving an upload folder applies 
 
 The config file must be valid by itself. A stored setting that is no longer valid, for example after an upgrade, is skipped with a warning in the log and does not keep Gooru from starting. If a stored setting causes trouble, start with `settings_policy: config_only` to ignore all of them.
 
-While encryption is on, `uploads.targets` can only be changed in the config file, because these folders decide which files are encrypted. If the file sets it, the file wins under every policy. Turning encryption on is refused while the file and the Settings page name different upload folders.
+While encryption is on, upload folders can only be added, moved or removed in the config file, because they decide which files are encrypted. If the file sets `uploads.targets`, its folders and paths are used under every policy. The name, default tags and added time of a folder can still be changed on the Settings page. Turning encryption on is refused while the file and the Settings page name different upload folders.
 
 Administrators can choose any folder the Gooru process can write to as an upload folder. Use `prefer_config` with `uploads.targets` set, or `config_only`, if they should not be able to.
 

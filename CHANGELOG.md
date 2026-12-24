@@ -11,6 +11,7 @@
 ### Changed
 
 - The arrows in the viewer only show when the pointer is close to that side.
+- In protected mode, the name, default tags and added time of upload folders can be changed under Settings. Adding, moving and removing folders still needs the config file.
 
 ## [0.3.0]
 

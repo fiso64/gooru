@@ -46,6 +46,11 @@ export function configValue(setting: Pick<Setting, 'type'>, value: unknown): str
   return String(value ?? '') || 'not set';
 }
 
+/** Whether both have the same folders on disk, whatever their other details are. */
+export function sameFolders(left: UploadFolder[], right: UploadFolder[]): boolean {
+  return left.length === right.length && left.every((folder) => right.some((other) => other.id === folder.id && other.path === folder.path));
+}
+
 /** An unused ID for a new folder, made from its name. */
 export function uploadFolderID(name: string, taken: string[]): string {
   const base = name.toLowerCase().normalize('NFKD').replace(/\p{M}/gu, '').replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '') || 'folder';

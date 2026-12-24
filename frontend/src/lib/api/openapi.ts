@@ -2794,6 +2794,8 @@ export interface components {
              * @enum {string}
              */
             locked?: "file_only" | "policy" | "configured" | "encryption";
+            /** @description Set while encryption is on. Upload folders can be changed here, but not added, moved or removed. */
+            folders_locked?: boolean;
             restart_required: boolean;
         };
         SettingsUpdateRequest: {

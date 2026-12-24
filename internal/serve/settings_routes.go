@@ -40,8 +40,11 @@ type SettingDTO struct {
 	InFile   bool   `json:"in_file"`
 	Stored   bool   `json:"stored"`
 	// Locked is empty for settings that can be changed here.
-	Locked          string `json:"locked,omitempty"`
-	RestartRequired bool   `json:"restart_required"`
+	Locked string `json:"locked,omitempty"`
+	// FoldersLocked is set while upload folders can be changed here, but not
+	// added, moved or removed.
+	FoldersLocked   bool `json:"folders_locked,omitempty"`
+	RestartRequired bool `json:"restart_required"`
 }
 
 type SettingsResponse struct {
@@ -57,10 +60,8 @@ func (c *Configuration) lock(definition settingDefinition) string {
 		return lockFileOnly
 	case policy == SettingsConfigOnly:
 		return lockPolicy
-	// Removing an upload folder would leave its encrypted files unreadable, and
-	// adding one would encrypt files already registered there. Turning uploads
-	// off removes the automatic folder.
-	case c.protectedStorage && (definition.Name == uploadTargetsSetting || definition.Name == "uploads.enabled" && !c.setInFile(uploadTargetsSetting)):
+	// Turning uploads off removes the automatic folder, which holds encrypted files.
+	case c.protectedStorage && definition.Name == "uploads.enabled" && !c.setInFile(uploadTargetsSetting):
 		return lockEncryption
 	case c.fileWins(definition.Name, policy):
 		return lockConfigured
@@ -110,6 +111,7 @@ func (c *Configuration) Describe() SettingsResponse {
 			Value: value, Fallback: value, Source: c.source(definition), InFile: c.setInFile(definition.Name), Stored: stored,
 			Locked: c.lock(definition), RestartRequired: !sameSetting(c.resolved, c.running, definition.Name),
 		}
+		setting.FoldersLocked = definition.Name == uploadTargetsSetting && c.protectedStorage && setting.Locked == ""
 		if definition.Max > 0 {
 			minimum, maximum := definition.Min, definition.Max
 			setting.Min, setting.Max = &minimum, &maximum
