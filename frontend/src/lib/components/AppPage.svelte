@@ -23,6 +23,7 @@
     fullscreen_media_by_default?: boolean;
     immersive_viewer?: boolean;
     immersive_fullscreen?: boolean;
+    immersive_background?: string;
     hover_play_videos?: boolean;
     hover_play_gifs?: boolean;
     viewer_fit_mode?: ViewerConfiguredFitMode;
@@ -68,6 +69,7 @@
       fullscreenMediaByDefault: config.fullscreen_media_by_default ?? false,
       immersiveViewer: config.immersive_viewer ?? false,
       immersiveFullscreen: config.immersive_fullscreen ?? true,
+      immersiveBackground: config.immersive_background === 'blur' || config.immersive_background === 'blur_more' ? config.immersive_background : 'extend',
       hoverPlayVideos: config.hover_play_videos ?? false,
       hoverPlayGifs: config.hover_play_gifs ?? true,
       viewerFitMode: config.viewer_fit_mode ?? 'fit_window',

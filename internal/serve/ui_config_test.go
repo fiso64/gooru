@@ -158,6 +158,9 @@ func TestUIConfigIsPublicAndContainsRuntimePreferences(t *testing.T) {
 	if !strings.Contains(rec.Body.String(), `"immersive_viewer":true`) {
 		t.Fatalf("response missing immersive viewer preference: %s", rec.Body.String())
 	}
+	if !strings.Contains(rec.Body.String(), `"immersive_background":"extend"`) {
+		t.Fatalf("immersive background should default to blur: %s", rec.Body.String())
+	}
 	if !strings.Contains(rec.Body.String(), `"immersive_fullscreen":true`) {
 		t.Fatalf("immersive fullscreen should default enabled: %s", rec.Body.String())
 	}
@@ -243,5 +246,22 @@ func TestViewerPresentationConfigAliasesAndScaling(t *testing.T) {
 	cfg.UI.ViewerScaling = "bicubic"
 	if err := cfg.Validate(); err == nil || !strings.Contains(err.Error(), "ui.viewer_scaling") {
 		t.Fatalf("expected invalid viewer scaling error, got %v", err)
+	}
+}
+
+func TestConfigValidatesImmersiveBackground(t *testing.T) {
+	dir := t.TempDir()
+	path := filepath.Join(dir, "gooru.yaml")
+	for value, valid := range map[string]bool{"Extend": true, "blur": true, "blur_more": true, "stretch": false} {
+		if err := os.WriteFile(path, []byte("ui:\n  immersive_background: "+value+"\n"), 0o600); err != nil {
+			t.Fatalf("write config: %v", err)
+		}
+		cfg, err := LoadConfig(path, filepath.Join(dir, "gooru.db"), Overrides{})
+		if valid != (err == nil) {
+			t.Fatalf("%s: valid = %v, err = %v", value, valid, err)
+		}
+		if valid && cfg.UI.ImmersiveBackground != strings.ToLower(value) {
+			t.Fatalf("%s: loaded %q", value, cfg.UI.ImmersiveBackground)
+		}
 	}
 }

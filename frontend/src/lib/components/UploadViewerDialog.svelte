@@ -3,6 +3,7 @@
   import Icon from './Icon.svelte';
   import PreviewDialog from './PreviewDialog.svelte';
   import ViewerBackdrop from './ViewerBackdrop.svelte';
+  import ViewerExtension from './ViewerExtension.svelte';
   import ViewerSidebar from './ViewerSidebar.svelte';
   import ViewerStage from './ViewerStage.svelte';
   import { ApiClient } from '$lib/api/client';
@@ -49,6 +50,10 @@
   let dialogElement = $state<HTMLDivElement | undefined>();
   let fullscreen = $state(false);
   const immersive = $derived($runtimeConfig.immersiveViewer && (!fullscreen || $runtimeConfig.immersiveFullscreen));
+  const extended = $derived(immersive && $runtimeConfig.immersiveBackground !== 'blur_more');
+  let extensionShown = $state(false);
+  let pictureVersion = $state(0);
+  let stage = $state<ViewerStage | undefined>();
   let localURL = $state('');
   let remoteFile = $state<FileItem | undefined>();
   let remoteLoading = $state(false);
@@ -315,6 +320,8 @@
     bind:this={dialogElement}
     class="lightbox upload-viewer-backdrop"
     class:immersive={immersive}
+    class:extendable={extended}
+    class:extended={extended && extensionShown}
     role="dialog"
     aria-modal="true"
     aria-labelledby="upload-viewer-title"
@@ -322,10 +329,12 @@
     onclick={(event) => { if (event.target === event.currentTarget) onClose(); }}
     onkeydown={handleBackdropKeydown}
   >
-    {#snippet backdrop()}
+    {#snippet surroundings(inStage: boolean)}
       <ViewerBackdrop file={localMedia} source={localMedia?.media_kind === 'photo' || localMedia?.media_kind === 'gif' ? imageSource : ''} />
+      {#if extended && inStage === fullscreen}<ViewerExtension picture={() => stage?.shownPicture()} version={pictureVersion} look={$runtimeConfig.immersiveBackground === 'blur' ? 'blur' : 'extend'} black={fullscreen} bind:shown={extensionShown} />{/if}
     {/snippet}
-    {#if $runtimeConfig.immersiveViewer}{@render backdrop()}{/if}
+    {#snippet backdrop()}{@render surroundings(true)}{/snippet}
+    {#if $runtimeConfig.immersiveViewer}{@render surroundings(false)}{/if}
 
     <ViewerSidebar
       titleID="upload-viewer-title"
@@ -351,6 +360,7 @@
     <section class="lightbox-stage upload-viewer-stage-wrap">
       {#if localMedia}
         <ViewerStage
+          bind:this={stage}
           file={localMedia}
           {imageSource}
           initialFitMode={$runtimeConfig.viewerFitMode}
@@ -362,6 +372,7 @@
           onFullscreenExit={onClose}
           backdrop={immersive ? backdrop : undefined}
           bind:isFullscreen={fullscreen}
+          onPictureChange={() => (pictureVersion += 1)}
         />
       {:else if remoteLoading}
         <div class="upload-viewer-message" role="status">Loading imported media…</div>

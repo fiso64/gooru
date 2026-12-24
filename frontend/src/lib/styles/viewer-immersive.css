@@ -167,6 +167,24 @@
   color: var(--float-text);
 }
 
+/* The background continues the file, so nothing may mark where the file ends. */
+.lightbox.immersive.extended {
+  --glass-tint: color-mix(in srgb, var(--bg) 54%, transparent);
+}
+
+.gooru-theme-booru-light .lightbox.immersive.extended {
+  --glass-tint: rgb(255 255 255 / 0.62);
+}
+
+.lightbox.immersive.extended .viewer-stage :is(.viewer-visual-media, .viewer-image-freeze) {
+  border-radius: 0;
+  filter: none;
+}
+
+.lightbox.immersive.extendable .viewer-stage .viewer-pan-surface {
+  animation: none;
+}
+
 @media (max-width: 820px) {
   .gooru-theme-default .lightbox.immersive .lightbox-aside {
     margin: 0 8px 8px;

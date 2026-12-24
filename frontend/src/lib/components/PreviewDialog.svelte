@@ -6,6 +6,7 @@
   import ReplaceFileDialog from './ReplaceFileDialog.svelte';
   import TextEditor from './TextEditor.svelte';
   import ViewerBackdrop from './ViewerBackdrop.svelte';
+  import ViewerExtension from './ViewerExtension.svelte';
   import ViewerSidebar from './ViewerSidebar.svelte';
   import ViewerStage from './ViewerStage.svelte';
   import { ApiClient } from '$lib/api/client';
@@ -84,6 +85,9 @@
   let dialogElement = $state<HTMLDivElement | undefined>();
   let fullscreen = $state(false);
   const immersive = $derived($runtimeConfig.immersiveViewer && (!fullscreen || $runtimeConfig.immersiveFullscreen));
+  const extended = $derived(immersive && $runtimeConfig.immersiveBackground !== 'blur_more');
+  let extensionShown = $state(false);
+  let pictureVersion = $state(0);
   let downloadLink = $state<HTMLAnchorElement | undefined>();
   let openOriginalLink = $state<HTMLAnchorElement | undefined>();
   let preferOriginal = $state(initialViewerPreferences.preferOriginal);
@@ -502,6 +506,8 @@
   bind:this={dialogElement}
   class="lightbox"
   class:immersive={immersive}
+  class:extendable={extended}
+  class:extended={extended && extensionShown}
   role="dialog"
   aria-modal="true"
   aria-labelledby="preview-title"
@@ -509,10 +515,12 @@
   onclick={(event) => { if (event.target === event.currentTarget) leaving(onClose); }}
   onkeydown={handleBackdropKeydown}
 >
-  {#snippet backdrop()}
+  {#snippet surroundings(inStage: boolean)}
     <ViewerBackdrop {file} source={(comicEntered && backdropPage) || placeholderSource(file)} />
+    {#if extended && inStage === fullscreen}<ViewerExtension picture={() => stage?.shownPicture()} version={pictureVersion} look={$runtimeConfig.immersiveBackground === 'blur' ? 'blur' : 'extend'} black={fullscreen} bind:shown={extensionShown} />{/if}
   {/snippet}
-  {#if $runtimeConfig.immersiveViewer}{@render backdrop()}{/if}
+  {#snippet backdrop()}{@render surroundings(true)}{/snippet}
+  {#if $runtimeConfig.immersiveViewer}{@render surroundings(false)}{/if}
 
   <ViewerSidebar
     titleID="preview-title"
@@ -565,6 +573,7 @@
     editor={editing ? textEditor : undefined}
     backdrop={immersive ? backdrop : undefined}
     bind:isFullscreen={fullscreen}
+    onPictureChange={() => (pictureVersion += 1)}
   />
 
   <aside class="lightbox-rail">

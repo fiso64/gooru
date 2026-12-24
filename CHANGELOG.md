@@ -6,7 +6,7 @@
 
 ### Added
 
-- **Immersive viewer** under Settings, in **Viewer**, shows files on a blurred copy of themselves, with glass panels and controls. It is off by default. **Immersive fullscreen** sets whether fullscreen looks the same or stays black.
+- **Immersive viewer** under Settings, in **Viewer**, fills the window around a file and has glass panels and controls. It is off by default. **Immersive background** continues the picture beyond its edges or shows a blurred copy of it, and **Immersive fullscreen** sets whether fullscreen looks the same or stays black.
 
 ### Changed
 

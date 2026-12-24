@@ -12,6 +12,7 @@
   import { isAnimatedGif, isTextMedia, preserveNativeViewerSize, type ViewerStageMedia } from '$lib/utils/media';
   import { gridThumbnail } from '$lib/utils/gridThumbnails';
   import { pendingViewerFrame, preloadViewerMediaSource, preparedViewerFrame } from '$lib/utils/viewerPreload';
+  import type { ShownPicture } from '$lib/utils/pictureExtension';
   import { recordViewerPresentation, recordViewerRequest } from '$lib/utils/viewerPerformance';
   import { normalizeViewerRotation, pointOnRotated, rotateViewer, stillGeometry, viewerGeometry, viewerMediaStyle, type ViewerConfiguredFitMode, type ViewerFitMode } from '$lib/utils/viewer';
 
@@ -41,7 +42,8 @@
     placeholderSource = '',
     editor,
     backdrop,
-    isFullscreen = $bindable(false)
+    isFullscreen = $bindable(false),
+    onPictureChange
   } = $props<{
     file: ViewerStageMedia;
     imageSource: string;
@@ -72,6 +74,8 @@
     /** Fills the stage behind the file in fullscreen, where nothing outside of the stage shows. */
     backdrop?: Snippet;
     isFullscreen?: boolean;
+    /** What shownPicture returns may have changed. */
+    onPictureChange?: () => void;
   }>();
 
   const initialViewerPreferences = readViewerSessionPreferences({
@@ -96,6 +100,8 @@
   let frameSharp = $state(false);
   // The still fades into the video, which starts with another frame.
   let frameLeaving = $state(false);
+  let picturesShown = $state(0);
+  let pictureRevision = 0;
   let stillTimer: ReturnType<typeof setTimeout> | undefined;
   let leavingTimer: ReturnType<typeof setTimeout> | undefined;
   let connectionLost = $state(false);
@@ -286,6 +292,30 @@
     return quarterTurn ? { width: height, height: width } : { width, height };
   }
 
+  /** The picture on the screen: null without any, undefined while the last one stands in for the next. */
+  export function shownPicture(): ShownPicture | null | undefined {
+    const held = freezeVisible && !frameLeaving;
+    if (held && !frameLive) return undefined;
+    // Around something that moves, surroundings that look like a part of it are a distraction.
+    if (!stageElement || textShown || mediaError || !rendersAsImage(renderedFile) || isAnimatedGif(renderedFile)) return null;
+    const source = held ? freezeCanvasElement : imageElement;
+    if (!source || geometry.width <= 0 || geometry.height <= 0) return undefined;
+    if (source instanceof HTMLImageElement && !(source.complete && source.naturalWidth > 0 && imageMatchesCurrentSource(source))) return undefined;
+    return {
+      source,
+      revision: pictureRevision,
+      box: source.getBoundingClientRect(),
+      clip: stageElement.getBoundingClientRect(),
+      turns: normalizeViewerRotation(rotation) / 90
+    };
+  }
+
+  $effect(() => {
+    // Everything that moves the picture or puts another one in its place.
+    void [visualStyle, panSurfaceStyle, panX, panY, stageWidth, stageHeight, isFullscreen, freezeVisible, frameLive, frameSharp, frameLeaving, picturesShown, textShown, mediaError, renderedFile, renderedImageSource];
+    untrack(() => onPictureChange?.());
+  });
+
   function hideFrame() {
     clearTimeout(leavingTimer);
     frameLeaving = false;
@@ -305,6 +335,7 @@
     canvas.width = picture.pixelWidth;
     canvas.height = picture.pixelHeight;
     context.drawImage(picture.image, 0, 0, canvas.width, canvas.height);
+    pictureRevision += 1;
     intrinsicWidth = picture.width;
     intrinsicHeight = picture.height;
     frameLive = true;
@@ -545,6 +576,8 @@
     const reveal = () => requestAnimationFrame(() => {
       if (generation !== transitionGeneration || !imageMatchesCurrentSource(image)) return;
       presentedGeneration = generation;
+      picturesShown += 1;
+      pictureRevision += 1;
       hideFrame();
       recordViewerPresentation(generation);
       onPresented?.(source);
@@ -708,6 +741,7 @@
     // Too late for a still to help.
     clearTimeout(stillTimer);
     presentedGeneration = generation;
+    picturesShown += 1;
     // A prepared first frame looks like the video itself, which plays already: holding it
     // any longer would make the video stall and then jump.
     if (!frameLive || frameSharp) {
