@@ -312,9 +312,10 @@
   }
 
   $effect(() => {
+    if (!onPictureChange) return;
     // Everything that moves the picture or puts another one in its place.
     void [visualStyle, panSurfaceStyle, panX, panY, stageWidth, stageHeight, isFullscreen, freezeVisible, frameLive, frameSharp, frameLeaving, picturesShown, textShown, mediaError, renderedFile, renderedImageSource];
-    untrack(() => onPictureChange?.());
+    untrack(onPictureChange);
   });
 
   function hideFrame() {

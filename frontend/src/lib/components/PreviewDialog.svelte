@@ -573,7 +573,7 @@
     editor={editing ? textEditor : undefined}
     backdrop={immersive ? backdrop : undefined}
     bind:isFullscreen={fullscreen}
-    onPictureChange={() => (pictureVersion += 1)}
+    onPictureChange={extendable ? () => (pictureVersion += 1) : undefined}
   />
 
   <aside class="lightbox-rail">

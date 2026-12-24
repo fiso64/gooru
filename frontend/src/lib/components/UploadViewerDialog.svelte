@@ -372,7 +372,7 @@
           onFullscreenExit={onClose}
           backdrop={immersive ? backdrop : undefined}
           bind:isFullscreen={fullscreen}
-          onPictureChange={() => (pictureVersion += 1)}
+          onPictureChange={extendable ? () => (pictureVersion += 1) : undefined}
         />
       {:else if remoteLoading}
         <div class="upload-viewer-message" role="status">Loading imported media…</div>
