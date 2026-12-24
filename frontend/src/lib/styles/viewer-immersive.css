@@ -1,5 +1,5 @@
-/* The viewer on a blurred copy of the file (ui.immersive_viewer). ViewerBackdrop draws it.
-   The panels lie on nothing but that blur, so being translucent is enough to look like
+/* The viewer on a background made from the file (ui.immersive_viewer), which
+   ViewerSurroundings draws. The panels lie on nothing but that, so being translucent is enough to look like
    glass. Only what can cover the file itself needs a backdrop-filter. */
 .lightbox.immersive {
   --glass-tint: color-mix(in srgb, var(--bg) 36%, transparent);
@@ -181,6 +181,7 @@
   filter: none;
 }
 
+/* The background does not follow the animation that opens and closes a comic. */
 .lightbox.immersive.extendable .viewer-stage .viewer-pan-surface {
   animation: none;
 }

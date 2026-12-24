@@ -95,7 +95,7 @@ var settingDefinitions = []settingDefinition{
 	{Name: "ui.fullscreen_media_by_default", Label: "Open in fullscreen", Group: groupViewer, Type: SettingBool,
 		Description: ""},
 	{Name: "ui.immersive_viewer", Label: "Immersive viewer", Group: groupViewer, Type: SettingBool,
-		Description: "Shows files on a blurred copy of themselves, with controls that look like glass."},
+		Description: "Fills the viewer with a background made from the file, with controls that look like glass."},
 	{Name: "ui.immersive_background", Label: "Immersive background", Group: groupViewer, Type: SettingChoice, Choices: []string{"extend", "blur", "blur_more"},
 		Description: "Continues the picture beyond its edges, or fills the background with a blurred copy. Videos and GIFs always use Blur more."},
 	{Name: "ui.immersive_fullscreen", Label: "Immersive fullscreen", Group: groupViewer, Type: SettingBool,

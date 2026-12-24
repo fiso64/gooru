@@ -5,13 +5,12 @@
   import Icon from './Icon.svelte';
   import ReplaceFileDialog from './ReplaceFileDialog.svelte';
   import TextEditor from './TextEditor.svelte';
-  import ViewerBackdrop from './ViewerBackdrop.svelte';
-  import ViewerExtension from './ViewerExtension.svelte';
   import ViewerSidebar from './ViewerSidebar.svelte';
   import ViewerStage from './ViewerStage.svelte';
+  import ViewerSurroundings from './ViewerSurroundings.svelte';
   import { ApiClient } from '$lib/api/client';
   import { hasRuntimeCapability, runtimeCapability, runtimeConfig } from '$lib/stores/runtimeConfig';
-  import { immersiveView } from '$lib/stores/immersiveView';
+  import { continuesPicture, immersiveView, lookIn } from '$lib/stores/immersiveView';
   import { readViewerSessionPreferences, updateViewerSessionPreferences } from '$lib/state/viewerSessionPreferences';
   import { canFindSimilar } from '$lib/utils/media';
   import { similarTo } from '$lib/search/tokens';
@@ -85,8 +84,9 @@
 
   let dialogElement = $state<HTMLDivElement | undefined>();
   let fullscreen = $state(false);
-  const immersive = $derived($immersiveView.look !== 'off' && (!fullscreen || $immersiveView.fullscreen));
-  const extended = $derived(immersive && $immersiveView.look !== 'blur_more');
+  const look = $derived(lookIn($immersiveView, fullscreen));
+  const immersive = $derived(look !== 'off');
+  const extendable = $derived(continuesPicture(look));
   let extensionShown = $state(false);
   let pictureVersion = $state(0);
   let downloadLink = $state<HTMLAnchorElement | undefined>();
@@ -506,9 +506,9 @@
 <div
   bind:this={dialogElement}
   class="lightbox"
-  class:immersive={immersive}
-  class:extendable={extended}
-  class:extended={extended && extensionShown}
+  class:immersive
+  class:extendable
+  class:extended={extendable && extensionShown}
   role="dialog"
   aria-modal="true"
   aria-labelledby="preview-title"
@@ -517,8 +517,7 @@
   onkeydown={handleBackdropKeydown}
 >
   {#snippet surroundings(inStage: boolean)}
-    <ViewerBackdrop {file} source={(comicEntered && backdropPage) || placeholderSource(file)} />
-    {#if extended && inStage === fullscreen}<ViewerExtension picture={() => stage?.shownPicture()} version={pictureVersion} look={$immersiveView.look === 'blur' ? 'blur' : 'extend'} black={fullscreen} bind:shown={extensionShown} />{/if}
+    <ViewerSurroundings {file} source={(comicEntered && backdropPage) || placeholderSource(file)} {look} {inStage} {fullscreen} picture={() => stage?.shownPicture()} {pictureVersion} bind:extended={extensionShown} />
   {/snippet}
   {#snippet backdrop()}{@render surroundings(true)}{/snippet}
   {#if $immersiveView.look !== 'off'}{@render surroundings(false)}{/if}

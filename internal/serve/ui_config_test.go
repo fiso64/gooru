@@ -159,7 +159,7 @@ func TestUIConfigIsPublicAndContainsRuntimePreferences(t *testing.T) {
 		t.Fatalf("response missing immersive viewer preference: %s", rec.Body.String())
 	}
 	if !strings.Contains(rec.Body.String(), `"immersive_background":"extend"`) {
-		t.Fatalf("immersive background should default to blur: %s", rec.Body.String())
+		t.Fatalf("immersive background should default to extend: %s", rec.Body.String())
 	}
 	if !strings.Contains(rec.Body.String(), `"immersive_fullscreen":true`) {
 		t.Fatalf("immersive fullscreen should default enabled: %s", rec.Body.String())

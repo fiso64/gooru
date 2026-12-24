@@ -1,13 +1,13 @@
 <script lang="ts">
   import { onMount, untrack } from 'svelte';
-  import { createPictureExtension, type PictureExtension, type ShownPicture } from '$lib/utils/pictureExtension';
+  import { createPictureExtension, type ContinuingLook, type PictureExtension, type ShownPicture } from '$lib/utils/pictureExtension';
 
   let { picture, version, look, black = false, shown = $bindable(false) } = $props<{
     /** The picture on the screen: null without any to extend, undefined while the last one stays for the next. */
     picture: () => ShownPicture | null | undefined;
     /** Changes whenever the picture or its place may have changed. */
     version: number;
-    look: 'extend' | 'blur';
+    look: ContinuingLook;
     /** Fades into black instead of the color of the theme. */
     black?: boolean;
     shown?: boolean;
@@ -64,7 +64,7 @@
       return;
     }
     const { x, y, width, height } = canvas.getBoundingClientRect();
-    if (extension.draw(next, { canvas: { x, y, width, height }, fadeTo, fade: 0.55, style: look })) shown = true;
+    if (extension.draw(next, { canvas: { x, y, width, height }, fadeTo, look })) shown = true;
   }
 </script>
 

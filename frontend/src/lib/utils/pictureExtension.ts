@@ -14,15 +14,15 @@ export type ShownPicture = {
   turns: number;
 };
 
+/** Continues the picture beyond its edges, or puts a stretched, blurred copy of it behind. */
+export type ContinuingLook = 'extend' | 'blur';
+
 export type ExtensionScene = {
   /** Where the canvas is, in the coordinates of the window. */
   canvas: Box;
   /** What the picture fades into with the distance, as RGB from 0 to 1. */
   fadeTo: [number, number, number];
-  /** How much of that is left of it far away, from 0 to 1. */
-  fade: number;
-  /** Continues the picture beyond its edges, or puts a larger, blurred copy of it behind. */
-  style: 'extend' | 'blur';
+  look: ContinuingLook;
 };
 
 export type PictureExtension = {
@@ -36,23 +36,26 @@ void main() {
   gl_Position = vec4(gl_VertexID == 1 ? 3.0 : -1.0, gl_VertexID == 2 ? 3.0 : -1.0, 0.0, 1.0);
 }`;
 
-// The picture goes on beyond its edges as its own mirror image. Next to the edge that is as
-// sharp as the picture, so that no seam shows. Further out it stretches and blurs, before
-// it can be recognized as a mirror image: things in the middle must not show up twice.
 const fragmentShader = `#version 300 es
 precision highp float;
 uniform sampler2D picture;
 uniform vec4 box;
 uniform vec4 behind;
-uniform float copyBlur;
+uniform bool copy;
 uniform vec4 seen;
 uniform vec4 detail;
 uniform int turns;
 uniform vec2 size;
 uniform vec2 pixels;
 uniform vec3 fadeTo;
-uniform float fade;
 out vec4 color;
+
+// How much of the picture gives way to that color far away.
+const float fade = 0.55;
+// How far the copy is blurred, as a part of its size.
+const float copyBlur = 0.035;
+// How much of each half of the copy shows next to the picture.
+const float copyShown = 0.35;
 
 // Smooth where the usual filtering of an enlarged texture shows its pixels.
 vec3 cubic(vec2 uv, float level) {
@@ -103,6 +106,14 @@ vec3 smoothed(vec2 uv, float level) {
   return mix(cubic(uv, floor(level)), cubic(uv, ceil(level)), fract(level));
 }
 
+// The coarsest level that still has a few pixels.
+float highestLevel(vec2 texels) {
+  return floor(log2(max(texels.x, texels.y))) - 2.0;
+}
+
+// The picture goes on beyond its edges as its own mirror image. Next to the edge that is as
+// sharp as the picture, so that no seam shows. Further out it stretches and blurs, before
+// it can be recognized as a mirror image: things in the middle must not show up twice.
 vec3 extended(vec2 at) {
   vec2 texels = vec2(textureSize(picture, 0));
   float scale = max(texels.x, texels.y) / max(box.z, box.w);
@@ -116,8 +127,7 @@ vec3 extended(vec2 at) {
   float eased = distance * 0.17 + distance * distance / extent * 0.3;
   // More blur than this in every direction would mix in what is further inside.
   float blur = min(eased, extent * mix(0.006, 0.03, busy) + distance * 0.05 * busy);
-  float highest = floor(log2(max(texels.x, texels.y))) - 2.0;
-  float level = clamp(log2(max(blur * scale, 1.0)), 0.0, highest);
+  float level = clamp(log2(max(blur * scale, 1.0)), 0.0, highestLevel(texels));
   vec3 found = smoothed(position(at), level);
   // Along the edge there is more, so that whatever the edge cuts off fans out and dissolves.
   float spread = min(distance * 0.1 + distance * distance / extent * 0.7, extent * 0.16);
@@ -135,21 +145,20 @@ vec3 extended(vec2 at) {
   return found;
 }
 
-const float stretch = 0.35;
+// A blurred copy of the picture that is stretched over everything around it.
 vec3 copied(vec2 at) {
   vec2 texels = vec2(textureSize(picture, 0));
-  float highest = floor(log2(max(texels.x, texels.y))) - 2.0;
-  float level = log2(max(copyBlur * max(texels.x, texels.y), 1.0));
+  float level = min(log2(max(copyBlur * max(texels.x, texels.y), 1.0)), highestLevel(texels));
   vec2 uv = (at - behind.xy) / behind.zw;
   // Beyond the edges of the picture the copy is stretched more, and behind it less. Otherwise
   // whatever is in the middle of the picture would show up again next to it.
   vec2 before = (box.xy - behind.xy) / behind.zw;
   vec2 after = before + box.zw / behind.zw;
-  vec2 low = before * stretch;
-  vec2 high = 1.0 - (1.0 - after) * stretch;
+  vec2 low = before * copyShown;
+  vec2 high = 1.0 - (1.0 - after) * copyShown;
   vec2 between = mix(low, high, (uv - before) / (after - before));
-  uv = mix(mix(between, uv * stretch, lessThan(uv, before)), 1.0 - (1.0 - uv) * stretch, greaterThan(uv, after));
-  return smoothed(turned(uv), min(level, highest));
+  uv = mix(mix(between, uv * copyShown, lessThan(uv, before)), 1.0 - (1.0 - uv) * copyShown, greaterThan(uv, after));
+  return smoothed(turned(uv), level);
 }
 
 void main() {
@@ -160,16 +169,13 @@ void main() {
     color = vec4(fadeTo, 1.0);
     return;
   }
-  vec3 found = copyBlur > 0.0 ? copied(at) : extended(at);
+  vec3 found = copy ? copied(at) : extended(at);
   found = mix(found, fadeTo, fade * smoothstep(0.0, max(size.x, size.y) * 0.34, outside(at)));
   float noise = fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(0.06711056, 0.00583715))));
   color = vec4(found + (noise - 0.5) / 255.0, 1.0);
 }`;
 
-/** How far the copy behind the picture is blurred, as a part of its size. */
-const copyBlur = 0.035;
-
-const uniformNames = ['box', 'behind', 'copyBlur', 'seen', 'detail', 'turns', 'size', 'pixels', 'fadeTo', 'fade'] as const;
+const uniformNames = ['box', 'behind', 'copy', 'seen', 'detail', 'turns', 'size', 'pixels', 'fadeTo'] as const;
 
 export function intersect(a: Box, b: Box): Box {
   const x = Math.max(a.x, b.x);
@@ -232,13 +238,9 @@ export function createPictureExtension(canvas: HTMLCanvasElement, background: st
   }
   gl.useProgram(program);
   const uniforms = Object.fromEntries(uniformNames.map((name) => [name, gl.getUniformLocation(program, name)])) as Record<(typeof uniformNames)[number], WebGLUniformLocation | null>;
-  gl.bindTexture(gl.TEXTURE_2D, gl.createTexture());
-  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.MIRRORED_REPEAT);
-  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.MIRRORED_REPEAT);
-  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR_MIPMAP_LINEAR);
-  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
   const small = document.createElement('canvas');
   const context = small.getContext('2d', { willReadFrequently: true });
+  let texture: WebGLTexture | null = null;
   let loaded: Pick<ShownPicture, 'source' | 'revision'> | undefined;
   let detail: Sides = [1, 1, 1, 1];
 
@@ -256,7 +258,17 @@ export function createPictureExtension(canvas: HTMLCanvasElement, background: st
     context.drawImage(picture.source, 0, 0, small.width, small.height);
     const edge = (x: number, y: number, w: number, h: number) => edgeDetail(context.getImageData(x, y, w, h).data);
     detail = [edge(0, 0, 1, small.height), edge(0, 0, small.width, 1), edge(small.width - 1, 0, 1, small.height), edge(0, small.height - 1, small.width, 1)];
-    gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, small);
+    // Always a new texture: after a change of size, the smaller levels of one that is used again
+    // can be missing, and the surroundings are black then.
+    gl.deleteTexture(texture);
+    texture = gl.createTexture();
+    gl.bindTexture(gl.TEXTURE_2D, texture);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.MIRRORED_REPEAT);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.MIRRORED_REPEAT);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR_MIPMAP_LINEAR);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
+    gl.texStorage2D(gl.TEXTURE_2D, Math.floor(Math.log2(Math.max(small.width, small.height))) + 1, gl.RGBA8, small.width, small.height);
+    gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, 0, gl.RGBA, gl.UNSIGNED_BYTE, small);
     gl.generateMipmap(gl.TEXTURE_2D);
     loaded = { source: picture.source, revision: picture.revision };
     return true;
@@ -272,20 +284,19 @@ export function createPictureExtension(canvas: HTMLCanvasElement, background: st
         canvas.width = width;
         canvas.height = height;
       }
-      const { box } = picture;
-      const seen = intersect(box, picture.clip);
-      const left = seen.x - scene.canvas.x;
-      const top = seen.y - scene.canvas.y;
+      // From here on in the coordinates of the canvas.
+      const local = ({ x, y, width, height }: Box): Box => ({ x: x - scene.canvas.x, y: y - scene.canvas.y, width, height });
+      const box = local(picture.box);
+      const seen = intersect(box, local(picture.clip));
+      const behind = copyBehind(box, scene.canvas);
       gl.viewport(0, 0, width, height);
       gl.uniform2f(uniforms.size, scene.canvas.width, scene.canvas.height);
       gl.uniform2f(uniforms.pixels, width, height);
       gl.uniform3f(uniforms.fadeTo, ...scene.fadeTo);
-      gl.uniform1f(uniforms.fade, scene.fade);
-      gl.uniform4f(uniforms.box, box.x - scene.canvas.x, box.y - scene.canvas.y, box.width, box.height);
-      const behind = copyBehind({ x: box.x - scene.canvas.x, y: box.y - scene.canvas.y, width: box.width, height: box.height }, scene.canvas);
+      gl.uniform4f(uniforms.box, box.x, box.y, box.width, box.height);
       gl.uniform4f(uniforms.behind, behind.x, behind.y, behind.width, behind.height);
-      gl.uniform1f(uniforms.copyBlur, scene.style === 'blur' ? copyBlur : 0);
-      gl.uniform4f(uniforms.seen, left, top, left + seen.width, top + seen.height);
+      gl.uniform1i(uniforms.copy, scene.look === 'blur' ? 1 : 0);
+      gl.uniform4f(uniforms.seen, seen.x, seen.y, seen.x + seen.width, seen.y + seen.height);
       gl.uniform4f(uniforms.detail, ...turnSides(detail, picture.turns));
       gl.uniform1i(uniforms.turns, picture.turns);
       gl.drawArrays(gl.TRIANGLES, 0, 3);

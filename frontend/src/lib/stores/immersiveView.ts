@@ -1,5 +1,6 @@
 import { derived, get, writable } from 'svelte/store';
 import { browserPersistenceRegistry, readBrowserSessionPreference, writeBrowserSessionPreference } from '$lib/utils/browserStorage';
+import type { ContinuingLook } from '$lib/utils/pictureExtension';
 import { runtimeConfig, type RuntimeConfig } from './runtimeConfig';
 
 const looks = ['off', 'extend', 'blur', 'blur_more'] as const;
@@ -31,12 +32,21 @@ export const immersiveView = derived([runtimeConfig, switched], ([$config, $swit
     ? { look: $switched.look, fullscreen: $switched.fullscreen }
     : { look: $config.immersiveViewer ? $config.immersiveBackground : 'off', fullscreen: $config.immersiveFullscreen });
 
+/** Fullscreen can stay black while the viewer is immersive. */
+export function lookIn(view: ImmersiveView, fullscreen: boolean): ImmersiveLook {
+  return fullscreen && !view.fullscreen ? 'off' : view.look;
+}
+
+/** Whether the background is drawn to go on from the picture, instead of being a plain blur. */
+export function continuesPicture(look: ImmersiveLook): look is ContinuingLook {
+  return look === 'extend' || look === 'blur';
+}
+
 /** Switches to the next look for this browser session and returns its name. */
 export function cycleImmersiveView(inFullscreen: boolean): string {
   const view = get(immersiveView);
   // Where fullscreen stays black, the first press there turns the immersive look on.
-  const shown = inFullscreen && !view.fullscreen ? 'off' : view.look;
-  const look = looks[(looks.indexOf(shown) + 1) % looks.length];
+  const look = looks[(looks.indexOf(lookIn(view, inFullscreen)) + 1) % looks.length];
   const next = { look, fullscreen: view.fullscreen || inFullscreen, settings: settingsOf(get(runtimeConfig)) };
   switched.set(next);
   writeBrowserSessionPreference(storageKey, next);
