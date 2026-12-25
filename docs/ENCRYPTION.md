@@ -51,6 +51,10 @@ Uploads and other work of Gooru's that was interrupted before is encrypted at th
 
 Thumbnails of videos are made by ffmpeg. It reads the decrypted video from Gooru through a connection on the same computer that takes a password, and hands the picture back through memory. Neither is written to disk, and programs that Gooru starts are not given its `GOORU_*` environment variables, so they never get the key.
 
+Thumbnails of pictures are made in memory too. ImageMagick, which libvips would use for a few rare formats, can write to temporary files and is not used in protected mode, so formats such as ICO and PSD get no thumbnail.
+
+If Gooru or a program it started crashes, the system does not save its memory to disk. This does not work on Windows.
+
 With `--verbose`, Gooru prints how searches are run, but not what is searched for.
 
 Upload targets can only be changed in the config file while protected mode is on. If they were set in the web interface before, they stay in use, unless the config file sets `uploads.targets` too. See [CONFIG.md](CONFIG.md#settings-page-and-config-file).

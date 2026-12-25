@@ -30,6 +30,10 @@ func CommandContext(ctx context.Context, program string, args ...string) *Cmd {
 	return cmd
 }
 
+// KeepMemoryPrivate stops the system from saving the memory of Gooru, and of all
+// programs it starts from then on, to disk when they crash. It cannot be undone.
+func KeepMemoryPrivate() error { return limitCrashDumps() }
+
 // withoutOwn never returns nil, which would mean the whole environment.
 func withoutOwn(environ []string) []string {
 	kept := make([]string, 0, len(environ))

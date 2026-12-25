@@ -12,6 +12,12 @@
 
 - The arrows in the viewer only show when the pointer is close to that side.
 - In protected mode, the name, default tags and added time of upload folders can be changed under Settings. Adding, moving and removing folders still needs the config file.
+- In protected mode, formats that only ImageMagick can read, such as ICO and PSD, no longer get a thumbnail, because it can write decrypted pictures to temporary files.
+
+### Fixed
+
+- In protected mode, a crash of Gooru or ffmpeg no longer lets the system save decrypted media to disk (not on Windows).
+- BMP pictures get thumbnails in the portable builds.
 
 ## [0.3.0]
 

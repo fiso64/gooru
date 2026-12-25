@@ -11,8 +11,8 @@ runners.
 
 `Go as packaged` repeats the tests of the server and the commands in the Nix
 development shell with the `govips` tag, because the packages use libvips and
-the plain tests do not. The shell also provides ffmpeg: without it, the tests
-that look for leaks in protected mode are skipped. The community workflow does
+the plain tests do not. The shell also provides ffmpeg and strace: without
+them, tests that look for leaks in protected mode are skipped. The community workflow does
 not do this.
 
 ## Browser test discovery and test tiers

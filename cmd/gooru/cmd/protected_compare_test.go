@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"encoding/binary"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"hash/fnv"
 	"image"
@@ -41,6 +42,9 @@ func TestMain(m *testing.M) {
 	if err := os.WriteFile(filepath.Join(calls, fmt.Sprintf("helper.%d.args", os.Getpid())), []byte(strings.Join(os.Args[1:], "\n")), 0o600); err != nil {
 		os.Exit(1)
 	}
+	if err := noteInherited(filepath.Join(calls, fmt.Sprintf("helper.%d", os.Getpid()))); err != nil {
+		os.Exit(1)
+	}
 	for {
 		_, data, err := smartsearch.ReadMessage(os.Stdin)
 		if err != nil {
@@ -57,6 +61,27 @@ func TestMain(m *testing.M) {
 			os.Exit(1)
 		}
 	}
+}
+
+// noteInherited writes down what recordCalls does for other programs.
+func noteInherited(path string) error {
+	limits, err := os.ReadFile("/proc/self/limits")
+	if err != nil {
+		return nil // not Linux
+	}
+	var open strings.Builder
+	entries, err := os.ReadDir("/proc/self/fd")
+	if err != nil {
+		return err
+	}
+	for _, entry := range entries {
+		target, err := os.Readlink("/proc/self/fd/" + entry.Name())
+		// Go opens some of its own, none of which are files.
+		if err == nil && !slices.Contains([]string{"0", "1", "2"}, entry.Name()) && !strings.HasPrefix(target, "anon_inode:") && !strings.HasPrefix(target, "/proc/") && !strings.HasPrefix(target, "/sys/") {
+			fmt.Fprintln(&open, target)
+		}
+	}
+	return errors.Join(os.WriteFile(path+".limits", limits, 0o600), os.WriteFile(path+".open", []byte(open.String()), 0o600))
 }
 
 // compareLibrary is what goes into a library. Two of them only differ in what
@@ -421,5 +446,6 @@ func useCompareLibrary(t *testing.T, ffmpeg, ffprobe, place, saved, word string,
 	if len(programs) != 3 {
 		t.Fatalf("only %v ran, the test does not do what it should", programs)
 	}
+	checkInherited(t, calls)
 	return seen
 }

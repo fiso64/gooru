@@ -22,6 +22,7 @@ import (
 
 	_ "image/gif"
 
+	_ "golang.org/x/image/bmp"
 	"golang.org/x/image/draw"
 	"gooru.local/internal/filesource"
 	"gooru.local/types"

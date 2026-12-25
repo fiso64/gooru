@@ -29,7 +29,7 @@ in {
         pname = "gooru";
         version = version;
         src = ../.;
-        vendorHash = "sha256-tDHYYpwJbAKnoIOX6EX2MRN+3hnhGs87aZfOpXE+tmE=";
+        vendorHash = "sha256-tqE52Rru66H5lanT97FrziTdpDOAHch1iHhkU/Yahgg=";
         subPackages = [ "cmd/gooru" ];
         tags = [ "govips" ];
         # Vector instructions, without which smart search is about ten times slower.
@@ -66,7 +66,7 @@ in {
       pkgs = nixpkgs.legacyPackages.${system};
     in {
       default = pkgs.mkShell {
-        packages = [ pkgs.go_1_27 pkgs.pkg-config pkgs.vips pkgs.ffmpeg-headless ];
+        packages = [ pkgs.go_1_27 pkgs.pkg-config pkgs.vips pkgs.ffmpeg-headless pkgs.strace ];
         env.GOEXPERIMENT = "simd";
       };
     });

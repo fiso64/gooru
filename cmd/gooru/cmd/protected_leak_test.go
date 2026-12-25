@@ -17,11 +17,13 @@ import (
 	"os/exec"
 	"path/filepath"
 	"regexp"
+	goruntime "runtime"
 	"strings"
 	"sync"
 	"testing"
 	"time"
 
+	"golang.org/x/image/bmp"
 	"gooru.local/gooru"
 	"gooru.local/internal/encryptedfile"
 	"gooru.local/internal/serve"
@@ -93,6 +95,12 @@ func TestProtectedModeLeavesNothingReadable(t *testing.T) {
 	// Whatever needs the computer's temporary folder fails from here on.
 	t.Setenv("TMPDIR", filepath.Join(root, "no-temp-folder"))
 
+	// ImageMagick, which libvips asks about formats it does not know, uses files
+	// for pictures above its limits. Here that is every picture.
+	for _, limit := range []string{"AREA", "MEMORY", "MAP"} {
+		t.Setenv("MAGICK_"+limit+"_LIMIT", "1KB")
+	}
+
 	server, stop := startLeakServer(t, cfg)
 
 	request := func(method, target, contentType string, body []byte, header ...string) []byte {
@@ -128,6 +136,7 @@ func TestProtectedModeLeavesNothingReadable(t *testing.T) {
 		".mkv": video,
 		".cbz": leakComic(t, leakPicture(t, 50)),
 		".txt": []byte("a text about " + leakMarker),
+		".jpg": leakBitmap(t), // the content counts, not the name
 	}
 	for ext, content := range contents {
 		body, contentType := leakUpload(t, leakMarker+ext, "default", content)
@@ -232,6 +241,7 @@ func TestProtectedModeLeavesNothingReadable(t *testing.T) {
 	}
 	routes.check(t)
 	checkCalls(t, calls, key)
+	checkInherited(t, calls)
 }
 
 // startLeakServer starts a protected library the way serve does, without a port.
@@ -366,7 +376,12 @@ func checkDisk(t *testing.T, root string) {
 func recordCalls(t *testing.T, dir, calls, name, real string) string {
 	t.Helper()
 	path := filepath.Join(dir, name)
-	script := "#!/bin/sh\nprintf '%s\\n' \"$@\" > '" + calls + "'/" + name + ".$$.args\nenv > '" + calls + "'/" + name + ".$$.env\nexec '" + real + "' \"$@\"\n"
+	script := "#!/bin/sh\nprintf '%s\\n' \"$@\" > '" + calls + "'/" + name + ".$$.args\nenv > '" + calls + "'/" + name + ".$$.env\n" +
+		// Only Linux tells.
+		"if [ -r /proc/$$/limits ]; then\n" +
+		"cat /proc/$$/limits > '" + calls + "'/" + name + ".$$.limits\n" +
+		"for file in /proc/$$/fd/*; do case \"${file##*/}\" in [012]) ;; *) readlink \"$file\" ;; esac; done | grep -vxF \"$0\" > '" + calls + "'/" + name + ".$$.open\n" +
+		"fi\nexec '" + real + "' \"$@\"\n"
 	if err := os.WriteFile(path, []byte(script), 0o700); err != nil {
 		t.Fatal(err)
 	}
@@ -404,6 +419,45 @@ func checkCalls(t *testing.T, calls, key string) {
 	}
 }
 
+// checkInherited looks at what programs get from Gooru without anybody asking
+// for it: files that are still open, and leave to save their memory in a crash.
+func checkInherited(t *testing.T, calls string) {
+	t.Helper()
+	if goruntime.GOOS != "linux" {
+		return
+	}
+	limits, err := filepath.Glob(filepath.Join(calls, "*.limits"))
+	if err != nil || len(limits) == 0 {
+		t.Fatalf("no program was looked at: %v", err)
+	}
+	failed := map[string]bool{}
+	for _, path := range limits {
+		program, _, _ := strings.Cut(filepath.Base(path), ".")
+		if failed[program] {
+			continue
+		}
+		data, err := os.ReadFile(path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		// A limit of 0 is not enough: Linux ignores it if crashes go to a program.
+		if !coreLimitOfOne.Match(data) {
+			failed[program] = true
+			t.Errorf("if %s crashes, its memory is saved to disk", program)
+		}
+		open, err := os.ReadFile(strings.TrimSuffix(path, ".limits") + ".open")
+		if err != nil {
+			t.Fatal(err)
+		}
+		if len(open) > 0 {
+			failed[program] = true
+			t.Errorf("%s can use files that Gooru has open:\n%s", program, open)
+		}
+	}
+}
+
+var coreLimitOfOne = regexp.MustCompile(`(?m)^Max core file size +1 +1 `)
+
 func makeLeakVideo(t *testing.T, ffmpeg, path string) []byte {
 	t.Helper()
 	out, err := exec.Command(ffmpeg, "-v", "error", "-f", "lavfi", "-i", "testsrc=size=64x48:rate=5:duration=2",
@@ -422,6 +476,16 @@ func leakPicture(t *testing.T, size int) []byte {
 	t.Helper()
 	var out bytes.Buffer
 	if err := png.Encode(&out, image.NewGray(image.Rect(0, 0, size, size))); err != nil {
+		t.Fatal(err)
+	}
+	return append(out.Bytes(), leakMarker...)
+}
+
+// leakBitmap is in a format that libvips itself cannot read.
+func leakBitmap(t *testing.T) []byte {
+	t.Helper()
+	var out bytes.Buffer
+	if err := bmp.Encode(&out, image.NewGray(image.Rect(0, 0, 300, 300))); err != nil {
 		t.Fatal(err)
 	}
 	return append(out.Bytes(), leakMarker...)

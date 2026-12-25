@@ -5,6 +5,7 @@ import (
 	"os"
 
 	"gooru.local/gooru"
+	"gooru.local/internal/childproc"
 	"gooru.local/internal/database"
 	"gooru.local/internal/encryptionkeys"
 	"gooru.local/internal/serve"
@@ -97,6 +98,11 @@ func ensureConfiguredDatabaseKey(cfg serve.Config, databaseKey []byte) error {
 }
 
 func openConfiguredClient(cfg serve.Config, verbose bool) (*gooru.Client, error) {
+	if cfg.Encryption.Enabled {
+		if err := childproc.KeepMemoryPrivate(); err != nil {
+			return nil, fmt.Errorf("turn off crash dumps: %w", err)
+		}
+	}
 	if err := recoverDisabledDatabaseMigrations(cfg); err != nil {
 		return nil, err
 	}

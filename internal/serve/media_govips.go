@@ -2,6 +2,10 @@
 
 package serve
 
+// #cgo pkg-config: vips
+// #include <vips/vips.h>
+import "C"
+
 import (
 	"fmt"
 	"io"
@@ -139,8 +143,22 @@ func exportGovipsThumbnail(image *vips.ImageRef, dst io.Writer, format string, q
 
 // keepDecodedImagesInMemory stops libvips from putting large decoded images in
 // a temporary file. It reads the limit once, when it first needs it.
+//
+// ImageMagick, which libvips asks about formats it does not know, has limits of
+// its own, set by the system, and hands some formats to other programs through
+// files. So it is not used at all. Go reads BMP instead; ICO and PSD are among
+// those that get no thumbnail.
 func keepDecodedImagesInMemory() {
 	_ = os.Setenv("VIPS_DISC_THRESHOLD", "1000000g")
+	if ensureGovipsStarted() != nil {
+		return // and so libvips is never used
+	}
+	// Which one there is depends on the version of ImageMagick.
+	for _, loader := range []string{"VipsForeignLoadMagick", "VipsForeignLoadMagick7"} {
+		name := C.CString(loader)
+		C.vips_operation_block_set(name, C.TRUE)
+		C.g_free(C.gpointer(name))
+	}
 }
 
 func ensureGovipsStarted() error {
