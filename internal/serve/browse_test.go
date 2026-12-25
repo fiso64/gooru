@@ -36,7 +36,8 @@ func TestFileIDRoundTrip(t *testing.T) {
 }
 
 func TestFileDTOReportsViewerSupportFromBackendMediaKind(t *testing.T) {
-	server := &Server{cfg: DefaultConfig(filepath.Join(t.TempDir(), "gooru.db"))}
+	cfg := DefaultConfig(filepath.Join(t.TempDir(), "gooru.db"))
+	server := &Server{cfg: cfg, media: NewMediaService(cfg)}
 	image := server.fileDTO(context.Background(), types.FileInfo{Path: filepath.Join(t.TempDir(), "image.jpg")}, false)
 	if image.MediaKind != "photo" || image.ViewerSupport != "supported" {
 		t.Fatalf("expected supported photo viewer state, got kind=%q support=%q", image.MediaKind, image.ViewerSupport)

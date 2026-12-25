@@ -18,6 +18,7 @@ import (
 	"path/filepath"
 	"regexp"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -92,30 +93,7 @@ func TestProtectedModeLeavesNothingReadable(t *testing.T) {
 	// Whatever needs the computer's temporary folder fails from here on.
 	t.Setenv("TMPDIR", filepath.Join(root, "no-temp-folder"))
 
-	client, err := openConfiguredClient(cfg, true)
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { _ = client.Close() })
-	if err := ensureStorageEncryptionReady(cfg, client); err != nil {
-		t.Fatal(err)
-	}
-	keys, err := configuredEncryptionKeys(cfg)
-	if err != nil {
-		t.Fatal(err)
-	}
-	serverCfg := cfg
-	serverCfg.Encryption.Key = keys.Media
-	server := serve.NewServerWithLibrary(serverCfg, serve.NewGooruLibrary(client, true))
-	runtime, err := server.NewBackgroundRuntime(client, "test-leaks")
-	if err != nil {
-		t.Fatal(err)
-	}
-	ctx, cancel := context.WithCancel(context.Background())
-	stopped := make(chan struct{})
-	go func() { defer close(stopped); _ = runtime.Run(ctx) }()
-	stop := func() { cancel(); <-stopped }
-	t.Cleanup(stop)
+	server, stop := startLeakServer(t, cfg)
 
 	request := func(method, target, contentType string, body []byte, header ...string) []byte {
 		t.Helper()
@@ -254,6 +232,38 @@ func TestProtectedModeLeavesNothingReadable(t *testing.T) {
 	}
 	routes.check(t)
 	checkCalls(t, calls, key)
+}
+
+// startLeakServer starts a protected library the way serve does, without a port.
+func startLeakServer(t *testing.T, cfg serve.Config) (server *serve.Server, stop func()) {
+	t.Helper()
+	client, err := openConfiguredClient(cfg, true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := ensureStorageEncryptionReady(cfg, client); err != nil {
+		t.Fatal(err)
+	}
+	keys, err := configuredEncryptionKeys(cfg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	cfg.Encryption.Key = keys.Media
+	server = serve.NewServerWithLibrary(cfg, serve.NewGooruLibrary(client, true))
+	runtime, err := server.NewBackgroundRuntime(client, "test-leaks")
+	if err != nil {
+		t.Fatal(err)
+	}
+	ctx, cancel := context.WithCancel(context.Background())
+	stopped := make(chan struct{})
+	go func() { defer close(stopped); _ = runtime.Run(ctx) }()
+	stop = sync.OnceFunc(func() {
+		cancel()
+		<-stopped
+		_ = client.Close()
+	})
+	t.Cleanup(stop)
+	return server, stop
 }
 
 // captureOutput returns what is logged or printed from now on.

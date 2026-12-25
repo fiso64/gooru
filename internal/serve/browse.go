@@ -2,6 +2,7 @@ package serve
 
 import (
 	"context"
+	"crypto/hmac"
 	"crypto/sha256"
 	"database/sql"
 	"encoding/hex"
@@ -792,7 +793,7 @@ func (s *Server) fileDTO(ctx context.Context, file types.FileInfo, includeMetada
 	id := s.publicFileID(file)
 	mediaType := mediaTypeForPath(file.Path)
 	mediaKind := mediaKindForType(mediaType)
-	version := "?v=" + contentVersion(file)
+	version := "?v=" + s.media.contentVersion(file)
 	dto := FileDTO{
 		ID:              id,
 		ContentID:       file.Hash,
@@ -848,10 +849,18 @@ func (s *Server) fileDTO(ctx context.Context, file types.FileInfo, includeMetada
 }
 
 // contentVersion changes with the content of a file. Browsers may keep media for
-// a long time, so its addresses have to change when the content is replaced. It
-// does not give away the content hash.
-func contentVersion(file types.FileInfo) string {
-	sum := sha256.Sum256(fmt.Appendf(nil, "%s\x00%s\x00%d\x00%d", file.PublicID, file.Hash, file.Size, file.ModTime))
+// a long time, so its addresses have to change when the content is replaced.
+//
+// Addresses end up in histories and logs. In protected mode the version needs
+// the key, or whoever has the file could tell from one that the library has it.
+func (m *MediaService) contentVersion(file types.FileInfo) string {
+	content := fmt.Appendf(nil, "%s\x00%s\x00%d\x00%d", file.PublicID, file.Hash, file.Size, file.ModTime)
+	if len(m.versionKey) > 0 {
+		mac := hmac.New(sha256.New, m.versionKey)
+		mac.Write(content)
+		return hex.EncodeToString(mac.Sum(nil)[:6])
+	}
+	sum := sha256.Sum256(content)
 	return hex.EncodeToString(sum[:6])
 }
 

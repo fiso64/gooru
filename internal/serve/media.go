@@ -100,6 +100,7 @@ func (GoImageThumbnailer) ThumbnailSourceQuality(name string, src io.ReadSeeker,
 }
 
 type MediaService struct {
+	versionKey                 []byte // of contentVersion, only in protected mode
 	cfg                        Config
 	live                       atomic.Pointer[MediaConfig]
 	thumbnailer                Thumbnailer

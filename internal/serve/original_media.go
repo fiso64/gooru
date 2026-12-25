@@ -35,7 +35,7 @@ func (m *MediaService) serveOriginal(w http.ResponseWriter, r *http.Request, fil
 	} else {
 		applyOriginalContentPolicy(w, file)
 	}
-	if !download && r.URL.Query().Get("v") == contentVersion(file) && source.size == file.Size && source.modTime.Unix() == file.ModTime {
+	if !download && r.URL.Query().Get("v") == m.contentVersion(file) && source.size == file.Size && source.modTime.Unix() == file.ModTime {
 		// The address changes with the content. A file that was changed behind
 		// the library's back still has its old address, so it is not kept.
 		w.Header().Set("Cache-Control", "private, max-age=31536000, immutable")
