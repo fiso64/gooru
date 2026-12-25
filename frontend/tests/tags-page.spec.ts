@@ -26,9 +26,9 @@ async function openTags(page: Page, locked?: string) {
   });
   await page.route('**/api/v1/tags/rename', (route) => {
     const body = route.request().postDataJSON();
-    if (names.includes(body.to)) return route.fulfill(json({ error: { code: 'tag_exists', message: `tag '${body.to}' already exists` } }, 409));
+    if (names.includes(body.to) && !body.merge) return route.fulfill(json({ error: { code: 'tag_exists', message: `tag '${body.to}' already exists` } }, 409));
     requests.push(body);
-    names[names.indexOf(body.from)] = body.to;
+    names.splice(names.indexOf(body.from), 1, ...(names.includes(body.to) ? [] : [body.to]));
     return route.fulfill({ status: 204 });
   });
   await page.goto('/tags');
@@ -39,7 +39,7 @@ async function openTags(page: Page, locked?: string) {
 const tile = (page: Page, name: string) => page.locator('.tag-tile').filter({ hasText: name });
 const options = (page: Page, name: string) => page.getByRole('button', { name: `Options for ${name}` });
 
-test('renames a tag and explains a taken name', async ({ page }) => {
+test('renames a tag', async ({ page }) => {
   const requests = await openTags(page);
   await expectToggles(options(page, 'cat'), page.getByRole('menu'));
   // Another tag's button moves the menu there.
@@ -49,14 +49,35 @@ test('renames a tag and explains a taken name', async ({ page }) => {
   await expect(page.getByRole('menu')).toHaveAccessibleName('Options for cat');
   await page.getByRole('menuitem', { name: 'Rename…' }).click();
   const dialog = page.getByRole('dialog', { name: 'Rename tag' });
-  await dialog.getByLabel('New name').fill('secret');
-  await dialog.getByRole('button', { name: 'Rename' }).click();
-  await expect(dialog).toContainText('already exists');
   await dialog.getByLabel('New name').fill('animal:cat');
   await dialog.getByLabel('New name').press('Enter');
   await expect(dialog).toHaveCount(0);
   await expect(tile(page, 'animal:cat')).toBeVisible();
-  expect(requests).toEqual([{ from: 'cat', to: 'animal:cat' }]);
+  expect(requests).toEqual([{ from: 'cat', to: 'animal:cat', merge: false }]);
+});
+
+test('merges a tag into an existing one after asking', async ({ page }) => {
+  const requests = await openTags(page);
+  await options(page, 'cat').click();
+  await page.getByRole('menuitem', { name: 'Rename…' }).click();
+  const dialog = page.getByRole('dialog', { name: 'Rename tag' });
+  const name = dialog.getByRole('textbox', { name: 'New name' });
+  await expect(name).toBeFocused();
+  await name.fill('secret');
+  await name.press('Enter');
+  const merge = page.getByRole('dialog', { name: 'Merge tags?' });
+  await expect(merge).toContainText('every file with “cat” gets “secret” instead');
+  await expect(merge).toContainText('“secret” is hidden, so these files will be hidden too.');
+  expect(requests).toEqual([]);
+
+  await merge.getByRole('button', { name: 'Cancel' }).click();
+  await expect(name).toHaveValue('secret');
+  await name.press('Enter');
+  await merge.getByRole('button', { name: 'Merge' }).click();
+  await expect(merge).toHaveCount(0);
+  await expect(tile(page, 'cat')).toHaveCount(0);
+  await expect(tile(page, 'secret')).toBeVisible();
+  expect(requests).toEqual([{ from: 'cat', to: 'secret', merge: true }]);
 });
 
 test('hides and shows tags', async ({ page }) => {

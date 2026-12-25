@@ -2343,27 +2343,18 @@ func formatTag(tag types.ParsedTag) string {
 	return tag.Key + ":" + tag.Value
 }
 
-// RenameTag atomically renames a tag. It will return an error if the new
-// tag name already exists or if the old tag name does not exist.
+// RenameTag atomically renames a tag. It will return an error if the old tag
+// name does not exist. If another tag has the new name, the old tag is merged
+// into it with merge, and it is an error otherwise.
 // It also handles updating the tags_cache for all affected files.
-func (s *Store) RenameTag(oldTag, newTag types.ParsedTag) error {
+func (s *Store) RenameTag(oldTag, newTag types.ParsedTag, merge bool) error {
 	tx, err := s.Begin()
 	if err != nil {
 		return err
 	}
 	defer tx.Rollback()
 
-	// 1. Check if new tag already exists.
-	var newTagExists int
-	err = tx.QueryRow("SELECT 1 FROM tags WHERE key = ? AND value = ? LIMIT 1", newTag.Key, newTag.Value).Scan(&newTagExists)
-	if err != nil && err != sql.ErrNoRows {
-		return fmt.Errorf("failed to check for new tag existence: %w", err)
-	}
-	if err == nil { // No error means a row was found
-		return fmt.Errorf("tag '%s' %w", formatTag(newTag), types.ErrTagExists)
-	}
-
-	// 2. Find old tag ID.
+	// 1. Find old tag ID.
 	var oldTagID int64
 	err = tx.QueryRow("SELECT id FROM tags WHERE key = ? AND value = ?", oldTag.Key, oldTag.Value).Scan(&oldTagID)
 	if err == sql.ErrNoRows {
@@ -2371,6 +2362,23 @@ func (s *Store) RenameTag(oldTag, newTag types.ParsedTag) error {
 	}
 	if err != nil {
 		return fmt.Errorf("failed to find old tag: %w", err)
+	}
+
+	// 2. Check if new tag already exists. Names ignore case, so a tag whose new
+	// name only differs in case finds itself. That is not a merge.
+	var newTagID int64
+	err = tx.QueryRow("SELECT id FROM tags WHERE key = ? AND value = ?", newTag.Key, newTag.Value).Scan(&newTagID)
+	if err != nil && err != sql.ErrNoRows {
+		return fmt.Errorf("failed to check for new tag existence: %w", err)
+	}
+	if err == nil && newTagID != oldTagID {
+		if !merge {
+			return fmt.Errorf("tag '%s' %w", formatTag(newTag), types.ErrTagExists)
+		}
+		if err := mergeTagTx(tx, oldTagID, newTagID); err != nil {
+			return err
+		}
+		return tx.Commit()
 	}
 
 	// 3. Update the tag.
@@ -2404,6 +2412,24 @@ func (s *Store) RenameTag(oldTag, newTag types.ParsedTag) error {
 	}
 
 	return tx.Commit()
+}
+
+// mergeTagTx gives every file of one tag another tag instead. The triggers on
+// content_tags keep the counts and tags_cache up to date.
+func mergeTagTx(q Querier, fromID, intoID int64) error {
+	if _, err := q.Exec(`
+		INSERT OR IGNORE INTO content_tags (content_hash, tag_id)
+		SELECT content_hash, ? FROM content_tags WHERE tag_id = ?`, intoID, fromID); err != nil {
+		return fmt.Errorf("failed to add the tag that is merged into: %w", err)
+	}
+	// The triggers need the tag to still exist here. They remove it with its last file.
+	if _, err := q.Exec("DELETE FROM content_tags WHERE tag_id = ?", fromID); err != nil {
+		return fmt.Errorf("failed to remove the merged tag from files: %w", err)
+	}
+	if _, err := q.Exec("DELETE FROM tags WHERE id = ?", fromID); err != nil {
+		return fmt.Errorf("failed to remove the merged tag: %w", err)
+	}
+	return nil
 }
 
 // ListAllPublicFileIDs returns stable public API identifiers without materializing full file metadata.

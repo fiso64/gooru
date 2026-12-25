@@ -578,6 +578,46 @@ func TestClient_RenameTag(t *testing.T) {
 		assert.Contains(t, err.Error(), "already exists")
 	})
 
+	t.Run("merges into an existing tag", func(t *testing.T) {
+		t.Parallel()
+		client, err := gooru.New(setupTestDB(t), false)
+		require.NoError(t, err)
+		t.Cleanup(func() { client.Close() })
+		tempDir := t.TempDir()
+		both := createTestFile(t, tempDir, "both.txt", "c1")
+		old := createTestFile(t, tempDir, "old.txt", "c2")
+		_, err = client.TagFiles([]string{both}, []string{"kitty", "cat", "other"}, nil, false)
+		require.NoError(t, err)
+		_, err = client.TagFiles([]string{old}, []string{"kitty"}, nil, false)
+		require.NoError(t, err)
+
+		require.NoError(t, client.MergeTag("kitty", "cat"))
+
+		for path, want := range map[string][]string{both: {"cat", "other"}, old: {"cat"}} {
+			info, _, err := client.GetFileInfoForFile(path, false)
+			require.NoError(t, err)
+			assert.ElementsMatch(t, want, info.Tags)
+		}
+		require.ErrorIs(t, client.MergeTag("kitty", "cat"), types.ErrTagNotFound)
+	})
+
+	t.Run("changes only the case of a tag", func(t *testing.T) {
+		t.Parallel()
+		client, err := gooru.New(setupTestDB(t), false)
+		require.NoError(t, err)
+		t.Cleanup(func() { client.Close() })
+		file := createTestFile(t, t.TempDir(), "f.txt", "c1")
+		_, err = client.TagFiles([]string{file}, []string{"cat"}, nil, false)
+		require.NoError(t, err)
+
+		// Merging a tag into itself would lose it.
+		require.NoError(t, client.MergeTag("cat", "Cat"))
+		require.NoError(t, client.RenameTag("Cat", "CAT"))
+		info, _, err := client.GetFileInfoForFile(file, false)
+		require.NoError(t, err)
+		assert.Equal(t, []string{"CAT"}, info.Tags)
+	})
+
 	t.Run("fail to rename a non-existent tag", func(t *testing.T) {
 		t.Parallel()
 		dbPath := setupTestDB(t)

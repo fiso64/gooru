@@ -1,7 +1,7 @@
 <script lang="ts">
   import { onMount } from 'svelte';
   import { useQueryClient } from '@tanstack/svelte-query';
-  import { ApiClient } from '$lib/api/client';
+  import { ApiClient, ApiError } from '$lib/api/client';
   import type { Setting, TagItem } from '$lib/api/types';
   import { createAllTagsQuery } from '$lib/queries/library';
   import { authState } from '$lib/stores/auth';
@@ -43,7 +43,7 @@
   let menuOpen = $state(false);
   let hiding = $state(false);
   let hideError = $state('');
-  let rename = $state<{ from: string; to: string; busy: boolean; error: string } | null>(null);
+  let rename = $state<{ from: string; to: string; merging: boolean; busy: boolean; error: string } | null>(null);
 
   onMount(loadHiddenTags);
 
@@ -85,7 +85,7 @@
 
   function startRename() {
     menu.hide();
-    rename = { from: menuTag, to: menuTag, busy: false, error: '' };
+    rename = { from: menuTag, to: menuTag, merging: false, busy: false, error: '' };
   }
 
   async function submitRename() {
@@ -98,12 +98,20 @@
     rename.busy = true;
     rename.error = '';
     try {
-      await new ApiClient($authState.csrfToken).renameTag(rename.from, to);
+      await new ApiClient($authState.csrfToken).renameTag(rename.from, to, rename.merging);
       rename = null;
       await Promise.all([refreshLibrary(), loadHiddenTags()]);
     } catch (cause) {
-      if (rename) Object.assign(rename, { busy: false, error: errorMessage(cause) });
+      if (!rename) return;
+      const taken = !rename.merging && cause instanceof ApiError && cause.code === 'tag_exists';
+      Object.assign(rename, taken ? { to, merging: true, busy: false } : { busy: false, error: errorMessage(cause) });
     }
+  }
+
+  function mergeDescription(from: string, to: string) {
+    const text = `“${to}” already exists, so the tags will be merged: every file with “${from}” gets “${to}” instead. This cannot be undone.`;
+    if (hiddenTags.has(from) === hiddenTags.has(to)) return text;
+    return `${text} ${hiddenTags.has(to) ? `“${to}” is hidden, so these files will be hidden too.` : `“${from}” is hidden, so all files with “${to}” will be hidden.`}`;
   }
 
   // A library can have 100,000 tags or more. Tiles are added as the page is scrolled.
@@ -257,7 +265,19 @@
   {#if hideError}<p class="setting-error" role="alert">{hideError}</p>{/if}
 </PopupMenu>
 
-{#if rename}
+{#if rename?.merging}
+  <ActionDialog
+    title="Merge tags?"
+    description={mergeDescription(rename.from, rename.to)}
+    confirmText="Merge"
+    destructive
+    input={false}
+    busy={rename.busy}
+    error={rename.error}
+    onCancel={() => { if (rename) Object.assign(rename, { merging: false, error: '' }); }}
+    onConfirm={() => void submitRename()}
+  />
+{:else if rename}
   <ActionDialog
     title="Rename tag"
     description={`Renames ${rename.from} on every file. Saved searches keep the old name.`}

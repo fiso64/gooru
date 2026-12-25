@@ -16,15 +16,22 @@ const hiddenTagsSetting = "ui.hidden_tags"
 
 type tagRenameLibrary interface {
 	RenameTag(oldName, newName string) error
+	MergeTag(oldName, newName string) error
 }
 
 func (l *GooruLibrary) RenameTag(oldName, newName string) error {
 	return l.client.RenameTag(oldName, newName)
 }
 
+func (l *GooruLibrary) MergeTag(oldName, newName string) error {
+	return l.client.MergeTag(oldName, newName)
+}
+
 type TagRenameRequest struct {
 	From string `json:"from"`
 	To   string `json:"to"`
+	// Merge allows To to be another tag, which From is merged into.
+	Merge bool `json:"merge"`
 }
 
 type tagRenames struct{ sync.Mutex }
@@ -66,7 +73,11 @@ func (s *Server) handleRenameTag(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 
-	err := library.RenameTag(request.From, request.To)
+	apply := library.RenameTag
+	if request.Merge {
+		apply = library.MergeTag
+	}
+	err := apply(request.From, request.To)
 	if carryHidden {
 		// Drop whichever name is not in use now. A leftover hides nothing else.
 		unused := request.From

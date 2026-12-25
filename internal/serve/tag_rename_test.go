@@ -27,6 +27,11 @@ func (l *renameLibrary) RenameTag(oldName, newName string) error {
 	return l.err
 }
 
+func (l *renameLibrary) MergeTag(oldName, newName string) error {
+	l.err = nil
+	return l.RenameTag(oldName, "merge:"+newName)
+}
+
 func TestRenameTagKeepsItHidden(t *testing.T) {
 	setup := func(yaml string) (*Server, *renameLibrary) {
 		c, cfg, memory := mustConfiguration(t, "auth: {enabled: false}\nuploads: {enabled: false}\n"+yaml, nil)
@@ -62,6 +67,18 @@ func TestRenameTagKeepsItHidden(t *testing.T) {
 			t.Fatalf("%d %s", response.Code, response.Body)
 		}
 		if hidden := server.config().UI.HiddenTags; !slices.Equal(hidden, []string{"secret"}) {
+			t.Fatalf("hidden = %v", hidden)
+		}
+	})
+	t.Run("and after merging it into a tag that was not", func(t *testing.T) {
+		server, library := setup("ui: {hidden_tags: [secret]}\n")
+		library.err = types.ErrTagExists
+		recorder := httptest.NewRecorder()
+		server.Handler().ServeHTTP(recorder, httptest.NewRequest(http.MethodPost, "/api/v1/tags/rename", strings.NewReader(`{"from":"secret","to":"plain","merge":true}`)))
+		if recorder.Code != http.StatusNoContent || !slices.Equal(library.renamed, []string{"secret>merge:plain"}) {
+			t.Fatalf("%d %s, renamed = %v", recorder.Code, recorder.Body, library.renamed)
+		}
+		if hidden := server.config().UI.HiddenTags; !slices.Equal(hidden, []string{"plain"}) {
 			t.Fatalf("hidden = %v", hidden)
 		}
 	})

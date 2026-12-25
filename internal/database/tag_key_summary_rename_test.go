@@ -50,6 +50,26 @@ func TestTagKeySummariesTrackCrossNamespaceRename(t *testing.T) {
 		t.Fatal(err)
 	}
 	assertAllKeySummariesMatchRecomputed(t, db)
+
+	// Merging moves b from creator to artist, where a already is.
+	var target int64
+	if err := db.QueryRow(`INSERT INTO tags (key, value) VALUES ('artist', 'carol') RETURNING id`).Scan(&target); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := db.Exec(`INSERT INTO content_tags (content_hash, tag_id) VALUES ('a', ?)`, target); err != nil {
+		t.Fatal(err)
+	}
+	if err := mergeTagTx(db, alice, target); err != nil {
+		t.Fatal(err)
+	}
+	assertAllKeySummariesMatchRecomputed(t, db)
+	var files, left int
+	if err := db.QueryRow(`SELECT (SELECT files_count FROM tags WHERE id = ?), (SELECT COUNT(*) FROM tags WHERE id = ?)`, target, alice).Scan(&files, &left); err != nil {
+		t.Fatal(err)
+	}
+	if files != 2 || left != 0 {
+		t.Fatalf("merged tag has %d files, %d old tags left", files, left)
+	}
 }
 
 func assertAllKeySummariesMatchRecomputed(t *testing.T, db *sql.DB) {

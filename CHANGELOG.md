@@ -4,6 +4,10 @@
 
 ## [Unreleased]
 
+### Added
+
+- Renaming a tag to one that already exists merges the two, after asking first. On the command line, use `gooru renametag --merge`.
+
 ### Fixed
 
 - In the viewer for uploads, the tag input keeps the focus when you go to another file with the arrow keys.

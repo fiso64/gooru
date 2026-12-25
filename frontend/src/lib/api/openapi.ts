@@ -1966,7 +1966,7 @@ export interface paths {
         put?: never;
         /**
          * Rename a tag on every file.
-         * @description A tag in `ui.hidden_tags` stays hidden under its new name. If the config file decides that setting, the request is refused until the new name is listed there. Saved searches and default tags of upload folders keep the old name.
+         * @description With `merge`, the new name can be that of another tag. Files with the renamed tag then get that one instead, which cannot be undone. A tag in `ui.hidden_tags` stays hidden under its new name. If the config file decides that setting, the request is refused until the new name is listed there. Saved searches and default tags of upload folders keep the old name.
          */
         post: {
             parameters: {
@@ -1983,11 +1983,13 @@ export interface paths {
                     "application/json": {
                         from: string;
                         to: string;
+                        /** @default false */
+                        merge?: boolean;
                     };
                 };
             };
             responses: {
-                /** @description The tag was renamed. */
+                /** @description The tag was renamed or merged. */
                 204: {
                     headers: {
                         [name: string]: unknown;
@@ -1998,7 +2000,7 @@ export interface paths {
                 401: components["responses"]["Unauthorized"];
                 403: components["responses"]["Forbidden"];
                 404: components["responses"]["NotFound"];
-                /** @description The new name is taken (`tag_exists`), or the tag is hidden in the config file (`hidden_tag_locked`). */
+                /** @description The new name is taken and `merge` is not set (`tag_exists`), or the tag is hidden in the config file (`hidden_tag_locked`). */
                 409: {
                     headers: {
                         [name: string]: unknown;

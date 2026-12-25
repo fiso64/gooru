@@ -181,7 +181,7 @@ The web API has a separate physical-delete mode for files inside managed upload 
 gooru renametag project:alpha project:beta
 ```
 
-The rename is applied across the database. The new name must not be in use. Saved searches, `ui.hidden_tags` and default tags of upload folders keep the old name.
+The rename is applied across the database. If the new name is in use, add `--merge` to give files with the old tag the existing one instead. That cannot be undone. Saved searches, `ui.hidden_tags` and default tags of upload folders keep the old name.
 
 The Tags page of the web interface can rename tags too, and keeps a hidden tag hidden.
 
