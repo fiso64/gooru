@@ -121,3 +121,34 @@ func TestRenameSavedSearch(t *testing.T) {
 		}
 	}
 }
+
+func TestRenameTagInExpression(t *testing.T) {
+	for _, test := range []struct {
+		expression, oldName, newName string
+		oldNamespace, newNamespace   bool
+		want                         string
+	}{
+		{"photo or  -Artist:X", "artist:x", "painter:y", false, false, "photo or  -painter:y"},
+		{`("artist:x" | dog) & !artist:x`, "artist:x", "y", false, false, "(y | dog) & !y"},
+		// Searches for the whole namespace are about more than this tag.
+		{"artist artist:* artist:xy @smart:artist:x", "artist:x", "y", true, false, "artist artist:* artist:xy @smart:artist:x"},
+		{`"@smart:a cat" "@saved:cat" cat-like`, "cat", "dog", false, false, `"@smart:a cat" "@saved:cat" cat-like`},
+		{"cat cat:", "cat", "animal:cat", false, false, "animal:cat animal:cat"},
+		{"cat cat: cat:*", "cat", "dog", true, false, "(cat | dog) dog: cat:*"},
+		{"-cat", "cat", "dog", false, true, "-dog:"},
+		{"artist:x", "artist:x", "artist", false, true, "artist:"},
+		{"cat cat:", "cat", "cat:black", true, true, "cat cat:black"},
+		{"cat", "cat", "Cat", false, false, "cat"},
+		// Names that need quotes, and operators that look like names.
+		{"cat dog", "cat", "forget-me-not", false, false, `"forget-me-not" dog`},
+		{"cat dog", "cat", "or", false, false, `"or" dog`},
+		{"cat dog", "cat", "smile(d)", false, false, `"smile(d)" dog`},
+		{`a or b "or"`, "or", "gold", false, false, "a or b gold"},
+		{"", "cat", "dog", false, false, ""},
+		{"cat (", "cat", "dog", false, false, "dog ("},
+	} {
+		if got := RenameTag(test.expression, test.oldName, test.newName, test.oldNamespace, test.newNamespace); got != test.want {
+			t.Errorf("RenameTag(%q, %s, %s) = %q, want %q", test.expression, test.oldName, test.newName, got, test.want)
+		}
+	}
+}

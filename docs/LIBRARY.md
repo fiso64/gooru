@@ -119,7 +119,7 @@ For a known path rename, use `EditPath`. To remove location records, use `PruneL
 err := client.RenameTag("project:alpha", "project:beta")
 ```
 
-The operation updates the tag across the database. It fails if another tag has the new name. `client.MergeTag` merges the two tags instead.
+The operation updates the tag across the database, including saved searches. It fails if another tag has the new name. `client.MergeTag` merges the two tags instead.
 
 ## Tag validation
 

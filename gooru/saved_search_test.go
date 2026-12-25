@@ -235,3 +235,72 @@ func TestSavedSearchKeepsEverySortOfTheLibrary(t *testing.T) {
 		}
 	}
 }
+
+func TestRenamedTagStaysInSavedSearches(t *testing.T) {
+	dir := t.TempDir()
+	dbPath := filepath.Join(dir, "gooru.db")
+	if err := Init(dbPath, types.StrategyFull, false); err != nil {
+		t.Fatal(err)
+	}
+	client, err := New(dbPath, false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer client.Close()
+	for _, name := range []string{"alice", "bob"} {
+		if _, err := client.store.Exec(`INSERT INTO users (id, username, password_hash, role) VALUES (?, ?, 'unused', 'admin')`, "usr_"+name, name); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for name, tags := range map[string][]string{"plain": {"cat"}, "black": {"cat:black"}, "dog": {"dog"}, "wolf": {"dog:wolf"}} {
+		path := filepath.Join(dir, name+".jpg")
+		if err := os.WriteFile(path, []byte(name), 0600); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := client.TagFiles([]string{path}, tags, nil, false); err != nil {
+			t.Fatal(err)
+		}
+	}
+	searches := map[string]string{"wide": "cat", "exact": "cat:", "without": "-cat", "one": "cat:black", "other": "dog"}
+	for name, expression := range searches {
+		for _, user := range []string{"alice", "bob"} {
+			if _, err := client.CreateSavedSearchForUsername(user, name, expression, "name", "asc"); err != nil {
+				t.Fatal(err)
+			}
+		}
+	}
+	check := func(step string, want map[string]string) {
+		t.Helper()
+		for name := range searches {
+			for _, user := range []string{"alice", "bob"} {
+				files, err := client.SearchSavedSearchForUsername(user, name, false)
+				if err != nil {
+					t.Fatal(err)
+				}
+				got := ""
+				for _, file := range files {
+					got += filepath.Base(file.Path) + " "
+				}
+				if got != want[name] {
+					item, _ := client.SavedSearchForUsername(user, name)
+					t.Errorf("%s: %s of %s (%s) finds %q, want %q", step, name, user, item.Query, got, want[name])
+				}
+			}
+		}
+	}
+	same := map[string]string{"wide": "black.jpg plain.jpg ", "exact": "plain.jpg ", "without": "dog.jpg wolf.jpg ", "one": "black.jpg ", "other": "dog.jpg wolf.jpg "}
+	check("before", same)
+	if err := client.RenameTag("cat", "kitty"); err != nil {
+		t.Fatal(err)
+	}
+	check("renamed", same)
+	if err := client.RenameTag("cat:black", "panther"); err != nil {
+		t.Fatal(err)
+	}
+	// This tag left the namespace that the wide searches are about.
+	check("moved out of a namespace", map[string]string{"wide": "plain.jpg ", "exact": "plain.jpg ", "without": "black.jpg dog.jpg wolf.jpg ", "one": "black.jpg ", "other": "dog.jpg wolf.jpg "})
+	if err := client.MergeTag("kitty", "dog"); err != nil {
+		t.Fatal(err)
+	}
+	check("merged", map[string]string{"wide": "dog.jpg plain.jpg ", "exact": "dog.jpg plain.jpg ", "without": "black.jpg wolf.jpg ", "one": "black.jpg ", "other": "dog.jpg plain.jpg wolf.jpg "})
+}

@@ -281,7 +281,8 @@ func (c *Client) SetTagsForFilesByQuery(expression string, tags []string) (int, 
 	return affectedCount, tx.Commit()
 }
 
-// RenameTag renames an existing tag to a new name across the entire database.
+// RenameTag renames an existing tag to a new name across the entire database,
+// including saved searches.
 // No other tag may have the new name; see MergeTag.
 func (c *Client) RenameTag(oldName, newName string) error {
 	return c.renameTag(oldName, newName, false)
@@ -310,7 +311,9 @@ func (c *Client) renameTag(oldName, newName string, merge bool) error {
 	oldParsedTag := query.ParseTag(oldName)
 	newParsedTag := query.ParseTag(newName)
 
-	return c.store.RenameTag(oldParsedTag, newParsedTag, merge)
+	return c.store.RenameTag(oldParsedTag, newParsedTag, merge, func(expression string, oldNamespace, newNamespace bool) string {
+		return query.RenameTag(expression, oldName, newName, oldNamespace, newNamespace)
+	})
 }
 
 // SetTagsForFiles sets the tags for multiple files, replacing any existing ones, using a batching strategy.

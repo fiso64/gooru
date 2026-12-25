@@ -2346,8 +2346,10 @@ func formatTag(tag types.ParsedTag) string {
 // RenameTag atomically renames a tag. It will return an error if the old tag
 // name does not exist. If another tag has the new name, the old tag is merged
 // into it with merge, and it is an error otherwise.
-// It also handles updating the tags_cache for all affected files.
-func (s *Store) RenameTag(oldTag, newTag types.ParsedTag, merge bool) error {
+// It also handles updating the tags_cache for all affected files, and rewrites
+// the queries of saved searches with renameIn. That learns whether the namespaces
+// named like the old and the new tag have tags of their own.
+func (s *Store) RenameTag(oldTag, newTag types.ParsedTag, merge bool, renameIn func(query string, oldNamespace, newNamespace bool) string) error {
 	tx, err := s.Begin()
 	if err != nil {
 		return err
@@ -2376,6 +2378,9 @@ func (s *Store) RenameTag(oldTag, newTag types.ParsedTag, merge bool) error {
 			return fmt.Errorf("tag '%s' %w", formatTag(newTag), types.ErrTagExists)
 		}
 		if err := mergeTagTx(tx, oldTagID, newTagID); err != nil {
+			return err
+		}
+		if err := renameTagInSavedSearchesTx(tx, oldTag, newTag, renameIn); err != nil {
 			return err
 		}
 		return tx.Commit()
@@ -2411,7 +2416,46 @@ func (s *Store) RenameTag(oldTag, newTag types.ParsedTag, merge bool) error {
 		return fmt.Errorf("failed to update tags cache for affected files: %w", err)
 	}
 
+	if err := renameTagInSavedSearchesTx(tx, oldTag, newTag, renameIn); err != nil {
+		return err
+	}
 	return tx.Commit()
+}
+
+// renameTagInSavedSearchesTx rewrites the saved searches of all users once the
+// tag has its new name.
+func renameTagInSavedSearchesTx(tx *Tx, oldTag, newTag types.ParsedTag, renameIn func(query string, oldNamespace, newNamespace bool) string) error {
+	var oldNamespace, newNamespace bool
+	if err := tx.QueryRow(`SELECT
+		EXISTS (SELECT 1 FROM tags WHERE key = ? AND value != ''),
+		EXISTS (SELECT 1 FROM tags WHERE key = ? AND value != '')`, oldTag.Key, newTag.Key).Scan(&oldNamespace, &newNamespace); err != nil {
+		return fmt.Errorf("failed to look up namespaces of the renamed tag: %w", err)
+	}
+	rows, err := tx.Query(`SELECT id, query FROM saved_searches`)
+	if err != nil {
+		return fmt.Errorf("failed to read saved searches: %w", err)
+	}
+	defer rows.Close()
+	changed := make(map[string]string)
+	for rows.Next() {
+		var id, query string
+		if err := rows.Scan(&id, &query); err != nil {
+			return fmt.Errorf("failed to read saved searches: %w", err)
+		}
+		if renamed := renameIn(query, oldNamespace, newNamespace); renamed != query {
+			changed[id] = renamed
+		}
+	}
+	if err := rows.Err(); err != nil {
+		return fmt.Errorf("failed to read saved searches: %w", err)
+	}
+	rows.Close()
+	for id, query := range changed {
+		if _, err := tx.Exec(`UPDATE saved_searches SET query = ? WHERE id = ?`, query, id); err != nil {
+			return fmt.Errorf("failed to update saved search: %w", err)
+		}
+	}
+	return nil
 }
 
 // mergeTagTx gives every file of one tag another tag instead. The triggers on

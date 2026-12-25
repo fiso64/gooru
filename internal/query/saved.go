@@ -2,7 +2,7 @@ package query
 
 import (
 	"fmt"
-	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 
@@ -125,11 +125,56 @@ func Format(expr *Expression) string {
 
 const savedSearchPrefix = "@saved:"
 
-var plainSavedSearchName = regexp.MustCompile(`^[a-zA-Z0-9_.-]+$`)
-
 // RenameSavedSearch makes an expression refer to a saved search by its new
 // name. The rest of the text stays as it was written.
 func RenameSavedSearch(expression, oldName, newName string) string {
+	return replaceTags(expression, func(value, _ string) (string, bool) {
+		if len(value) < len(savedSearchPrefix) || !strings.EqualFold(value[:len(savedSearchPrefix)], savedSearchPrefix) ||
+			!strings.EqualFold(strings.TrimSpace(value[len(savedSearchPrefix):]), strings.TrimSpace(oldName)) {
+			return "", false
+		}
+		return writeTag(savedSearchPrefix + newName), true
+	})
+}
+
+// RenameTag makes an expression find the same files after a tag got a new name.
+// The rest of the text stays as it was written.
+//
+// A bare key also matches every tag in the namespace of that name. The last two
+// arguments say whether there are such tags for the old and the new name, apart
+// from the renamed tag itself.
+func RenameTag(expression, oldName, newName string, oldNamespace, newNamespace bool) string {
+	if strings.EqualFold(oldName, newName) {
+		return expression
+	}
+	oldTag, newTag := ParseTag(oldName), ParseTag(newName)
+	renamed := newName
+	if newTag.Value == "" && newNamespace {
+		renamed += ":"
+	}
+	return replaceTags(expression, func(value, text string) (string, bool) {
+		switch {
+		case oldTag.Value != "":
+			return writeTag(renamed), strings.EqualFold(value, oldName)
+		case strings.EqualFold(value, oldName+":"):
+			if newTag.Value == "" {
+				return writeTag(newName + ":"), true
+			}
+			return writeTag(newName), true
+		case !strings.EqualFold(value, oldName), strings.EqualFold(oldTag.Key, newTag.Key):
+			// The bare key still matches a tag that moved into its namespace.
+			return "", false
+		case oldNamespace:
+			return "(" + text + " | " + writeTag(renamed) + ")", true
+		default:
+			return writeTag(renamed), true
+		}
+	})
+}
+
+// replaceTags replaces the tags of an expression for which replace returns true.
+// It gets each tag, and how it is written in the expression.
+func replaceTags(expression string, replace func(value, text string) (string, bool)) string {
 	lex, err := queryLexer.LexString("", expression)
 	if err != nil {
 		return expression
@@ -143,25 +188,38 @@ func RenameSavedSearch(expression, oldName, newName string) string {
 	end := 0
 	for _, token := range tokens {
 		value := token.Value
-		if token.Type == symbols["QuotedString"] {
+		switch token.Type {
+		case symbols["QuotedString"]:
 			if value, err = strconv.Unquote(value); err != nil {
 				continue
 			}
-		} else if token.Type != symbols["Tag"] {
+		case symbols["Tag"]:
+			// Outside quotes these are operators.
+			if slices.Contains([]string{"and", "or", "not"}, strings.ToLower(value)) {
+				continue
+			}
+		default:
 			continue
 		}
-		if len(value) < len(savedSearchPrefix) || !strings.EqualFold(value[:len(savedSearchPrefix)], savedSearchPrefix) ||
-			!strings.EqualFold(strings.TrimSpace(value[len(savedSearchPrefix):]), strings.TrimSpace(oldName)) {
+		replacement, ok := replace(value, token.Value)
+		if !ok {
 			continue
-		}
-		renamed := savedSearchPrefix + newName
-		// Outside quotes, a name that ends in "not" would be read as an operator.
-		if !plainSavedSearchName.MatchString(newName) || strings.HasSuffix(strings.ToLower(newName), "not") {
-			renamed = strconv.Quote(renamed)
 		}
 		out.WriteString(expression[end:token.Pos.Offset])
-		out.WriteString(renamed)
+		out.WriteString(replacement)
 		end = token.Pos.Offset + len(token.Value)
 	}
 	return out.String() + expression[end:]
+}
+
+// writeTag quotes a tag if it would be read as something else without quotes,
+// like one that contains spaces or ends in "not".
+func writeTag(tag string) string {
+	expr, err := Parse("x " + tag + " x")
+	if err == nil && len(expr.Or) == 1 && len(expr.Or[0].And) == 3 {
+		if term := expr.Or[0].And[1]; !term.Not && term.Factor.Tag != nil && *term.Factor.Tag == tag {
+			return tag
+		}
+	}
+	return strconv.Quote(tag)
 }

@@ -1966,7 +1966,7 @@ export interface paths {
         put?: never;
         /**
          * Rename a tag on every file.
-         * @description With `merge`, the new name can be that of another tag. Files with the renamed tag then get that one instead, which cannot be undone. A tag in `ui.hidden_tags` stays hidden under its new name. If the config file decides that setting, the request is refused until the new name is listed there. Saved searches and default tags of upload folders keep the old name.
+         * @description With `merge`, the new name can be that of another tag. Files with the renamed tag then get that one instead, which cannot be undone. A tag in `ui.hidden_tags` stays hidden under its new name. If the config file decides that setting, the request is refused until the new name is listed there. Saved searches of all users follow the new name. Default tags of upload folders keep the old one.
          */
         post: {
             parameters: {

@@ -280,7 +280,7 @@
 {:else if rename}
   <ActionDialog
     title="Rename tag"
-    description={`Renames ${rename.from} on every file. Saved searches keep the old name.`}
+    description={`Renames ${rename.from} on every file and in saved searches.`}
     label="New name"
     value={rename.to}
     confirmText="Rename"
