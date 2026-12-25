@@ -22,6 +22,7 @@ It's a booru written in Go, hence "Gooru", but the name should be pronounced lik
 - Tag external files without duplicating, or upload to configurable target dirs.
 - Hash-based file identity that survives external renames and moves.
 - Optional encryption for the database and uploads.
+- Built-in reverse image search, and custom links to other sites.
 - An ergonomic CLI.
 
 ## Getting started
