@@ -122,7 +122,9 @@ location:* -location:home
 
 ## Tag syntax
 
-Tags may contain printable non-space ASCII characters, subject to validation rules. Keys and values cannot start or end with `-`, `!`, or `:`; the key cannot be empty.
+Tags may contain printable non-space ASCII characters except `*`. A tag cannot start with `-`, `!` or `@`, and neither its key nor its value can start or end with `:`. The key cannot be empty.
+
+In a query, put a tag in quotes if it contains `(`, `)`, `|`, `&`, `,` or `"`, or if it is one of the words `and`, `or` and `not`. `-` and `!` only exclude a tag when they come before it, so `k-on!` is a tag.
 
 Examples:
 
@@ -131,6 +133,8 @@ photo
 project:alpha
 version-1.0
 needs_review
+k-on!
+what?
 ```
 
 Invalid examples include tags containing spaces, `:work`, or values ending in `:`.

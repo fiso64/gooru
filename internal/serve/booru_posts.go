@@ -218,8 +218,8 @@ func (p booruPost) libraryTags(kinds []string) []string {
 			values = []string{p.site}
 		}
 		for _, tag := range values {
-			// As in "k-on!", which cannot end a tag here.
-			tag = strings.TrimRight(tag, "-!:")
+			// A tag cannot end in a colon here.
+			tag = strings.TrimRight(tag, ":")
 			if tag != "" && kind != booruGeneral {
 				tag = kind + ":" + tag
 			}

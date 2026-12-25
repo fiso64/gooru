@@ -1,7 +1,6 @@
 package query
 
 import (
-	"regexp"
 	"strings"
 
 	"github.com/alecthomas/participle/v2"
@@ -41,12 +40,12 @@ type Factor struct {
 
 var (
 	queryLexer = lexer.MustSimple([]lexer.SimpleRule{
-		{Name: "QuotedString", Pattern: `"(\\"|[^"])*"`},
-		// Meta-tags may carry one colon-delimited value. Values containing spaces
-		// remain available through QuotedString (for example
-		// "@filename_contains:summer trip"). Regular tag values may use '*'.
-		// A tag cannot start with a hyphen to avoid ambiguity with NOT.
-		{Name: "Tag", Pattern: `(@[a-zA-Z0-9_]+(?::[a-zA-Z0-9_./\\:*-]+)?)|([a-zA-Z0-9_./\\][a-zA-Z0-9_./\\:*-]*)`},
+		{Name: "QuotedString", Pattern: `"(\\.|[^"\\])*"`},
+		// Tags may contain any printable ASCII character. Those that mean something
+		// in a query, spaces and commas need QuotedString (for example
+		// "@filename_contains:summer trip"). At the start of a tag, '-' and '!' mean
+		// NOT. The search bar has the same pattern (frontend/src/lib/search/tokens.ts).
+		{Name: "Tag", Pattern: `@[!#-%'*+\--9;-{}~]+(?::[!#-%'*+\--{}~]+)?|[#-%'+./0-9;-?A-{}~][!#-%'*+\--{}~]*`},
 		{Name: "Operator", Pattern: `[|()&!-]`},
 		{Name: "Whitespace", Pattern: `\s+`},
 	})
@@ -56,16 +55,6 @@ var (
 		participle.Unquote("QuotedString"),
 		participle.Elide("Whitespace"),
 	)
-
-	// Regex for normalizing user-friendly query syntax to parser-friendly syntax.
-	// case-insensitive ' or ' becomes ' | '
-	reOr = regexp.MustCompile(`(?i)\s+or\s+`)
-	// case-insensitive ' and ' becomes ' '
-	reAnd = regexp.MustCompile(`(?i)\s+and\s+`)
-	// case-insensitive 'not ' becomes '-'
-	reNot = regexp.MustCompile(`(?i)\bnot\s+`)
-	// virtual type tag (e.g. type:img)
-	reType = regexp.MustCompile(`\btype:(img|vid)\b`)
 )
 
 var virtualTypeTags = map[string][]string{
@@ -73,33 +62,58 @@ var virtualTypeTags = map[string][]string{
 	"vid": {"mp4", "mov", "avi", "mkv", "webm", "flv", "wmv", "mpeg", "mpg"},
 }
 
-// expandVirtualTypeTags replaces `type:img` or `type:vid` with an OR-group of corresponding extensions.
-func expandVirtualTypeTags(expression string) string {
-	return reType.ReplaceAllStringFunc(expression, func(match string) string {
-		parts := strings.SplitN(match, ":", 2)
-		if len(parts) < 2 {
-			return match
-		}
-		typeName := parts[1]
-		if extensions, ok := virtualTypeTags[typeName]; ok {
-			var expanded []string
-			for _, ext := range extensions {
-				expanded = append(expanded, "ext:"+ext)
-			}
-			return "(" + strings.Join(expanded, " | ") + ")"
-		}
-		return match
-	})
+// expandVirtualTypeTag returns an OR-group of extensions for `type:img` and `type:vid`.
+func expandVirtualTypeTag(word string) (string, bool) {
+	name, isType := strings.CutPrefix(word, "type:")
+	extensions, ok := virtualTypeTags[name]
+	if !isType || !ok {
+		return "", false
+	}
+	return "(ext:" + strings.Join(extensions, " | ext:") + ")", true
 }
 
+func isQuerySpace(expression string, index int) bool {
+	return index >= 0 && index < len(expression) && strings.IndexByte(" \t\n\r\f\v", expression[index]) >= 0
+}
+
+// normalizeUnquotedSyntax rewrites '&', '!' and the words and, or, not to what the
+// grammar knows. Inside a word they are part of a tag, as in "k-on!".
 func normalizeUnquotedSyntax(expression string) string {
-	s := expandVirtualTypeTags(expression)
-	s = reOr.ReplaceAllString(s, " | ")
-	s = reAnd.ReplaceAllString(s, " ")
-	s = strings.ReplaceAll(s, "&", " ")
-	s = reNot.ReplaceAllString(s, "-")
-	s = strings.ReplaceAll(s, "!", "-")
-	return s
+	var out strings.Builder
+	for i := 0; i < len(expression); {
+		switch char := expression[i]; {
+		case char == '!':
+			out.WriteByte('-')
+			i++
+			continue
+		case char == '&':
+			out.WriteByte(' ')
+			i++
+			continue
+		case char == '-' || strings.IndexByte("()|", char) >= 0 || isQuerySpace(expression, i):
+			out.WriteByte(char)
+			i++
+			continue
+		}
+		start := i
+		for i < len(expression) && strings.IndexByte("()|&", expression[i]) < 0 && !isQuerySpace(expression, i) {
+			i++
+		}
+		word := expression[start:i]
+		before, after := isQuerySpace(expression, start-1), isQuerySpace(expression, i)
+		if group, ok := expandVirtualTypeTag(word); ok {
+			out.WriteString(group)
+		} else if before && after && strings.EqualFold(word, "or") {
+			out.WriteByte('|')
+		} else if before && after && strings.EqualFold(word, "and") {
+			// Two terms next to each other are combined with AND.
+		} else if after && strings.EqualFold(word, "not") {
+			out.WriteByte('-')
+		} else {
+			out.WriteString(word)
+		}
+	}
+	return out.String()
 }
 
 // normalizeQuerySyntax applies user-friendly shorthand only outside quoted

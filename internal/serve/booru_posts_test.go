@@ -54,7 +54,7 @@ func TestImportsBooruPosts(t *testing.T) {
 		tags       []string
 	}{
 		{"https://danbooru.donmai.us/posts/12?q=car", "danbooru_12.png", DefaultConfig("").Uploads.BooruTags,
-			[]string{"artist:some_one", "copyright:k-on", "copyright:need_for_speed:_underground_2", "1girl", "car", "source:danbooru", "url:https://danbooru.donmai.us/posts/12"}},
+			[]string{"artist:some_one", "copyright:k-on!", "copyright:need_for_speed:_underground_2", "1girl", "car", "source:danbooru", "url:https://danbooru.donmai.us/posts/12"}},
 		{"https://danbooru.donmai.us/posts/12", "danbooru_12.png", []string{"meta", "rating"}, []string{"meta:highres", "rating:sensitive"}},
 		{"https://gelbooru.com/index.php?page=post&s=view&id=12&tags=car", "gelbooru_12.png", booruTagKinds,
 			[]string{"artist:some_one", "rachel's_car", "meta:highres", "rating:general", "source:gelbooru", "url:https://gelbooru.com/index.php?page=post&s=view&id=12"}},

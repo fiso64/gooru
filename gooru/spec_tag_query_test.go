@@ -27,7 +27,7 @@ func TestSpecTagValidationAndQuerySemantics(t *testing.T) {
 	_, err = client.TagFiles([]string{doc}, []string{"project:alpha"}, nil, false)
 	require.NoError(t, err)
 
-	invalidTags := [][]string{{"my tag"}, {"!important"}, {"final-"}, {":work"}, {"project:v1:"}, {"ext:backup"}, {"type:document"}, {"project:*"}, {"@tagged"}}
+	invalidTags := [][]string{{"my tag"}, {"!important"}, {"-important"}, {"project::v1"}, {":work"}, {"project:v1:"}, {"ext:backup"}, {"type:document"}, {"project:*"}, {"@tagged"}}
 	for _, tags := range invalidTags {
 		_, err := client.TagFiles([]string{doc}, tags, nil, false)
 		assert.Error(t, err, tags)

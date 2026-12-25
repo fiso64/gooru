@@ -25,7 +25,7 @@ export interface SearchLexeme {
 
 // Mirrors the server lexer's bare Tag pattern (internal/query/parser.go). Any
 // other term body is quoted so it reaches the parser as a literal.
-const bareTagPattern = /^(?:@[a-zA-Z0-9_]+(?::[a-zA-Z0-9_./\\:*-]+)?|[a-zA-Z0-9_./\\][a-zA-Z0-9_./\\:*-]*)$/;
+const bareTagPattern = /^(?:@[!#-%'*+\--9;-{}~]+(?::[!#-%'*+\--{}~]+)?|[#-%'+./0-9;-?A-{}~][!#-%'*+\--{}~]*)$/;
 const keywordPattern = /^(?:or|and|not)$/i;
 
 function isSpace(char: string | undefined): boolean {
@@ -74,7 +74,8 @@ export function searchTokenToString(token: SearchToken): string {
 /**
  * Splits a query into lexemes the way the server does after its shorthand
  * normalization: `&` and spaced `and` are AND, spaced `or` is OR, `-`, `!` and
- * `not ` negate, and quoted strings are literals.
+ * `not ` negate, and quoted strings are literals. Inside a word, these are part
+ * of a tag.
  */
 export function lexSearchQuery(query: string): SearchLexeme[] {
   const lexemes: SearchLexeme[] = [];
@@ -141,7 +142,7 @@ export function parseSearchQuery(query: string): SearchItem[] {
         break;
       default: {
         const raw = query.slice(lexeme.start, lexeme.end);
-        const body = lexeme.kind === 'quoted' ? unquoteSearchToken(raw) : raw.replace(/!/g, '-');
+        const body = lexeme.kind === 'quoted' ? unquoteSearchToken(raw) : raw;
         const token = tokenFromBody(body, neg);
         if (token.ns || token.val) items.push({ kind: 'term', token });
       }

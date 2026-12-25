@@ -32,11 +32,11 @@ func validateTagSyntax(tag string) error {
 		if !isKey && part != "*" && strings.Contains(part, "*") {
 			return fmt.Errorf("the '*' wildcard must be the only character in a tag's value (e.g., 'key:*')")
 		}
-		if strings.HasPrefix(part, "-") || strings.HasPrefix(part, "!") || strings.HasPrefix(part, ":") {
-			return fmt.Errorf("tag part '%s' in '%s' cannot start with '-', '!', or ':'", part, tag)
+		if isKey && (strings.HasPrefix(part, "-") || strings.HasPrefix(part, "!")) {
+			return fmt.Errorf("tag '%s' cannot start with '-' or '!', which exclude tags in a search", tag)
 		}
-		if strings.HasSuffix(part, "-") || strings.HasSuffix(part, "!") || strings.HasSuffix(part, ":") {
-			return fmt.Errorf("tag part '%s' in '%s' cannot end with '-', '!', or ':'", part, tag)
+		if strings.HasPrefix(part, ":") || strings.HasSuffix(part, ":") {
+			return fmt.Errorf("tag part '%s' in '%s' cannot start or end with ':'", part, tag)
 		}
 		return nil
 	}

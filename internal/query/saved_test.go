@@ -105,7 +105,7 @@ func TestRenameSavedSearch(t *testing.T) {
 	for _, test := range []struct{ expression, newName, want string }{
 		{"cat or  -@saved:Old", "New", "cat or  -@saved:New"},
 		{`("@Saved:old" | dog) & !@saved:OLD`, "Need for Speed", `("@saved:Need for Speed" | dog) & !"@saved:Need for Speed"`},
-		{"@saved:Older @saved:Old", "forget-me-not", `@saved:Older "@saved:forget-me-not"`},
+		{"@saved:Older @saved:Old", "forget-me-not", `@saved:Older @saved:forget-me-not`},
 		{`"@saved:Older one" old saved:Old`, "New", `"@saved:Older one" old saved:Old`},
 		{"@saved:Old", `say "hi"`, `"@saved:say \"hi\""`},
 		{"", "New", ""},
@@ -140,7 +140,9 @@ func TestRenameTagInExpression(t *testing.T) {
 		{"cat cat:", "cat", "cat:black", true, true, "cat cat:black"},
 		{"cat", "cat", "Cat", false, false, "cat"},
 		// Names that need quotes, and operators that look like names.
-		{"cat dog", "cat", "forget-me-not", false, false, `"forget-me-not" dog`},
+		{"cat dog", "cat", "forget-me-not", false, false, "forget-me-not dog"},
+		{"!cat dog", "cat", "k-on!", false, false, "!k-on! dog"},
+		{"cat dog", "cat", "a,b", false, false, `"a,b" dog`},
 		{"cat dog", "cat", "or", false, false, `"or" dog`},
 		{"cat dog", "cat", "smile(d)", false, false, `"smile(d)" dog`},
 		{`a or b "or"`, "or", "gold", false, false, "a or b gold"},

@@ -7,6 +7,7 @@
 ### Added
 
 - Renaming a tag to one that already exists merges the two, after asking first. On the command line, use `gooru renametag --merge`.
+- Tags can end in `!` or `-`, as in `k-on!`, and searches take most punctuation such as `what?` without quotes.
 
 ### Fixed
 

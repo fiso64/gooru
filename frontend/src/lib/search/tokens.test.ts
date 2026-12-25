@@ -55,6 +55,12 @@ describe('parseSearchQuery', () => {
     expect(parseSearchQuery('or(a)')).toEqual([term('or'), open(), term('a'), close]);
   });
 
+  it('keeps punctuation inside a tag', () => {
+    expect(parseSearchQuery('k-on! !what? -(c++|a!b) not not! rating:-1')).toEqual([
+      term('k-on!'), term('what?', true), open(true), term('c++'), or, term('a!b'), close, term('not!', true), term('rating:-1')
+    ]);
+  });
+
   it('keeps hyphens inside tags and operators inside quotes literal', () => {
     expect(parseSearchQuery('version-1.0 "@filename_contains:a (1) | b"')).toEqual([
       term('version-1.0'), term('@filename_contains:a (1) | b')
@@ -69,7 +75,8 @@ describe('searchItemsToQuery', () => {
     '-(a | b) c',
     'a | b c | (d -(e | f))',
     '"@filename_contains:summer trip" -"or"',
-    'location:* ext:jpg'
+    'location:* ext:jpg',
+    "k-on! -what? c++ rock'n'roll forget-me-not"
   ])('round-trips %s', (query) => {
     expect(searchItemsToQuery(parseSearchQuery(query))).toBe(query);
   });
@@ -88,7 +95,7 @@ describe('searchItemsToQuery', () => {
     expect(searchTokenToString({ ns: '', val: 'a(b)', neg: false })).toBe('"a(b)"');
     expect(searchTokenToString({ ns: '', val: 'x|y', neg: true })).toBe('-"x|y"');
     expect(searchTokenToString({ ns: '', val: 'OR', neg: false })).toBe('"OR"');
-    expect(searchTokenToString({ ns: 'c', val: '++', neg: false })).toBe('"c:++"');
+    expect(searchTokenToString({ ns: '', val: 'a,b', neg: false })).toBe('"a,b"');
     expect(searchTokenToString({ ns: 'ext', val: 'jpg', neg: false })).toBe('ext:jpg');
   });
 });

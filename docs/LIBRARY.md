@@ -123,6 +123,6 @@ The operation updates the tag across the database, including saved searches. It 
 
 ## Tag validation
 
-Tags use printable, non-space ASCII syntax. A tag can be a simple key (`photo`) or key/value pair (`project:alpha`). Keys and values cannot begin or end with `-`, `!`, or `:` and the key cannot be empty.
+Tags use printable, non-space ASCII syntax. A tag can be a simple key (`photo`) or key/value pair (`project:alpha`). A tag cannot begin with `-`, `!` or `@`, keys and values cannot begin or end with `:`, and the key cannot be empty.
 
 The query-only keys `ext` and `type` are reserved and cannot be created as normal tag keys.
