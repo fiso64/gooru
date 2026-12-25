@@ -22,6 +22,7 @@ import (
 
 	_ "image/gif"
 
+	_ "golang.org/x/image/bmp"
 	"golang.org/x/image/draw"
 	"gooru.local/internal/filesource"
 	"gooru.local/types"
@@ -100,6 +101,7 @@ func (GoImageThumbnailer) ThumbnailSourceQuality(name string, src io.ReadSeeker,
 }
 
 type MediaService struct {
+	versionKey                 []byte // of contentVersion, only in protected mode
 	cfg                        Config
 	live                       atomic.Pointer[MediaConfig]
 	thumbnailer                Thumbnailer

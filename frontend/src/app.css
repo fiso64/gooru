@@ -11,6 +11,7 @@
 @import './lib/styles/booru-grid.css';
 @import './lib/styles/booru-viewer.css';
 @import './lib/styles/booru-variants.css';
+@import './lib/styles/viewer-immersive.css';
 
 .gooru-theme-booru-style progress,
 .gooru-theme-booru-style .progress,

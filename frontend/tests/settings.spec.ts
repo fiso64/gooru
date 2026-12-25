@@ -14,14 +14,14 @@ function setting(name: string, group: string, type: string, value: unknown, extr
 }
 
 /** A small server: it stores changes and refuses thumbnail sizes under 50. */
-async function mockSettings(page: Page) {
+async function mockSettings(page: Page, folderOptions: Record<string, unknown> = {}) {
   const settings = [
     setting('ui.theme', 'Appearance', 'choice', 'default', { choices: ['default', 'booru-light', 'booru-dark'] }),
     setting('ui.grid_size', 'Library', 'int', 150, { unit: 'px', min: 50, max: 1000, in_file: true, source: 'file' }),
     setting('ui.hover_play_gifs', 'Library', 'bool', false),
     setting('ui.hidden_tags', 'Library', 'tags', []),
     setting('ui.unlisted_namespaces', 'Library', 'namespaces', ['url']),
-    setting('uploads.targets', 'Uploads', 'upload_targets', [{ id: 'main', name: 'Main', path: '/srv/main', added_at_strategy: 'queue', default_tags: null }]),
+    setting('uploads.targets', 'Uploads', 'upload_targets', [{ id: 'main', name: 'Main', path: '/srv/main', added_at_strategy: 'queue', default_tags: null }], folderOptions),
     setting('server.listen', 'Server', 'string', '127.0.0.1:5678', { locked: 'file_only' })
   ];
   const patches: Array<Array<{ name: string; value?: unknown; unset?: boolean }>> = [];
@@ -128,6 +128,32 @@ test('adds, edits and removes upload folders', async ({ page }) => {
   await folders.getByRole('button', { name: 'Remove folder' }).click();
   await expect(folders).not.toContainText('/srv/moved');
   expect(ids(2)).toEqual(['main-2 /srv/other']);
+});
+
+test('with encryption on, changes the details of upload folders but not the folders', async ({ page }) => {
+  const patches = await mockSettings(page, { folders_locked: true });
+  const folders = row(page, 'uploads.targets');
+  await expect(folders).toContainText('only the config file can add, move or remove folders');
+  await expect(folders.getByRole('button', { name: 'Add folder' })).toHaveCount(0);
+
+  await folders.getByRole('button', { name: 'Edit Main' }).click();
+  await expect(folders).toContainText('/srv/main');
+  await expect(folders.getByLabel('Folder', { exact: true })).toHaveCount(0);
+  await expect(folders.getByRole('button', { name: 'Remove…' })).toHaveCount(0);
+  await folders.getByLabel('Name').fill('Inbox');
+  await folders.getByRole('button', { name: 'File modified' }).click();
+  await folders.getByRole('button', { name: 'Save' }).click();
+  await expect(folders.getByRole('button', { name: 'Edit Inbox' })).toBeVisible();
+  expect(patches[0][0].value).toEqual([{ id: 'main', name: 'Inbox', path: '/srv/main', added_at_strategy: 'modtime', default_tags: [] }]);
+  await folders.getByRole('button', { name: 'Reset' }).click();
+  await expect(folders.getByRole('button', { name: 'Edit Main' })).toBeVisible();
+});
+
+test('with encryption on, a reset that would change the folders is not offered', async ({ page }) => {
+  await mockSettings(page, { folders_locked: true, stored: true, fallback: [] });
+  const folders = row(page, 'uploads.targets');
+  await expect(folders.getByRole('button', { name: 'Edit Main' })).toBeVisible();
+  await expect(folders.getByRole('button', { name: 'Reset' })).toHaveCount(0);
 });
 
 test('keeps focus when the theme changes the layout', async ({ page }) => {

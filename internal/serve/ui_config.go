@@ -16,6 +16,9 @@ type UIConfigResponse struct {
 	FontStyleConfigured      bool     `json:"font_style_configured"`
 	LoadFullMediaByDefault   bool     `json:"load_full_media_by_default"`
 	FullscreenMediaByDefault bool     `json:"fullscreen_media_by_default"`
+	ImmersiveViewer          bool     `json:"immersive_viewer"`
+	ImmersiveFullscreen      bool     `json:"immersive_fullscreen"`
+	ImmersiveBackground      string   `json:"immersive_background"`
 	HoverPlayVideos          bool     `json:"hover_play_videos"`
 	HoverPlayGIFs            bool     `json:"hover_play_gifs"`
 	ViewerFitMode            string   `json:"viewer_fit_mode"`
@@ -48,6 +51,9 @@ func (s *Server) handleUIConfig(w http.ResponseWriter, r *http.Request) {
 		FontStyleConfigured:      s.config().UI.FontStyleConfigured,
 		LoadFullMediaByDefault:   s.config().UI.LoadFullMediaByDefault,
 		FullscreenMediaByDefault: s.config().UI.FullscreenMediaByDefault,
+		ImmersiveViewer:          s.config().UI.ImmersiveViewer,
+		ImmersiveFullscreen:      s.config().UI.ImmersiveFullscreen,
+		ImmersiveBackground:      s.config().UI.ImmersiveBackground,
 		HoverPlayVideos:          s.config().UI.HoverPlayVideos,
 		HoverPlayGIFs:            s.config().UI.HoverPlayGIFs,
 		ViewerFitMode:            s.config().UI.ViewerFitMode,

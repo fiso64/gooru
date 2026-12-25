@@ -29,7 +29,7 @@ func TestOriginalIsCachedOnlyUnderTheAddressOfItsContent(t *testing.T) {
 		}
 		return response.Header().Get("Cache-Control")
 	}
-	if got := get(file, contentVersion(file)); got != "private, max-age=31536000, immutable" {
+	if got := get(file, service.contentVersion(file)); got != "private, max-age=31536000, immutable" {
 		t.Errorf("current address: Cache-Control = %q", got)
 	}
 	if got := get(file, "old"); got != "" {
@@ -37,7 +37,7 @@ func TestOriginalIsCachedOnlyUnderTheAddressOfItsContent(t *testing.T) {
 	}
 	changed := file
 	changed.Size++
-	if got := get(changed, contentVersion(changed)); got != "" {
+	if got := get(changed, service.contentVersion(changed)); got != "" {
 		t.Errorf("file changed behind the library: Cache-Control = %q", got)
 	}
 }

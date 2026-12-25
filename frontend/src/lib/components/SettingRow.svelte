@@ -1,6 +1,6 @@
 <script lang="ts">
   import type { CustomLink, Setting, UploadFolder } from '$lib/api/types';
-  import { bytesToMebibytes, choiceLabel, mebibytesToBytes, parseInteger, readableSetting } from '$lib/utils/settings';
+  import { bytesToMebibytes, choiceLabel, mebibytesToBytes, parseInteger, readableSetting, sameFolders } from '$lib/utils/settings';
   import CustomLinksEditor from './CustomLinksEditor.svelte';
   import SettingListInput from './SettingListInput.svelte';
   import SmartSearchStatus from './SmartSearchStatus.svelte';
@@ -29,7 +29,8 @@
   const wide = $derived((setting.type === 'upload_targets' || setting.type === 'links') && !setting.locked);
   // Folders, links and sets of choices are too long for a button.
   const resetLabel = $derived(wide || setting.type === 'choices' ? 'Reset' : `Reset to ${readableSetting(setting, setting.fallback)}`);
-  const canReset = $derived(setting.stored && (setting.type !== 'bool' || setting.value !== setting.fallback) && setting.locked !== 'policy' && setting.locked !== 'encryption');
+  const canReset = $derived(setting.stored && (setting.type !== 'bool' || setting.value !== setting.fallback) && setting.locked !== 'policy' && setting.locked !== 'encryption'
+    && !(setting.folders_locked && !sameFolders(setting.value as UploadFolder[], setting.fallback as UploadFolder[])));
   // Follows the slider while it is dragged; the value is stored on release.
   let sliding = $state<string | null>(null);
 
@@ -68,6 +69,7 @@
     </div>
     {#if setting.description}<p>{setting.description}</p>{/if}
     {#if setting.locked && lockReasons[setting.locked]}<p>{lockReasons[setting.locked]}</p>{/if}
+    {#if setting.folders_locked}<p>While encryption is on, only the config file can add, move or remove folders.</p>{/if}
     {#if setting.name === 'smart_search.enabled'}<SmartSearchStatus />{/if}
     {#if setting.restart_required}<p class="setting-pending" role="status">Restart Gooru to apply.</p>{/if}
     {#if error}<p class="setting-error" role="alert">{error}</p>{/if}
@@ -103,7 +105,7 @@
           onkeydown={(event) => { if (event.key === 'Enter') event.currentTarget.blur(); }} onchange={(event) => storeText(event.currentTarget)} />
       </div>
     {:else if setting.type === 'upload_targets'}
-      <UploadFoldersEditor folders={setting.value as UploadFolder[]} disabled={busy} onSave={onStore} />
+      <UploadFoldersEditor folders={setting.value as UploadFolder[]} fixed={setting.folders_locked} disabled={busy} onSave={onStore} />
     {:else if setting.type === 'tags'}
       <TagListInput label={`Add to ${setting.label.toLowerCase()}`} tags={list} {busy} onChange={storeList} />
     {:else if setting.type === 'namespaces'}

@@ -312,7 +312,7 @@ func (m *MediaService) ServeComic(w http.ResponseWriter, r *http.Request, file t
 			pages = append(pages, comicPage{
 				Index: index,
 				Name:  filepath.Base(page.Name),
-				URL:   "/api/v1/comics/" + publicID + "/" + strconv.Itoa(index) + "?v=" + contentVersion(file),
+				URL:   "/api/v1/comics/" + publicID + "/" + strconv.Itoa(index) + "?v=" + m.contentVersion(file),
 			})
 		}
 		w.Header().Set("Content-Type", "application/json")
@@ -349,7 +349,7 @@ func (m *MediaService) ServeComic(w http.ResponseWriter, r *http.Request, file t
 	// middleware owns the stronger no-store policy and enforces it at commit,
 	// so this feature handler does not need to know whether protection is active.
 	cacheControl := "private, max-age=3600"
-	if r.URL.Query().Get("v") == contentVersion(file) {
+	if r.URL.Query().Get("v") == m.contentVersion(file) {
 		// The address changes with the content.
 		cacheControl = "private, max-age=31536000, immutable"
 	}

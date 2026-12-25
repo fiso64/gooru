@@ -41,7 +41,8 @@ func (l *cbzMetadataRefreshLibrary) FileMetadata(context.Context, int64) (MediaM
 func TestFileDTORefreshesLegacyComicMetadataMissingCoverDimensions(t *testing.T) {
 	width, height, pages := 600, 900, 24
 	library := &cbzMetadataRefreshLibrary{metadata: MediaMetadata{ImageWidth: &width, ImageHeight: &height, PageCount: &pages}}
-	server := &Server{cfg: DefaultConfig(filepath.Join(t.TempDir(), "gooru.db")), library: library}
+	cfg := DefaultConfig(filepath.Join(t.TempDir(), "gooru.db"))
+	server := &Server{cfg: cfg, library: library, media: NewMediaService(cfg)}
 	file := types.FileInfo{
 		ID:   42,
 		Path: filepath.Join(t.TempDir(), "book.cbz"),
@@ -63,7 +64,8 @@ func TestFileDTORefreshesLegacyComicMetadataMissingCoverDimensions(t *testing.T)
 func TestFileDTODoesNotRefreshCompleteComicMetadata(t *testing.T) {
 	width, height, pages := 600, 900, 24
 	library := &cbzMetadataRefreshLibrary{}
-	server := &Server{cfg: DefaultConfig(filepath.Join(t.TempDir(), "gooru.db")), library: library}
+	cfg := DefaultConfig(filepath.Join(t.TempDir(), "gooru.db"))
+	server := &Server{cfg: cfg, library: library, media: NewMediaService(cfg)}
 	file := types.FileInfo{
 		ID:   42,
 		Path: filepath.Join(t.TempDir(), "book.cbz"),

@@ -140,6 +140,9 @@ let
       }
     ];
 
+  isProtected = name: instance:
+    lib.attrByPath [ "encryption" "enabled" ] false (settingsFor name instance);
+
   preStartFor = name: instance:
     let
       package = packageFor instance;
@@ -152,7 +155,7 @@ let
         ${package}/bin/gooru --config ${path} init --if-missing --hashing-strategy ${instance.initialDatabase.hashingStrategy}
       '';
       protectedStoragePreparation = lib.optionalString
-        (declarationIDs != [ ] && lib.attrByPath [ "encryption" "enabled" ] false (settingsFor name instance)) ''
+        (declarationIDs != [ ] && isProtected name instance) ''
           ${package}/bin/gooru --config ${path} count >/dev/null
         '';
       reconcileAdmins = lib.concatMapStringsSep "\n" (declarationID:
@@ -204,6 +207,9 @@ let
         LoadCredential = lib.mapAttrsToList (declarationID: admin:
           "gooru-${name}-admin-${declarationID}:${admin.passwordFile}"
         ) instance.admins;
+      } // lib.optionalAttrs (isProtected name instance) {
+        # Swap would put the key and decrypted media on disk.
+        MemorySwapMax = lib.mkDefault "0";
       };
     };
 

@@ -19,49 +19,61 @@ jobs:
   go:
     name: Go
     if: github.event_name == 'push' || github.event.pull_request.head.repo.full_name == github.repository
-    runs-on: [self-hosted, gooru]
+    runs-on: ubuntu-24.04
     env:
       GOTOOLCHAIN: local
     steps:
       - uses: actions/checkout@v4
-      - name: Verify runner Go and caches
-        shell: bash
-        run: |
-          go version
-          gocache="$(go env GOCACHE)"
-          gomodcache="$(go env GOMODCACHE)"
-          printf 'GOCACHE=%s\n' "$gocache"
-          printf 'GOMODCACHE=%s\n' "$gomodcache"
-          test -d "$gocache" && test -w "$gocache"
-          test -d "$gomodcache" && test -w "$gomodcache"
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+          cache: true
       - name: Test
-        run: |
-          # PR retries reuse Go's content-addressed test results for unchanged packages.
-          # Keep the develop-branch post-merge run uncached.
-          if [[ "${{ github.event_name }}" == "pull_request" ]]; then
-            go test ./...
-          else
-            go test -count=1 ./...
-          fi
+        run: go test -count=1 ./...
       - name: Build
         run: go build ./...
+
+  go-packaged:
+    name: Go as packaged
+    if: github.event_name == 'push' || github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: ubuntu-24.04
+    env:
+      GOTOOLCHAIN: local
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+          cache: true
+      - name: Install libvips and test tools
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libvips-dev pkg-config ffmpeg strace
+      - name: Test with libvips
+        # The packages use libvips, which is other code than the Go job tests.
+        # Without ffmpeg and strace, tests that look for leaks are skipped.
+        run: go test -count=1 -tags govips ./internal/serve/... ./cmd/...
 
   frontend:
     name: Frontend
     if: github.event_name == 'push' || github.event.pull_request.head.repo.full_name == github.repository
-    runs-on: [self-hosted, gooru]
+    runs-on: ubuntu-24.04
     defaults:
       run:
         working-directory: frontend
     steps:
       - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+          cache: true
       - uses: actions/setup-node@v4
         with:
           node-version: 24
           cache: npm
           cache-dependency-path: frontend/package-lock.json
       - name: Install dependencies
-        run: npm ci --prefer-offline --no-audit
+        run: npm ci --no-audit
       - name: Verify generated API client
         run: |
           npm run generate:api
@@ -74,18 +86,11 @@ jobs:
         run: npm run build
       - name: Verify built CSP
         run: node tests/verify-build-csp.mjs
-      - name: Install Chromium
-        run: npx playwright install chromium
+      - name: Install Chromium and system dependencies
+        run: npx playwright install --with-deps chromium
       - name: Browser regressions
         id: browser
-        run: |
-          set -euo pipefail
-          # Self-hosted runners share loopback ports across concurrent jobs.
-          # Allocate a fresh local port for this invocation instead of using 4173.
-          export GOORU_E2E_PORT
-          GOORU_E2E_PORT="$(node -e 'const server = require("node:net").createServer(); server.listen(0, "127.0.0.1", () => { console.log(server.address().port); server.close(); });')"
-          printf 'Playwright preview port: %s\n' "$GOORU_E2E_PORT"
-          GOORU_E2E_PREBUILT=1 npm run test:e2e -- --max-failures=3 --workers=3
+        run: GOORU_E2E_PREBUILT=1 npm run test:e2e -- --max-failures=3 --workers=3
       - name: Upload browser failure artifacts
         if: failure() && steps.browser.outcome == 'failure'
         uses: actions/upload-artifact@v4

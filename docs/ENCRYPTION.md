@@ -51,6 +51,10 @@ Uploads and other work of Gooru's that was interrupted before is encrypted at th
 
 Thumbnails of videos are made by ffmpeg. It reads the decrypted video from Gooru through a connection on the same computer that takes a password, and hands the picture back through memory. Neither is written to disk, and programs that Gooru starts are not given its `GOORU_*` environment variables, so they never get the key.
 
+Thumbnails of pictures are made in memory too. ImageMagick, which libvips would use for a few rare formats, can write to temporary files and is not used in protected mode, so formats such as ICO and PSD get no thumbnail.
+
+If Gooru or a program it started crashes, the system does not save its memory to disk. This does not work on Windows.
+
 With `--verbose`, Gooru prints how searches are run, but not what is searched for.
 
 Upload targets can only be changed in the config file while protected mode is on. If they were set in the web interface before, they stay in use, unless the config file sets `uploads.targets` too. See [CONFIG.md](CONFIG.md#settings-page-and-config-file).
@@ -60,6 +64,17 @@ Arbitrary external or indexed library files are intentionally not rewritten or e
 ## What is not hidden
 
 The managed-file format protects file contents, not filesystem metadata. Files under upload targets are stored under random names, and cached thumbnails under names that cannot be computed without the key. Protected mode does not hide how many files there are, their approximate sizes, or filesystem timestamps, and it does not change the names of files outside of upload targets. It also does not encrypt unrelated files elsewhere on the host.
+
+Gooru does not control what the system does with its memory. While it runs, the key and decrypted media are in memory, and the system can write them to disk: a part of them to swap when memory runs low, and everything when the computer hibernates. The same goes for the programs Gooru starts, and for a virtual machine that is suspended or saved with its memory. If that matters to you, encrypt swap, including the space used for hibernation, or turn both off. Swap that is only compressed memory (zram) without a backing device never reaches the disk.
+
+A systemd service can be kept out of swap, along with the programs it starts. It is then more likely to be stopped when memory runs out, and hibernation still saves everything. The NixOS module does this for instances with `encryption.enabled`; to allow swap again, set `systemd.services.gooru-NAME.serviceConfig.MemorySwapMax = "infinity"`. With the Debian package, run `sudo systemctl edit gooru@NAME.service`, add the following and restart the instance:
+
+```ini
+[Service]
+MemorySwapMax=0
+```
+
+Commands run with `gooru-instance` are not part of the service, so this does not apply to them.
 
 Enabling encryption is not secure erasure. Previous plaintext copies can remain in old backups, filesystem snapshots/history, externally managed caches, browser traces, or other copies made before protected mode was enabled. Review those separately when the threat model requires it.
 

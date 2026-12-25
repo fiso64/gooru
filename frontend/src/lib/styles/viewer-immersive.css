@@ -1,0 +1,216 @@
+/* The viewer on a background made from the file (ui.immersive_viewer), which
+   ViewerSurroundings draws. The panels lie on nothing but that, so being translucent is enough to look like
+   glass. Only what can cover the file itself needs a backdrop-filter. */
+.lightbox.immersive {
+  --glass-tint: color-mix(in srgb, var(--bg) 36%, transparent);
+  --glass-line: rgb(255 255 255 / 0.13);
+  --glass-shine: rgb(255 255 255 / 0.2);
+  --glass:
+    linear-gradient(160deg, rgb(255 255 255 / 0.1), rgb(255 255 255 / 0.03) 45%, rgb(255 255 255 / 0.05)),
+    var(--glass-tint);
+  --glass-shadow: inset 0 1px 0 var(--glass-shine), 0 12px 36px rgb(0 0 0 / 0.2);
+  /* Controls on top of the file, which may have any color. */
+  --media-shadow: rgb(0 0 0 / 0.36);
+  --arrow: linear-gradient(160deg, rgb(255 255 255 / 0.14), rgb(255 255 255 / 0.04)), rgb(20 20 20 / 0.12);
+  --arrow-filter: blur(14px) saturate(1.5) brightness(0.86);
+  --arrow-halo: rgb(0 0 0 / 0.6);
+  --float: rgb(20 20 20 / 0.4);
+  --float-hover: rgb(80 80 80 / 0.5);
+  --float-text: #fff;
+  --float-filter: blur(24px) saturate(1.5) brightness(0.72);
+  background: var(--bg);
+  -webkit-backdrop-filter: none;
+  backdrop-filter: none;
+}
+
+.gooru-theme-booru-light .lightbox.immersive {
+  --glass-tint: rgb(255 255 255 / 0.46);
+  --glass-line: rgb(255 255 255 / 0.6);
+  --glass-shine: rgb(255 255 255 / 0.8);
+  --glass-shadow: inset 0 1px 0 var(--glass-shine), 0 12px 36px rgb(0 0 0 / 0.12);
+  --media-shadow: rgb(0 0 0 / 0.2);
+  --arrow: rgb(255 255 255 / 0.3);
+  --arrow-filter: blur(14px) saturate(1.5) brightness(1.06);
+  --arrow-halo: rgb(255 255 255 / 0.8);
+  --float: rgb(255 255 255 / 0.55);
+  --float-hover: rgb(255 255 255 / 0.8);
+  --float-text: #1b1b1f;
+  --float-filter: blur(24px) saturate(1.5) brightness(1.15);
+}
+
+@media (min-width: 821px) {
+  .gooru-theme-default .lightbox.immersive {
+    grid-template-columns: 332px minmax(0, 1fr) 68px;
+  }
+}
+
+@media (min-width: 661px) {
+  .gooru-theme-booru-style .lightbox.immersive {
+    grid-template-columns: 262px minmax(0, 1fr) 56px;
+  }
+}
+
+/* The margins belong to the panels, not to the dialog: the stage reaches the edges of the
+   window, so that the shadow of the file is not cut off. */
+.lightbox.immersive .lightbox-aside,
+.lightbox.immersive .lightbox-rail {
+  /* Shades of the text color, as greys would look dirty on a colored background. */
+  --surface-2: color-mix(in srgb, var(--text) 11%, transparent);
+  --surface-3: color-mix(in srgb, var(--text) 19%, transparent);
+  --border: color-mix(in srgb, var(--text) 13%, transparent);
+  --text-2: color-mix(in srgb, var(--text) 92%, transparent);
+  --text-3: color-mix(in srgb, var(--text) 80%, transparent);
+  --text-4: color-mix(in srgb, var(--text) 72%, transparent);
+  border: 1px solid var(--glass-line);
+  border-radius: 16px;
+  background: var(--glass);
+  box-shadow: var(--glass-shadow);
+}
+
+.gooru-theme-booru-dark .lightbox.immersive :is(.lightbox-aside, .lightbox-rail) {
+  --accent: #7cc8ff;
+}
+
+.lightbox.immersive .lightbox-aside {
+  margin: 12px 0 12px 12px;
+}
+
+.lightbox.immersive .lightbox-rail {
+  margin: 12px 12px 12px 0;
+  padding: 10px 0;
+}
+
+.lightbox.immersive .lightbox-rail .g-btn {
+  border-radius: 10px;
+}
+
+.lightbox.immersive .lightbox-rail .g-btn:not([aria-pressed='true']) {
+  color: var(--text);
+}
+
+.lightbox.immersive .lightbox-aside > :is(.lightbox-meta, .g-divider) {
+  align-self: stretch;
+  flex: none;
+  margin: 0;
+}
+
+.lightbox.immersive .lightbox-tag-input {
+  border-color: color-mix(in srgb, var(--text) 28%, transparent);
+  background: color-mix(in srgb, var(--bg) 26%, transparent);
+}
+
+.gooru-theme-default .lightbox.immersive .lightbox-aside .g-tag {
+  border-radius: 6px;
+}
+
+.gooru-theme-default .lightbox.immersive .lightbox-tag-input {
+  border-radius: 8px;
+}
+
+.lightbox.immersive .lightbox-stage {
+  background: transparent;
+}
+
+.lightbox.immersive .viewer-stage :is(.viewer-visual-media, .viewer-image-freeze) {
+  filter: drop-shadow(0 18px 40px var(--media-shadow));
+}
+
+.lightbox.immersive .viewer-stage:not(:fullscreen) :is(.viewer-visual-media, .viewer-image-freeze) {
+  border-radius: 10px;
+}
+
+.lightbox.immersive .viewer-stage:fullscreen :is(.viewer-visual-media, .viewer-image-freeze) {
+  border-radius: 0;
+}
+
+.lightbox.immersive :is(.text-page, .editor-page) {
+  border-color: var(--glass-line);
+  border-radius: 16px;
+  background: linear-gradient(160deg, rgb(255 255 255 / 0.06), rgb(255 255 255 / 0.02) 45%), color-mix(in srgb, var(--bg) 66%, transparent);
+  box-shadow: var(--glass-shadow);
+}
+
+.lightbox.immersive :is(.lightbox-nav-arrow, .lightbox-video-controls, .comic-read-button, .viewer-notice, .viewer-mode-feedback) {
+  border: 1px solid var(--glass-line);
+  background: var(--float);
+  color: var(--float-text);
+  -webkit-backdrop-filter: var(--float-filter);
+  backdrop-filter: var(--float-filter);
+  box-shadow: inset 0 1px 0 var(--glass-shine), 0 8px 26px rgb(0 0 0 / 0.2);
+}
+
+.lightbox.immersive .lightbox-nav-arrow {
+  width: 44px;
+  height: 44px;
+  border-radius: 50%;
+  /* Often on top of the file, so lighter than the other controls. */
+  background: var(--arrow);
+  -webkit-backdrop-filter: var(--arrow-filter);
+  backdrop-filter: var(--arrow-filter);
+  box-shadow: inset 0 1px 0 var(--glass-shine), 0 4px 16px rgb(0 0 0 / 0.1);
+}
+
+.lightbox.immersive .lightbox-nav-arrow svg {
+  filter: drop-shadow(0 0 3px var(--arrow-halo));
+}
+
+.lightbox.immersive .comic-read-button {
+  border-radius: 999px;
+}
+
+.lightbox.immersive .lightbox-video-controls .video-progress::before {
+  background: color-mix(in srgb, var(--float-text) 26%, transparent);
+}
+
+.lightbox.immersive :is(.lightbox-nav-arrow, .comic-read-button):is(:hover, :focus-visible) {
+  background: var(--float-hover);
+  color: var(--float-text);
+}
+
+/* The background continues the file, so nothing may mark where the file ends. */
+.lightbox.immersive.extended {
+  --glass-tint: color-mix(in srgb, var(--bg) 54%, transparent);
+}
+
+.gooru-theme-booru-light .lightbox.immersive.extended {
+  --glass-tint: rgb(255 255 255 / 0.62);
+}
+
+.lightbox.immersive.extended .viewer-stage :is(.viewer-visual-media, .viewer-image-freeze) {
+  border-radius: 0;
+  filter: none;
+}
+
+/* The background does not follow the animation that opens and closes a comic. */
+.lightbox.immersive.extendable .viewer-stage .viewer-pan-surface {
+  animation: none;
+}
+
+@media (max-width: 820px) {
+  .gooru-theme-default .lightbox.immersive .lightbox-aside {
+    margin: 0 8px 8px;
+  }
+
+  /* Here the buttons are on top of the file. */
+  .gooru-theme-default .lightbox.immersive .lightbox-rail {
+    margin: 0;
+    padding: 2px;
+    background: var(--float);
+    -webkit-backdrop-filter: var(--float-filter);
+    backdrop-filter: var(--float-filter);
+  }
+}
+
+@media (max-width: 660px) {
+  .gooru-theme-booru-style .lightbox.immersive .lightbox-aside {
+    margin: 0 8px 8px;
+  }
+
+  .gooru-theme-booru-style .lightbox.immersive .lightbox-rail {
+    margin: 0;
+    padding: 2px;
+    background: var(--float);
+    -webkit-backdrop-filter: var(--float-filter);
+    backdrop-filter: var(--float-filter);
+  }
+}

@@ -3,6 +3,7 @@
   import Icon from './Icon.svelte';
   import TextDocument from './TextDocument.svelte';
   import VolumeControl from './VolumeControl.svelte';
+  import { cycleImmersiveView } from '$lib/stores/immersiveView';
   import { hasSound } from '$lib/utils/mediaSound';
   import { readViewerSessionPreferences, updateViewerSessionPreferences, type ViewerRotation, type ViewerScaling } from '$lib/state/viewerSessionPreferences';
   import { mediaDuration } from '$lib/utils/format';
@@ -12,6 +13,7 @@
   import { isAnimatedGif, isTextMedia, preserveNativeViewerSize, type ViewerStageMedia } from '$lib/utils/media';
   import { gridThumbnail } from '$lib/utils/gridThumbnails';
   import { pendingViewerFrame, preloadViewerMediaSource, preparedViewerFrame } from '$lib/utils/viewerPreload';
+  import type { ShownPicture } from '$lib/utils/pictureExtension';
   import { recordViewerPresentation, recordViewerRequest } from '$lib/utils/viewerPerformance';
   import { normalizeViewerRotation, pointOnRotated, rotateViewer, stillGeometry, viewerGeometry, viewerMediaStyle, type ViewerConfiguredFitMode, type ViewerFitMode } from '$lib/utils/viewer';
 
@@ -39,7 +41,10 @@
     onComicPageSelect,
     onPresented,
     placeholderSource = '',
-    editor
+    editor,
+    backdrop,
+    isFullscreen = $bindable(false),
+    onPictureChange
   } = $props<{
     file: ViewerStageMedia;
     imageSource: string;
@@ -67,6 +72,11 @@
     placeholderSource?: string;
     /** Takes the place of a text file while it is edited. */
     editor?: Snippet;
+    /** Fills the stage behind the file in fullscreen, where nothing outside of the stage shows. */
+    backdrop?: Snippet;
+    isFullscreen?: boolean;
+    /** What shownPicture returns may have changed. */
+    onPictureChange?: () => void;
   }>();
 
   const initialViewerPreferences = readViewerSessionPreferences({
@@ -91,6 +101,8 @@
   let frameSharp = $state(false);
   // The still fades into the video, which starts with another frame.
   let frameLeaving = $state(false);
+  let picturesShown = $state(0);
+  let pictureRevision = 0;
   let stillTimer: ReturnType<typeof setTimeout> | undefined;
   let leavingTimer: ReturnType<typeof setTimeout> | undefined;
   let connectionLost = $state(false);
@@ -114,9 +126,8 @@
   let rotation = $state<number>(initialViewerPreferences.rotation);
   let fitMode = $state<ViewerFitMode>(initialViewerPreferences.fitMode);
   let scaling = $state<ViewerScaling>(initialViewerPreferences.scaling);
-  let fitModeFeedback = $state('');
-  let fitModeFeedbackTimer: ReturnType<typeof setTimeout> | undefined;
-  let isFullscreen = $state(false);
+  let modeFeedback = $state('');
+  let modeFeedbackTimer: ReturnType<typeof setTimeout> | undefined;
   let keepViewerAfterFullscreenExit = false;
   let stageWidth = $state(0);
   let stageHeight = $state(0);
@@ -134,6 +145,8 @@
   let videoSeekPointerId: number | undefined;
   let videoSeekPlaybackState: { video: HTMLVideoElement; paused: boolean; muted: boolean } | undefined;
   let cursorIdle = $state(false);
+  // The arrow at the side that the pointer is close to.
+  let nearArrow = $state<'prev' | 'next' | undefined>();
   let cursorIdleTimer: ReturnType<typeof setTimeout> | undefined;
   let zoom = $state(1);
   let panX = $state(0);
@@ -239,7 +252,7 @@
       document.removeEventListener('fullscreenchange', syncFullscreen);
       if (playbackControlsTimer) clearTimeout(playbackControlsTimer);
       if (cursorIdleTimer) clearTimeout(cursorIdleTimer);
-      if (fitModeFeedbackTimer) clearTimeout(fitModeFeedbackTimer);
+      if (modeFeedbackTimer) clearTimeout(modeFeedbackTimer);
       if (waitingTimer) clearTimeout(waitingTimer);
       clearTimeout(stillTimer);
       clearTimeout(leavingTimer);
@@ -280,6 +293,31 @@
     return quarterTurn ? { width: height, height: width } : { width, height };
   }
 
+  /** The picture on the screen: null without any, undefined while the last one stands in for the next. */
+  export function shownPicture(): ShownPicture | null | undefined {
+    const held = freezeVisible && !frameLeaving;
+    if (held && !frameLive) return undefined;
+    // Around something that moves, surroundings that look like a part of it are a distraction.
+    if (!stageElement || textShown || mediaError || !rendersAsImage(renderedFile) || isAnimatedGif(renderedFile)) return null;
+    const source = held ? freezeCanvasElement : imageElement;
+    if (!source || geometry.width <= 0 || geometry.height <= 0) return undefined;
+    if (source instanceof HTMLImageElement && !(source.complete && source.naturalWidth > 0 && imageMatchesCurrentSource(source))) return undefined;
+    return {
+      source,
+      revision: pictureRevision,
+      box: source.getBoundingClientRect(),
+      clip: stageElement.getBoundingClientRect(),
+      turns: normalizeViewerRotation(rotation) / 90
+    };
+  }
+
+  $effect(() => {
+    if (!onPictureChange) return;
+    // Everything that moves the picture or puts another one in its place.
+    void [visualStyle, panSurfaceStyle, panX, panY, stageWidth, stageHeight, isFullscreen, freezeVisible, frameLive, frameSharp, frameLeaving, picturesShown, textShown, mediaError, renderedFile, renderedImageSource];
+    untrack(onPictureChange);
+  });
+
   function hideFrame() {
     clearTimeout(leavingTimer);
     frameLeaving = false;
@@ -299,6 +337,7 @@
     canvas.width = picture.pixelWidth;
     canvas.height = picture.pixelHeight;
     context.drawImage(picture.image, 0, 0, canvas.width, canvas.height);
+    pictureRevision += 1;
     intrinsicWidth = picture.width;
     intrinsicHeight = picture.height;
     frameLive = true;
@@ -539,6 +578,8 @@
     const reveal = () => requestAnimationFrame(() => {
       if (generation !== transitionGeneration || !imageMatchesCurrentSource(image)) return;
       presentedGeneration = generation;
+      picturesShown += 1;
+      pictureRevision += 1;
       hideFrame();
       recordViewerPresentation(generation);
       onPresented?.(source);
@@ -702,6 +743,7 @@
     // Too late for a still to help.
     clearTimeout(stillTimer);
     presentedGeneration = generation;
+    picturesShown += 1;
     // A prepared first frame looks like the video itself, which plays already: holding it
     // any longer would make the video stall and then jump.
     if (!frameLive || frameSharp) {
@@ -788,9 +830,11 @@
 
   function handleStagePointerMove(event: PointerEvent) {
     scheduleCursorIdle(event);
-    if (!playbackControlsActive) return;
     const rect = stageElement?.getBoundingClientRect();
     if (!rect) return;
+    const arrowDistance = Math.min(180, Math.max(90, rect.width * 0.15));
+    nearArrow = event.clientX - rect.left <= arrowDistance ? 'prev' : rect.right - event.clientX <= arrowDistance ? 'next' : undefined;
+    if (!playbackControlsActive) return;
     const height = controlsSideways ? rect.width : rect.height;
     const revealDistance = Math.min(160, Math.max(80, height * 0.22));
     if (pointOnRotated(rect, event.clientX, event.clientY, controlsRotation).y >= 1 - revealDistance / height) showPlaybackControls();
@@ -912,17 +956,17 @@
     return 'Actual size';
   }
 
-  function announceFitMode() {
-    fitModeFeedback = fitModeLabel(fitMode);
-    if (fitModeFeedbackTimer) clearTimeout(fitModeFeedbackTimer);
-    fitModeFeedbackTimer = setTimeout(() => { fitModeFeedback = ''; fitModeFeedbackTimer = undefined; }, 1100);
+  function showFeedback(text: string) {
+    modeFeedback = text;
+    if (modeFeedbackTimer) clearTimeout(modeFeedbackTimer);
+    modeFeedbackTimer = setTimeout(() => { modeFeedback = ''; modeFeedbackTimer = undefined; }, 1100);
   }
 
   function setFitMode(mode: ViewerFitMode, announce = false) {
     fitMode = mode;
     updateViewerSessionPreferences({ fitMode });
     resetViewerTransform();
-    if (announce) announceFitMode();
+    if (announce) showFeedback(fitModeLabel(fitMode));
   }
 
   function cycleFitMode() {
@@ -933,9 +977,7 @@
   function toggleScaling() {
     scaling = scaling === 'nearest' ? 'smooth' : 'nearest';
     updateViewerSessionPreferences({ scaling });
-    fitModeFeedback = scaling === 'nearest' ? 'Nearest-neighbor scaling' : 'Smooth scaling';
-    if (fitModeFeedbackTimer) clearTimeout(fitModeFeedbackTimer);
-    fitModeFeedbackTimer = setTimeout(() => { fitModeFeedback = ''; fitModeFeedbackTimer = undefined; }, 1100);
+    showFeedback(scaling === 'nearest' ? 'Nearest-neighbor scaling' : 'Smooth scaling');
   }
 
   function handleViewerWheel(event: WheelEvent) {
@@ -1048,6 +1090,12 @@
 
     const key = event.key.toLowerCase();
     if (editor && key !== 'f') return;
+    if (key === 'i') {
+      event.preventDefault();
+      event.stopPropagation();
+      showFeedback(`Immersive: ${cycleImmersiveView(isFullscreen)}`);
+      return;
+    }
     if (textShown && key !== 'f') {
       // Fitting, scaling and rotating are for pictures. Text scrolls instead.
       if (textDocument?.scrollByKey(event)) {
@@ -1186,7 +1234,8 @@
 
 <!-- Pointer motion only tracks fullscreen cursor idleness; keyboard viewer controls are handled globally. -->
 <!-- svelte-ignore a11y_no_static_element_interactions -->
-<div bind:this={stageElement} class:fullscreen={isFullscreen} class:waiting={waitingForTarget} class:cursor-idle={isFullscreen && cursorIdle} class:comic-reading={comicEntered} class:entering={comicTransition === 'entering'} class:exiting={comicTransition === 'exiting'} class:nearest-scaling={scaling === 'nearest'} class="lightbox-stage viewer-stage" tabindex="-1" aria-busy={waitingForTarget} onpointermove={handleStagePointerMove}>
+<div bind:this={stageElement} class:fullscreen={isFullscreen} class:waiting={waitingForTarget} class:cursor-idle={isFullscreen && cursorIdle} class:comic-reading={comicEntered} class:entering={comicTransition === 'entering'} class:exiting={comicTransition === 'exiting'} class:nearest-scaling={scaling === 'nearest'} class="lightbox-stage viewer-stage" tabindex="-1" aria-busy={waitingForTarget} onpointermove={handleStagePointerMove} onpointerleave={() => (nearArrow = undefined)}>
+  {#if isFullscreen}{@render backdrop?.()}{/if}
   <!-- Drag panning supplements native viewport scrolling; an interactive ARIA role would misdescribe this surface. -->
   <!-- svelte-ignore a11y_no_static_element_interactions -->
   <div
@@ -1318,7 +1367,7 @@
   {:else if navigationError}
     <div class="viewer-notice" role="alert">Can't move to other files: {navigationError}</div>
   {/if}
-  {#if fitModeFeedback}<div class="viewer-mode-feedback" role="status" aria-live="polite">{fitModeFeedback}</div>{/if}
+  {#if modeFeedback}<div class="viewer-mode-feedback" role="status" aria-live="polite">{modeFeedback}</div>{/if}
 
   {#if !editor}
   <div class="viewer-mode-controls" aria-label="Viewer display controls">
@@ -1330,8 +1379,8 @@
     <button type="button" class="viewer-mode-button" class:active={isFullscreen} aria-label="Toggle fullscreen" title="Fullscreen (F)" onclick={(event) => { void toggleFullscreen(); restoreStageFocusAfterPointer(event); }}>F</button>
   </div>
 
-  <button class="lightbox-nav-arrow prev" type="button" title={`Previous ${navigationUnit} (←)`} aria-label={`Previous ${navigationUnit}`} onclick={(event) => { onPrev(); restoreStageFocusAfterPointer(event); }}><Icon name="chev_left" size={20} /></button>
-  <button class="lightbox-nav-arrow next" type="button" title={`Next ${navigationUnit} (→)`} aria-label={`Next ${navigationUnit}`} onclick={(event) => { onNext(); restoreStageFocusAfterPointer(event); }}><Icon name="chev_right" size={20} /></button>
+  <button class="lightbox-nav-arrow prev" class:near={nearArrow === 'prev'} type="button" title={`Previous ${navigationUnit} (←)`} aria-label={`Previous ${navigationUnit}`} onclick={(event) => { onPrev(); restoreStageFocusAfterPointer(event); }}><Icon name="chev_left" size={20} /></button>
+  <button class="lightbox-nav-arrow next" class:near={nearArrow === 'next'} type="button" title={`Next ${navigationUnit} (→)`} aria-label={`Next ${navigationUnit}`} onclick={(event) => { onNext(); restoreStageFocusAfterPointer(event); }}><Icon name="chev_right" size={20} /></button>
   {/if}
 </div>
 

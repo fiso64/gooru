@@ -1,13 +1,19 @@
 # CI layout
 
 The default pull-request gate is [CI](workflows/ci.yml). Go tests/build and
-frontend type checks, unit tests, a production build, CSP validation and ordinary
-Playwright browser regressions run on same-repository PRs and pushes to
-`develop`. The root-selection browser integration test also runs against a
-freshly initialized Go server. The community workflow uses GitHub-hosted runners
-and executes the same automatically discovered frontend regression suite for
-external PRs without granting repository write credentials or using self-hosted
+frontend type checks, unit tests, a production build, CSP validation and
+ordinary Playwright browser regressions run on same-repository PRs and pushes
+to `develop`. The root-selection browser integration test also runs against a
+freshly initialized Go server. The community workflow executes the same
+automatically discovered frontend regression suite for external PRs without
+granting repository write credentials. All of these run on GitHub-hosted
 runners.
+
+`Go as packaged` repeats the tests of the server and the commands with the
+`govips` tag and Ubuntu's libvips, because the packages use libvips and the
+plain tests do not. It also installs ffmpeg and strace: without them, tests
+that look for leaks in protected mode are skipped. The community workflow does
+not do this.
 
 ## Browser test discovery and test tiers
 
@@ -21,8 +27,7 @@ CI builds the frontend once, checks its CSP, and passes
 `GOORU_E2E_PREBUILT=1` to Playwright to use that built output. A standalone
 local `npm run test:e2e` still builds before starting the preview server. To
 test an existing build locally, run `npm run build` first and explicitly set
-`GOORU_E2E_PREBUILT=1`. CI chooses a free preview port via
-`GOORU_E2E_PORT` because the self-hosted runners share loopback ports.
+`GOORU_E2E_PREBUILT=1`. Set `GOORU_E2E_PORT` if the preview port is taken.
 
 ```sh
 cd frontend
@@ -66,8 +71,8 @@ required, and the release/version validation remains comprehensive. Packaging
 workflows can always be run explicitly when an application change needs
 distribution-specific coverage.
 
-**Branch protection:** Treat the always-triggered `CI / Go` and
-`CI / Frontend` jobs as PR gates. Path-filtered or event-specific packaging
+**Branch protection:** Treat the always-triggered `CI / Go`,
+`CI / Go as packaged` and `CI / Frontend` jobs as PR gates. Path-filtered or event-specific packaging
 workflows can legitimately be absent on unrelated PRs; do not add their job
 names as unconditionally required checks without an always-running aggregate
 gate.

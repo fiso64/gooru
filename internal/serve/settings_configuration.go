@@ -51,6 +51,8 @@ type SettingsStore interface {
 // ErrSettingsConfigOnly reports a change that the settings policy forbids.
 var ErrSettingsConfigOnly = errors.New("settings can only be changed in the config file (server.settings_policy is config_only)")
 
+var errFoldersLocked = errors.New("while encryption is on, upload folders can only be added, moved or removed in the config file")
+
 // SettingError reports a change that was refused.
 type SettingError struct {
 	Name string
@@ -174,7 +176,7 @@ func (c *Configuration) applyStored(values map[string]string, key []byte) (Confi
 
 // checkEncryptionTransition refuses to turn encryption on while the config file
 // and the web interface name different upload folders. In protected mode the
-// file's folders are used, so the others would stay unencrypted unnoticed.
+// file's paths are used, so the others would stay unencrypted unnoticed.
 func (c *Configuration) checkEncryptionTransition(cfg Config, stored StoredSettings, key []byte) error {
 	raw, isStored := c.stored[uploadTargetsSetting]
 	if !cfg.Encryption.Enabled || stored.DatabaseEncrypted || !isStored || !c.setInFile(uploadTargetsSetting) || cfg.Server.SettingsPolicy != SettingsPreferUI {
@@ -203,7 +205,26 @@ func (c *Configuration) setInFile(name string) bool {
 
 // fileWins reports whether the config file's value is used over a stored one.
 func (c *Configuration) fileWins(name string, policy string) bool {
-	return c.setInFile(name) && (policy == SettingsPreferConfig || name == uploadTargetsSetting && c.protectedStorage)
+	return c.setInFile(name) && policy == SettingsPreferConfig
+}
+
+// withFolderDetails returns the folders with everything but their paths taken
+// from the stored folders of the same ID.
+func withFolderDetails(folders []UploadTarget, stored string) ([]UploadTarget, error) {
+	var details []UploadTarget
+	if err := json.Unmarshal([]byte(stored), &details); err != nil {
+		return nil, err
+	}
+	result := slices.Clone(folders)
+	for i, folder := range result {
+		for _, detail := range details {
+			if strings.TrimSpace(detail.ID) == strings.TrimSpace(folder.ID) {
+				detail.Path = folder.Path
+				result[i] = detail
+			}
+		}
+	}
+	return result, nil
 }
 
 // bind resolves the file with the given stored settings. Without a key, the one
@@ -215,6 +236,13 @@ func (c *Configuration) bind(stored map[string]string, key []byte) (Config, bool
 		if !c.fileWins(name, policy) {
 			effective[name] = value
 		}
+	}
+	// In protected mode the file decides which folders there are, as these are
+	// the encrypted ones. Stored settings only add the details.
+	folderDetails := ""
+	if c.protectedStorage && c.setInFile(uploadTargetsSetting) {
+		folderDetails = effective[uploadTargetsSetting]
+		delete(effective, uploadTargetsSetting)
 	}
 	data := c.file
 	if len(effective) > 0 {
@@ -231,6 +259,13 @@ func (c *Configuration) bind(stored map[string]string, key []byte) (Config, bool
 		if err := decoder.Decode(&cfg); err != nil {
 			return Config{}, false, fmt.Errorf("parse config %q: %w", c.path, err)
 		}
+	}
+	if folderDetails != "" {
+		folders, err := withFolderDetails(cfg.Uploads.Targets, folderDetails)
+		if err != nil {
+			return Config{}, false, fmt.Errorf("read stored upload folders: %w", err)
+		}
+		cfg.Uploads.Targets = folders
 	}
 	if c.overrides.Listen != "" {
 		cfg.Server.Listen = c.overrides.Listen
@@ -315,6 +350,9 @@ func (c *Configuration) Update(changes []SettingChange) error {
 		if err != nil {
 			return &SettingError{Name: change.Name, Err: err}
 		}
+		if change.Name == uploadTargetsSetting && c.protectedStorage && !sameUploadRoots(c.resolved.Uploads.Targets, value.([]UploadTarget)) {
+			return &SettingError{Name: change.Name, Err: errFoldersLocked, Locked: true}
+		}
 		encoded, err := json.Marshal(value)
 		if err != nil {
 			return &SettingError{Name: change.Name, Err: err}
@@ -335,6 +373,11 @@ func (c *Configuration) Update(changes []SettingChange) error {
 			name = changes[0].Name
 		}
 		return &SettingError{Name: name, Err: err}
+	}
+	// Removing an upload folder would leave its encrypted files unreadable, and
+	// adding one would encrypt files already registered there.
+	if c.protectedStorage && !sameUploadRoots(c.resolved.Uploads.Targets, resolved.Uploads.Targets) {
+		return &SettingError{Name: uploadTargetsSetting, Err: errFoldersLocked, Locked: true}
 	}
 	if automatic {
 		if err := resolved.prepareAutomaticUploads(c.path); err != nil {

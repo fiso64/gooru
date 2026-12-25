@@ -1996,6 +1996,9 @@ components:
           type: string
           enum: [file_only, policy, configured, encryption]
           description: Why the setting cannot be changed here. Absent when it can.
+        folders_locked:
+          type: boolean
+          description: Set while encryption is on. Upload folders can be changed here, but not added, moved or removed.
         restart_required: { type: boolean }
     SettingsUpdateRequest:
       type: object

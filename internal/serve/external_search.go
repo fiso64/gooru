@@ -266,7 +266,7 @@ func (s *Server) handleSearchHandoff(w http.ResponseWriter, r *http.Request, pub
 		return
 	}
 
-	base, version := "/api/v1/files/"+url.PathEscape(publicID), "?v="+contentVersion(file)
+	base, version := "/api/v1/files/"+url.PathEscape(publicID), "?v="+s.media.contentVersion(file)
 	sources := []string{base + "/thumbnail" + version}
 	// With previews off, the preview address leads to the original file.
 	if rawPage := r.URL.Query().Get("page"); rawPage != "" {

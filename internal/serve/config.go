@@ -126,6 +126,9 @@ type UIConfig struct {
 	CustomLinks              []CustomLink `yaml:"custom_links"`
 	LoadFullMediaByDefault   bool         `yaml:"load_full_media_by_default"`
 	FullscreenMediaByDefault bool         `yaml:"fullscreen_media_by_default"`
+	ImmersiveViewer          bool         `yaml:"immersive_viewer"`
+	ImmersiveFullscreen      bool         `yaml:"immersive_fullscreen"`
+	ImmersiveBackground      string       `yaml:"immersive_background"`
 	HoverPlayVideos          bool         `yaml:"hover_play_videos"`
 	HoverPlayGIFs            bool         `yaml:"hover_play_gifs"`
 	ViewerFitMode            string       `yaml:"viewer_fit_mode"`
@@ -196,6 +199,8 @@ func DefaultConfig(dbPath string) Config {
 			GridType:               DefaultGridType,
 			ViewerFitMode:          "fit_window",
 			ViewerActualSizeFitCap: true,
+			ImmersiveFullscreen:    true,
+			ImmersiveBackground:    "extend",
 			ViewerScaling:          "smooth",
 			PaginationMode:         DefaultPaginationMode,
 			ItemsPerPage:           DefaultItemsPerPage,
@@ -507,6 +512,13 @@ func (cfg *Config) Validate() error {
 	case "fit_window", "fit_down_only", "original_size_if_fit", "actual":
 	default:
 		errs = append(errs, errors.New("ui.viewer_fit_mode must be one of: fit_window, fit_down_only, original_size_if_fit, actual"))
+	}
+	cfg.UI.ImmersiveBackground = strings.ToLower(strings.TrimSpace(cfg.UI.ImmersiveBackground))
+	if cfg.UI.ImmersiveBackground == "" {
+		cfg.UI.ImmersiveBackground = "extend"
+	}
+	if cfg.UI.ImmersiveBackground != "extend" && cfg.UI.ImmersiveBackground != "blur" && cfg.UI.ImmersiveBackground != "blur_more" {
+		errs = append(errs, errors.New("ui.immersive_background must be one of: extend, blur, blur_more"))
 	}
 	cfg.UI.ViewerScaling = strings.ToLower(strings.TrimSpace(cfg.UI.ViewerScaling))
 	if cfg.UI.ViewerScaling == "" {

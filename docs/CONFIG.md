@@ -32,7 +32,7 @@ Most changes apply at once. Adding, removing or moving an upload folder applies 
 
 The config file must be valid by itself. A stored setting that is no longer valid, for example after an upgrade, is skipped with a warning in the log and does not keep Gooru from starting. If a stored setting causes trouble, start with `settings_policy: config_only` to ignore all of them.
 
-While encryption is on, `uploads.targets` can only be changed in the config file, because these folders decide which files are encrypted. If the file sets it, the file wins under every policy. Turning encryption on is refused while the file and the Settings page name different upload folders.
+While encryption is on, upload folders can only be added, moved or removed in the config file, because they decide which files are encrypted. If the file sets `uploads.targets`, its folders and paths are used under every policy. The name, default tags and added time of a folder can still be changed on the Settings page. Turning encryption on is refused while the file and the Settings page name different upload folders.
 
 Administrators can choose any folder the Gooru process can write to as an upload folder. Use `prefer_config` with `uploads.targets` set, or `config_only`, if they should not be able to.
 
@@ -175,6 +175,9 @@ Tool paths may be executable names resolved through `PATH` or explicit paths app
 | `ui.viewer_scaling` | `smooth` | Browser-side image interpolation: `smooth` uses normal browser filtering and `nearest` uses nearest-neighbor/pixelated scaling. Press `S` in the viewer to toggle it for the current browser session. |
 | `ui.load_full_media_by_default` | `false` | Start image viewers on the original/full media instead of the derived preview when an original is available. The viewer button remains available to switch back to the preview for the current viewer session. |
 | `ui.fullscreen_media_by_default` | `false` | Request browser fullscreen for the media viewer whenever a file is opened. Browsers may deny fullscreen when the opening interaction does not provide user activation; the viewer remains usable normally in that case. |
+| `ui.immersive_viewer` | `false` | Fill the viewer with a background made from the open file, and show its panels and controls as glass. Files without a picture get a plain background. Press `I` in the viewer to switch between the backgrounds and off for the current browser session. |
+| `ui.immersive_background` | `extend` | Background of the immersive viewer: `extend` continues pictures beyond their edges, `blur` fills it with a lightly blurred copy that lines up with the picture, and `blur_more` with a heavily blurred one. Videos and animated GIFs always get `blur_more`. `extend` and `blur` need WebGL 2 and fall back to `blur_more` without it. |
+| `ui.immersive_fullscreen` | `true` | Use the immersive viewer in fullscreen too. When disabled, fullscreen has a black background and the usual controls. Has no effect unless `ui.immersive_viewer` is enabled. |
 | `ui.hover_play_videos` | `false` | Play muted, inline, looping video previews after the grid hover dwell. Playback stops when the pointer leaves, is limited to near-viewport media, and is disabled when the browser requests reduced motion. |
 | `ui.hover_play_gifs` | `true` | Play animated GIF previews after the grid hover dwell. Playback stops when the pointer leaves, is limited to near-viewport media, and is disabled when the browser requests reduced motion. |
 
@@ -265,6 +268,9 @@ ui:
   viewer_scaling: smooth
   load_full_media_by_default: false
   fullscreen_media_by_default: false
+  immersive_viewer: false
+  immersive_background: extend
+  immersive_fullscreen: true
   hover_play_videos: false
   hover_play_gifs: true
 ```

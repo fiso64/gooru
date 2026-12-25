@@ -250,33 +250,49 @@ func TestUploadFolderChangesWaitForRestartAndDetailsDoNot(t *testing.T) {
 	}
 }
 
-func TestEncryptedUploadFoldersBelongToTheConfigFile(t *testing.T) {
+func TestEncryptionLocksUploadFoldersButNotTheirDetails(t *testing.T) {
 	storedTargets := `[{"id":"main","name":"Stored","path":"$DIR/stored"}]`
-	t.Run("file wins while the database is encrypted", func(t *testing.T) {
+	t.Run("paths come from the file and details from the settings", func(t *testing.T) {
 		// Also with encryption.enabled off: this is the run that decrypts.
 		c, cfg, _, err := testConfiguration(t, "", StoredSettings{DatabaseEncrypted: true, Values: map[string]string{uploadTargetsSetting: storedTargets}})
 		if err != nil {
 			t.Fatal(err)
 		}
-		if filepath.Base(cfg.Uploads.Targets[0].Path) != "uploads" {
+		if len(cfg.Uploads.Targets) != 1 || filepath.Base(cfg.Uploads.Targets[0].Path) != "uploads" || cfg.Uploads.Targets[0].Name != "Stored" {
 			t.Fatalf("targets = %+v", cfg.Uploads.Targets)
 		}
-		if got := described(t, c, uploadTargetsSetting); got.Locked != lockEncryption || got.Source != "file" {
+		if got := described(t, c, uploadTargetsSetting); got.Locked != "" || !got.FoldersLocked {
 			t.Fatalf("setting = %+v", got)
 		}
-		for _, attempt := range []SettingChange{{Name: uploadTargetsSetting, Unset: true}, {Name: uploadTargetsSetting, Value: json.RawMessage("[]")}} {
-			if err := c.Update([]SettingChange{attempt}); err == nil {
-				t.Fatalf("accepted %+v", attempt)
-			}
+		checkFolderDetails(t, c)
+		// The file has the same folders, so only the details go back.
+		if err := c.Update([]SettingChange{{Name: uploadTargetsSetting, Unset: true}}); err != nil {
+			t.Fatal(err)
+		}
+		if got := c.running.Uploads.Targets[0]; got.Name != "Main" || got.AddedAtStrategy != "queue" || len(got.DefaultTags) != 0 {
+			t.Fatalf("folder after reset = %+v", got)
 		}
 	})
 	t.Run("stored folders stay in use when the file sets none", func(t *testing.T) {
-		_, cfg, _, err := testConfiguration(t, "uploads: {enabled: false}\n", StoredSettings{DatabaseEncrypted: true, Values: map[string]string{uploadTargetsSetting: storedTargets}})
+		c, cfg, _, err := testConfiguration(t, "uploads: {enabled: false}\n", StoredSettings{DatabaseEncrypted: true, Values: map[string]string{uploadTargetsSetting: storedTargets}})
 		if err != nil {
 			t.Fatal(err)
 		}
 		if len(cfg.Uploads.Targets) != 1 || cfg.Uploads.Targets[0].Name != "Stored" {
 			t.Fatalf("targets = %+v", cfg.Uploads.Targets)
+		}
+		checkFolderDetails(t, c)
+		if err := c.Update([]SettingChange{{Name: uploadTargetsSetting, Unset: true}}); err == nil {
+			t.Fatal("a reset removed the folder")
+		}
+	})
+	t.Run("the config file still wins under prefer_config", func(t *testing.T) {
+		c, cfg, _, err := testConfiguration(t, "server: {settings_policy: prefer_config}\n", StoredSettings{DatabaseEncrypted: true, Values: map[string]string{uploadTargetsSetting: storedTargets}})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got := described(t, c, uploadTargetsSetting); cfg.Uploads.Targets[0].Name != "Main" || got.Locked != lockConfigured || got.FoldersLocked {
+			t.Fatalf("targets = %+v, setting = %+v", cfg.Uploads.Targets, got)
 		}
 	})
 	t.Run("turning encryption on refuses differing folders", func(t *testing.T) {
@@ -286,6 +302,39 @@ func TestEncryptedUploadFoldersBelongToTheConfigFile(t *testing.T) {
 			t.Fatalf("error = %v", err)
 		}
 	})
+}
+
+// checkFolderDetails changes the details of the only folder, and tries to change more.
+func checkFolderDetails(t *testing.T, c *Configuration) {
+	t.Helper()
+	update := func(folders ...UploadTarget) error {
+		data, err := json.Marshal(folders)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return c.Update(change(uploadTargetsSetting, string(data)))
+	}
+	folder := c.running.Uploads.Targets[0]
+	folder.Name, folder.AddedAtStrategy, folder.DefaultTags = "Renamed", "modtime", []string{"inbox"}
+	if err := update(folder); err != nil {
+		t.Fatal(err)
+	}
+	if got := c.running.Uploads.Targets; !reflect.DeepEqual(got, []UploadTarget{folder}) || c.Describe().RestartRequired {
+		t.Fatalf("folders = %+v, want %+v without a restart", got, folder)
+	}
+	moved, renamed, added := folder, folder, folder
+	moved.Path += "-moved"
+	renamed.ID = "renamed"
+	added.ID, added.Path = "added", added.Path+"-added"
+	for name, folders := range map[string][]UploadTarget{"moved": {moved}, "other ID": {renamed}, "added": {folder, added}, "removed": {}} {
+		var refused *SettingError
+		if err := update(folders...); !errors.As(err, &refused) || !refused.Locked {
+			t.Fatalf("%s: error = %v", name, err)
+		}
+	}
+	if got := c.running.Uploads.Targets; !reflect.DeepEqual(got, []UploadTarget{folder}) {
+		t.Fatalf("refused changes were applied: %+v", got)
+	}
 }
 
 func TestMergeKeepsAnchorsAndPlainScalars(t *testing.T) {

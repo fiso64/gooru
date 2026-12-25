@@ -18,13 +18,17 @@ concurrency:
 
 jobs:
   portable:
-    runs-on: [self-hosted, gooru]
+    runs-on: ubuntu-24.04
     env:
       GOTOOLCHAIN: local
     steps:
       - uses: actions/checkout@v4
         with:
           fetch-depth: 0
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+          cache: true
       - uses: actions/setup-node@v4
         with:
           node-version: 24
@@ -38,12 +42,12 @@ jobs:
           version="$(tr -d '\n' < VERSION)"
           [[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]
           [[ "$GITHUB_REF_NAME" == "candidate/v$version" ]]
-          [[ "$(nix eval --impure --json --expr 'import ./nix/build-channel.nix')" == "false" ]]
+          [[ "$(tail -1 nix/build-channel.nix)" == false ]]
           node scripts/release-notes.mjs > /dev/null
       - name: Build frontend
         working-directory: frontend
         run: |
-          npm ci --prefer-offline --no-audit
+          npm ci --no-audit
           npm run build
       - name: Build all three portable release archives
         shell: bash
@@ -145,15 +149,13 @@ jobs:
       matrix:
         include:
           - system: x86_64-linux
-            runner: [self-hosted, gooru]
+            runner: ubuntu-24.04
           - system: aarch64-linux
             runner: ubuntu-24.04-arm
     runs-on: ${{ matrix.runner }}
     steps:
       - uses: actions/checkout@v4
-      - name: Install Nix on native arm64
-        if: matrix.system == 'aarch64-linux'
-        uses: cachix/install-nix-action@v31
+      - uses: cachix/install-nix-action@v31
       - name: Resolve Cachix CLI from pinned nixpkgs
         if: github.event_name == 'push'
         id: cachix-cli
@@ -191,7 +193,7 @@ jobs:
 
   assemble:
     needs: [portable, deb, nix]
-    runs-on: [self-hosted, gooru]
+    runs-on: ubuntu-24.04
     permissions:
       contents: write
     steps:

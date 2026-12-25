@@ -4,12 +4,14 @@
   import PreviewDialog from './PreviewDialog.svelte';
   import ViewerSidebar from './ViewerSidebar.svelte';
   import ViewerStage from './ViewerStage.svelte';
+  import ViewerSurroundings from './ViewerSurroundings.svelte';
   import { ApiClient } from '$lib/api/client';
   import type { FileItem } from '$lib/api/types';
   import { urlImportContentURL } from '$lib/api/urlImports';
   import { heldURLImportID } from '$lib/state/uploadItems';
   import { authState } from '$lib/stores/auth';
   import { runtimeConfig } from '$lib/stores/runtimeConfig';
+  import { continuesPicture, immersiveView, lookIn } from '$lib/stores/immersiveView';
   import type { UploadItem } from '$lib/state/uploadItems';
   import { uploadItemHasLocalViewer, uploadViewerNeighborIndex, type UploadViewerScope } from '$lib/state/uploadViewer';
   import { errorMessage, formatBytes, parseTags } from '$lib/utils/format';
@@ -46,6 +48,13 @@
   }>();
 
   let dialogElement = $state<HTMLDivElement | undefined>();
+  let fullscreen = $state(false);
+  const look = $derived(lookIn($immersiveView, fullscreen));
+  const immersive = $derived(look !== 'off');
+  const extendable = $derived(continuesPicture(look));
+  let extensionShown = $state(false);
+  let pictureVersion = $state(0);
+  let stage = $state<ViewerStage | undefined>();
   let localURL = $state('');
   let remoteFile = $state<FileItem | undefined>();
   let remoteLoading = $state(false);
@@ -311,6 +320,9 @@
   <div
     bind:this={dialogElement}
     class="lightbox upload-viewer-backdrop"
+    class:immersive
+    class:extendable
+    class:extended={extendable && extensionShown}
     role="dialog"
     aria-modal="true"
     aria-labelledby="upload-viewer-title"
@@ -318,6 +330,12 @@
     onclick={(event) => { if (event.target === event.currentTarget) onClose(); }}
     onkeydown={handleBackdropKeydown}
   >
+    {#snippet surroundings(inStage: boolean)}
+      <ViewerSurroundings file={localMedia} source={localMedia?.media_kind === 'photo' || localMedia?.media_kind === 'gif' ? imageSource : ''} {look} {inStage} {fullscreen} picture={() => stage?.shownPicture()} {pictureVersion} bind:extended={extensionShown} />
+    {/snippet}
+    {#snippet backdrop()}{@render surroundings(true)}{/snippet}
+    {#if $immersiveView.look !== 'off'}{@render surroundings(false)}{/if}
+
     <ViewerSidebar
       titleID="upload-viewer-title"
       eyebrow={`${scope === 'staged' ? 'Staged' : 'Queue'} · ${kindLabel}`}
@@ -342,6 +360,7 @@
     <section class="lightbox-stage upload-viewer-stage-wrap">
       {#if localMedia}
         <ViewerStage
+          bind:this={stage}
           file={localMedia}
           {imageSource}
           initialFitMode={$runtimeConfig.viewerFitMode}
@@ -351,6 +370,9 @@
           onNext={() => move(1)}
           keyboardNavigation
           onFullscreenExit={onClose}
+          backdrop={immersive ? backdrop : undefined}
+          bind:isFullscreen={fullscreen}
+          onPictureChange={extendable ? () => (pictureVersion += 1) : undefined}
         />
       {:else if remoteLoading}
         <div class="upload-viewer-message" role="status">Loading imported media…</div>

@@ -25,6 +25,9 @@ export type RuntimeConfig = {
   capabilities: string[];
   loadFullMediaByDefault: boolean;
   fullscreenMediaByDefault: boolean;
+  immersiveViewer: boolean;
+  immersiveFullscreen: boolean;
+  immersiveBackground: 'extend' | 'blur' | 'blur_more';
   hoverPlayVideos: boolean;
   hoverPlayGifs: boolean;
   viewerFitMode: ViewerConfiguredFitMode;
@@ -79,6 +82,9 @@ export const runtimeConfig = writable<RuntimeConfig>({
   capabilities: [runtimeCapability.previewImages],
   loadFullMediaByDefault: false,
   fullscreenMediaByDefault: false,
+  immersiveViewer: false,
+  immersiveFullscreen: true,
+  immersiveBackground: 'extend',
   hoverPlayVideos: true,
   hoverPlayGifs: true,
   viewerFitMode: 'fit_window',

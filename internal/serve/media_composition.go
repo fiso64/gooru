@@ -1,6 +1,11 @@
 package serve
 
-import "gooru.local/internal/filesource"
+import (
+	"crypto/rand"
+
+	"gooru.local/internal/filesource"
+	"gooru.local/internal/securekey"
+)
 
 // newComposedMediaServiceFromConfig is the server composition boundary for
 // logical media access. Raw encryption key material is consumed here to build
@@ -26,6 +31,7 @@ func newComposedMediaService(cfg Config, resolver *filesource.Resolver, resolver
 	runtimeCfg := cfg
 	runtimeCfg.Encryption.Key = nil
 	return &MediaService{
+		versionKey:                 newVersionKey(cfg),
 		cfg:                        runtimeCfg,
 		thumbnailer:                NewMediaThumbnailer(runtimeCfg),
 		thumbnailGeneration:        thumbnailGeneration,
@@ -36,4 +42,18 @@ func newComposedMediaService(cfg Config, resolver *filesource.Resolver, resolver
 		derivativeStoreErr:         storeErr,
 		generationSlots:            newGenerationSlots(derivativeGenerationLimit()),
 	}
+}
+
+// newVersionKey derives a key that is good for nothing but contentVersion, so
+// media feature code still never sees the one that content is encrypted with.
+func newVersionKey(cfg Config) []byte {
+	if !cfg.Encryption.Enabled {
+		return nil
+	}
+	key, err := securekey.Derive(cfg.Encryption.Key, "gooru/content-version/v1")
+	if err != nil {
+		// Never a version that can be guessed. This one changes with each start.
+		_, _ = rand.Read(key[:])
+	}
+	return key[:]
 }

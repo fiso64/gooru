@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { bytesToMebibytes, choiceLabel, configValue, mebibytesToBytes, parseInteger, readableSetting, uploadFolderID } from './settings';
+import { bytesToMebibytes, choiceLabel, configValue, mebibytesToBytes, parseInteger, readableSetting, sameFolders, uploadFolderID } from './settings';
 
 describe('settings values', () => {
   it('labels choices', () => {
@@ -33,5 +33,14 @@ describe('settings values', () => {
     expect(uploadFolderID('Été Photos!', [])).toBe('ete-photos');
     expect(uploadFolderID('Inbox', ['inbox', 'inbox-2'])).toBe('inbox-3');
     expect(uploadFolderID('写真', [])).toBe('folder');
+  });
+});
+
+describe('sameFolders', () => {
+  const folder = { id: 'main', name: 'Main', path: '/srv/main', added_at_strategy: 'queue', default_tags: null };
+  it('compares only which folders there are', () => {
+    expect(sameFolders([folder], [{ ...folder, name: 'Inbox', default_tags: ['new'] }])).toBe(true);
+    expect(sameFolders([folder], [{ ...folder, path: '/srv/other' }])).toBe(false);
+    expect(sameFolders([folder], [])).toBe(false);
   });
 });

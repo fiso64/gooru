@@ -4,6 +4,24 @@
 
 ## [Unreleased]
 
+## [0.4.0]
+
+### Added
+
+- **Immersive viewer** under Settings, in **Viewer**, fills the window around a file and has glass panels and controls. It is off by default. **Immersive background** continues the picture beyond its edges or shows a blurred copy of it, and **Immersive fullscreen** sets whether fullscreen looks the same or stays black. `i` in the viewer switches between the backgrounds and off.
+
+### Changed
+
+- The arrows in the viewer only show when the pointer is close to that side.
+- In protected mode, the name, default tags and added time of upload folders can be changed under Settings. Adding, moving and removing folders still needs the config file.
+- In protected mode, formats that only ImageMagick can read, such as ICO and PSD, no longer get a thumbnail, because it can write decrypted pictures to temporary files.
+- On NixOS, instances in protected mode no longer use swap, which would put decrypted media on disk. The encryption document says how to do the same on Debian and Ubuntu.
+
+### Fixed
+
+- In protected mode, a crash of Gooru or ffmpeg no longer lets the system save decrypted media to disk (not on Windows).
+- BMP pictures get thumbnails in the portable builds.
+
 ## [0.3.0]
 
 ### Added
