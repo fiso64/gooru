@@ -13,7 +13,7 @@ concurrency:
 jobs:
   smoke:
     name: Mixed-media upload/delete smoke
-    runs-on: [self-hosted, gooru]
+    runs-on: ubuntu-24.04
     timeout-minutes: 90
     env:
       GOTOOLCHAIN: local
@@ -21,6 +21,10 @@ jobs:
       GOORU_SMOKE_TIMEOUT_MS: '2700000'
     steps:
       - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+          cache: true
 
       - uses: actions/setup-node@v4
         with:
@@ -64,31 +68,26 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          command -v nix >/dev/null || { echo "nix is required on the self-hosted runner" >&2; exit 1; }
-          python_out="$(nix build --no-link --print-out-paths nixpkgs#python3)"
-          pillow_out="$(nix build --no-link --print-out-paths nixpkgs#python3Packages.pillow)"
-          ffmpeg_out="$(nix build --no-link --print-out-paths nixpkgs#ffmpeg)"
-          pillow_site="$(find "$pillow_out/lib" -type d -name site-packages -print -quit)"
-          [[ -n "$pillow_site" ]] || { echo "Pillow site-packages directory not found" >&2; exit 1; }
+          sudo apt-get update
+          sudo apt-get install -y ffmpeg python3-pil
           for count in 200 400 800; do
-            PATH="$ffmpeg_out/bin:$PATH" PYTHONPATH="$pillow_site" \
-              "$python_out/bin/python3" scripts/e2e/generate_smoke_dataset.py \
-                --count "$count" \
-                --output "$HOME/.cache/gooru/e2e-smoke/v1-$count"
+            /usr/bin/python3 scripts/e2e/generate_smoke_dataset.py \
+              --count "$count" \
+              --output "$HOME/.cache/gooru/e2e-smoke/v1-$count"
           done
 
       - name: Build frontend and daemon
         shell: bash
         run: |
           set -euo pipefail
-          npm --prefix frontend ci --prefer-offline --no-audit
+          npm --prefix frontend ci --no-audit
           npm --prefix frontend run build
           mkdir -p .e2e/bin
           go build -o .e2e/bin/gooru ./cmd/gooru
 
       - name: Install Chromium
         working-directory: frontend
-        run: npx playwright install chromium
+        run: npx playwright install --with-deps chromium
 
       - name: Smoke 200 files
         id: smoke200
