@@ -65,6 +65,8 @@ Arbitrary external or indexed library files are intentionally not rewritten or e
 
 The managed-file format protects file contents, not filesystem metadata. Files under upload targets are stored under random names, and cached thumbnails under names that cannot be computed without the key. Protected mode does not hide how many files there are, their approximate sizes, or filesystem timestamps, and it does not change the names of files outside of upload targets. It also does not encrypt unrelated files elsewhere on the host.
 
+Gooru does not control what the system does with its memory. While it runs, the key and decrypted media are in memory, and the system can write them to disk: a part of them to swap when memory runs low, and everything when the computer hibernates. The same goes for the programs Gooru starts, and for a virtual machine that is suspended or saved with its memory. If that matters to you, encrypt swap, including the space used for hibernation, or turn both off. Swap that is only compressed memory (zram) without a backing device never reaches the disk.
+
 Enabling encryption is not secure erasure. Previous plaintext copies can remain in old backups, filesystem snapshots/history, externally managed caches, browser traces, or other copies made before protected mode was enabled. Review those separately when the threat model requires it.
 
 ## Browser and request privacy
