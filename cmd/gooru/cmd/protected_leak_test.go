@@ -18,6 +18,7 @@ import (
 	"path/filepath"
 	"regexp"
 	goruntime "runtime"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -449,9 +450,12 @@ func checkInherited(t *testing.T, calls string) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		if len(open) > 0 {
+		files := slices.DeleteFunc(strings.Split(strings.TrimSpace(string(open)), "\n"), func(file string) bool {
+			return file == "" || slices.Contains(openAtStart, file)
+		})
+		if len(files) > 0 {
 			failed[program] = true
-			t.Errorf("%s can use files that Gooru has open:\n%s", program, open)
+			t.Errorf("%s can use files that Gooru has open:\n%s", program, strings.Join(files, "\n"))
 		}
 	}
 }

@@ -32,11 +32,16 @@ import (
 
 const helperCallsEnv = "LEAK_TEST_HELPER_CALLS"
 
+// openAtStart is what whoever runs the tests left open for them, as GitHub does.
+// Programs that Gooru starts get it too, but not from Gooru.
+var openAtStart []string
+
 // TestMain lets the test binary stand in for the smart search model: the server
 // starts its own program for that, which is this one here.
 func TestMain(m *testing.M) {
 	calls := os.Getenv(helperCallsEnv)
 	if calls == "" || len(os.Args) < 2 || os.Args[1] != smartsearch.Command {
+		openAtStart = openFiles()
 		os.Exit(m.Run())
 	}
 	if err := os.WriteFile(filepath.Join(calls, fmt.Sprintf("helper.%d.args", os.Getpid())), []byte(strings.Join(os.Args[1:], "\n")), 0o600); err != nil {
@@ -69,19 +74,25 @@ func noteInherited(path string) error {
 	if err != nil {
 		return nil // not Linux
 	}
-	var open strings.Builder
-	entries, err := os.ReadDir("/proc/self/fd")
-	if err != nil {
-		return err
-	}
+	open := strings.Join(openFiles(), "\n")
+	return errors.Join(os.WriteFile(path+".limits", limits, 0o600), os.WriteFile(path+".open", []byte(open), 0o600))
+}
+
+// openFiles lists what this process has open, apart from its input and output
+// and what Go opens for itself. It is empty where the system does not tell.
+func openFiles() []string {
+	var open []string
+	entries, _ := os.ReadDir("/proc/self/fd")
 	for _, entry := range entries {
 		target, err := os.Readlink("/proc/self/fd/" + entry.Name())
-		// Go opens some of its own, none of which are files.
-		if err == nil && !slices.Contains([]string{"0", "1", "2"}, entry.Name()) && !strings.HasPrefix(target, "anon_inode:") && !strings.HasPrefix(target, "/proc/") && !strings.HasPrefix(target, "/sys/") {
-			fmt.Fprintln(&open, target)
+		if err != nil || slices.Contains([]string{"0", "1", "2"}, entry.Name()) {
+			continue
+		}
+		if !strings.HasPrefix(target, "anon_inode:") && !strings.HasPrefix(target, "/proc/") && !strings.HasPrefix(target, "/sys/") {
+			open = append(open, target)
 		}
 	}
-	return errors.Join(os.WriteFile(path+".limits", limits, 0o600), os.WriteFile(path+".open", []byte(open.String()), 0o600))
+	return open
 }
 
 // compareLibrary is what goes into a library. Two of them only differ in what

@@ -83,7 +83,9 @@ cleanup() {
 }
 trap cleanup EXIT
 
-if ! GOORU_ADMIN_PASSWORD="$GOORU_SMOKE_PASSWORD" \
+if ! "$GITHUB_WORKSPACE/.e2e/bin/gooru" --config "$config" init --hashing-strategy partial; then
+  stage_status=1
+elif ! GOORU_ADMIN_PASSWORD="$GOORU_SMOKE_PASSWORD" \
   "$GITHUB_WORKSPACE/.e2e/bin/gooru" user create-admin --username "$GOORU_SMOKE_USERNAME" --config "$config"; then
   stage_status=1
 else
