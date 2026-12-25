@@ -13,6 +13,7 @@
 - The arrows in the viewer only show when the pointer is close to that side.
 - In protected mode, the name, default tags and added time of upload folders can be changed under Settings. Adding, moving and removing folders still needs the config file.
 - In protected mode, formats that only ImageMagick can read, such as ICO and PSD, no longer get a thumbnail, because it can write decrypted pictures to temporary files.
+- On NixOS, instances in protected mode no longer use swap, which would put decrypted media on disk. The encryption document says how to do the same on Debian and Ubuntu.
 
 ### Fixed
 

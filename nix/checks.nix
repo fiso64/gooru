@@ -50,6 +50,10 @@ forAllSystems (system:
       ];
     };
 
+    swapAllowedEval = moduleEval.extendModules {
+      modules = [ { systemd.services.gooru-test.serviceConfig.MemorySwapMax = "1G"; } ];
+    };
+
     longUsername = builtins.concatStringsSep "" (nixpkgs.lib.replicate 65 "a");
     invalidUsernameEval = nixpkgs.lib.nixosSystem {
       inherit system;
@@ -112,6 +116,9 @@ forAllSystems (system:
       assert testService.serviceConfig.StateDirectory == "gooru-test";
       assert mainService.serviceConfig.CacheDirectory == "gooru-main";
       assert testService.serviceConfig.CacheDirectory == "gooru-test";
+      assert !(mainService.serviceConfig ? MemorySwapMax);
+      assert testService.serviceConfig.MemorySwapMax == "0";
+      assert swapAllowedEval.config.systemd.services.gooru-test.serviceConfig.MemorySwapMax == "1G";
       assert mainService.serviceConfig.StateDirectoryMode == "0700";
       assert testService.serviceConfig.StateDirectoryMode == "0700";
       assert mainService.serviceConfig.WorkingDirectory == "/var/lib/gooru-main";

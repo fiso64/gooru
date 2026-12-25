@@ -67,6 +67,15 @@ The managed-file format protects file contents, not filesystem metadata. Files u
 
 Gooru does not control what the system does with its memory. While it runs, the key and decrypted media are in memory, and the system can write them to disk: a part of them to swap when memory runs low, and everything when the computer hibernates. The same goes for the programs Gooru starts, and for a virtual machine that is suspended or saved with its memory. If that matters to you, encrypt swap, including the space used for hibernation, or turn both off. Swap that is only compressed memory (zram) without a backing device never reaches the disk.
 
+A systemd service can be kept out of swap, along with the programs it starts. It is then more likely to be stopped when memory runs out, and hibernation still saves everything. The NixOS module does this for instances with `encryption.enabled`; to allow swap again, set `systemd.services.gooru-NAME.serviceConfig.MemorySwapMax = "infinity"`. With the Debian package, run `sudo systemctl edit gooru@NAME.service`, add the following and restart the instance:
+
+```ini
+[Service]
+MemorySwapMax=0
+```
+
+Commands run with `gooru-instance` are not part of the service, so this does not apply to them.
+
 Enabling encryption is not secure erasure. Previous plaintext copies can remain in old backups, filesystem snapshots/history, externally managed caches, browser traces, or other copies made before protected mode was enabled. Review those separately when the threat model requires it.
 
 ## Browser and request privacy
