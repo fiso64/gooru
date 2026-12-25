@@ -193,15 +193,22 @@ test('the extended background comes back after the graphics driver restarts', as
 test('i goes through the immersive backgrounds and keeps the last one', async ({ page }) => {
   await mockApp(page, false);
   const immersive = page.locator('.lightbox.immersive');
-  const feedback = page.locator('.viewer-mode-feedback');
+  // The message disappears by itself, on a slow computer before it can be looked for.
+  await page.evaluate(() => {
+    new MutationObserver(() => {
+      const text = document.querySelector('.viewer-mode-feedback')?.textContent;
+      if (text) document.body.dataset.lastFeedback = text;
+    }).observe(document.body, { childList: true, characterData: true, subtree: true });
+  });
+  const body = page.locator('body');
   for (const [name, extensions] of [['Extend', 1], ['Blur', 1], ['Blur more', 0]] as const) {
     await page.keyboard.press('i');
-    await expect(feedback).toHaveText(`Immersive: ${name}`);
+    await expect(body).toHaveAttribute('data-last-feedback', `Immersive: ${name}`);
     await expect(immersive).toHaveCount(1);
     await expect(page.locator('.viewer-extension.shown')).toHaveCount(extensions);
   }
   await page.keyboard.press('i');
-  await expect(feedback).toHaveText('Immersive: Off');
+  await expect(body).toHaveAttribute('data-last-feedback', 'Immersive: Off');
   await expect(immersive).toHaveCount(0);
 
   await page.keyboard.press('i');
