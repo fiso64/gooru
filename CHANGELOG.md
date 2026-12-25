@@ -11,6 +11,7 @@
 ### Fixed
 
 - Saved searches follow when a tag is renamed.
+- Reverse image search no longer sends a garbled picture from browsers that block reading canvases.
 - In the viewer for uploads, the tag input keeps the focus when you go to another file with the arrow keys.
 
 ## [0.4.0]

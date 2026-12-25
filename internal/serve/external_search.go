@@ -2,10 +2,14 @@ package serve
 
 import (
 	"bytes"
+	"context"
 	"crypto/rand"
+	"encoding/base64"
 	"errors"
 	"fmt"
 	"html/template"
+	"image"
+	"image/jpeg"
 	"log/slog"
 	"net/http"
 	"net/url"
@@ -13,6 +17,9 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+
+	"golang.org/x/image/draw"
+	"gooru.local/types"
 )
 
 // searchEngine is a reverse image search that takes an image from a browser,
@@ -138,8 +145,8 @@ func (s *Server) handleExternalLinks(w http.ResponseWriter, _ *http.Request) {
 }
 
 // The page hands a picture of the file to a search engine, the way its own
-// upload form would. It redraws the picture first, which shrinks it and drops
-// everything else in the file, such as where a photo was taken.
+// upload form would. The picture comes with the page: browsers that protect
+// against fingerprinting return noise when a page reads a canvas.
 var searchHandoffPage = template.Must(template.New("search").Parse(`<!doctype html>
 <html lang="en">
 <meta charset="utf-8">
@@ -149,30 +156,16 @@ var searchHandoffPage = template.Must(template.New("search").Parse(`<!doctype ht
   :root { color-scheme: light dark; }
   body { display: grid; place-items: center; min-height: 90vh; margin: 0; padding: 0 20px; font: 16px system-ui, sans-serif; text-align: center; }
 </style>
-<p id="status" role="status">Sending the picture to {{.Engine.Name}}…</p>
+{{if not .Picture}}<p role="status">There is no picture of this file to search with.</p>
+{{else}}<p id="status" role="status">Sending the picture to {{.Engine.Name}}…</p>
 <noscript>This page needs JavaScript.</noscript>
 {{if not .Engine.Upload}}<form method="post" action="{{.Engine.Action}}" enctype="multipart/form-data" hidden>
   {{if .Engine.Base64}}<input type="hidden" name="{{.Engine.Field}}">{{else}}<input type="file" name="{{.Engine.Field}}">{{end}}
 </form>{{end}}
 <script nonce="{{.Nonce}}">
-  const sources = {{.Sources}};
-  const maxSide = 1000;
-  const status = document.getElementById('status');
-
-  async function draw(source) {
-    const image = new Image();
-    image.src = source;
-    await image.decode();
-    const scale = Math.min(1, maxSide / Math.max(image.naturalWidth, image.naturalHeight));
-    const canvas = document.createElement('canvas');
-    canvas.width = Math.max(1, Math.round(image.naturalWidth * scale));
-    canvas.height = Math.max(1, Math.round(image.naturalHeight * scale));
-    const context = canvas.getContext('2d');
-    context.fillStyle = 'white';
-    context.fillRect(0, 0, canvas.width, canvas.height);
-    context.drawImage(image, 0, 0, canvas.width, canvas.height);
-    return canvas;
-  }
+  // A JPEG in Base64.
+  const picture = {{.Picture}};
+  const bytes = () => Uint8Array.from(atob(picture), (character) => character.charCodeAt(0));
 
   {{if .Engine.Upload}}
   // Runs in a sandboxed frame, whose requests do not tell where Gooru is.
@@ -187,13 +180,13 @@ var searchHandoffPage = template.Must(template.New("search").Parse(`<!doctype ht
     });
   }
 
-  async function upload(blob) {
+  async function upload() {
     const frame = document.createElement('iframe');
     frame.sandbox = 'allow-scripts';
     frame.hidden = true;
     frame.srcdoc = '<script nonce="' + {{.Nonce}} + '">(' + relay + ')()<\/script>';
     await new Promise((resolve) => { frame.onload = resolve; document.body.append(frame); });
-    const body = await blob.arrayBuffer();
+    const body = bytes().buffer;
     const id = await new Promise((resolve) => {
       const { port1, port2 } = new MessageChannel();
       port1.onmessage = ({ data }) => resolve(data);
@@ -204,34 +197,24 @@ var searchHandoffPage = template.Must(template.New("search").Parse(`<!doctype ht
   }
   {{end}}
   async function send() {
-    let canvas;
-    for (const source of sources) {
-      canvas = await draw(source).catch(() => undefined);
-      if (canvas) break;
-    }
-    if (!canvas) {
-      status.textContent = 'There is no picture of this file to search with.';
-      return;
-    }
     {{if .Engine.Upload}}
-    await upload(await new Promise((resolve) => canvas.toBlob(resolve, 'image/jpeg', 0.9)));
+    await upload();
     {{else}}
     const form = document.querySelector('form');
     const field = form.elements[0];
     if (field.type === 'file') {
-      const blob = await new Promise((resolve) => canvas.toBlob(resolve, 'image/jpeg', 0.9));
       const files = new DataTransfer();
-      files.items.add(new File([blob], 'image.jpg', { type: 'image/jpeg' }));
+      files.items.add(new File([bytes()], 'image.jpg', { type: 'image/jpeg' }));
       field.files = files.files;
     } else {
-      field.value = canvas.toDataURL('image/jpeg', 0.9).split(',')[1];
+      field.value = picture;
     }
     form.submit();
     {{end}}
   }
 
-  send().catch(() => { status.textContent = {{.Engine.Name}} + ' did not take the picture.'; });
-</script>
+  send().catch(() => { document.getElementById('status').textContent = {{.Engine.Name}} + ' did not take the picture.'; });
+</script>{{end}}
 </html>
 `))
 
@@ -266,23 +249,19 @@ func (s *Server) handleSearchHandoff(w http.ResponseWriter, r *http.Request, pub
 		return
 	}
 
-	base, version := "/api/v1/files/"+url.PathEscape(publicID), "?v="+s.media.contentVersion(file)
-	sources := []string{base + "/thumbnail" + version}
-	// With previews off, the preview address leads to the original file.
+	page := -1 // the file as a whole
 	if rawPage := r.URL.Query().Get("page"); rawPage != "" {
-		// An open comic page. The cover must not stand in for it.
-		page, err := strconv.Atoi(rawPage)
+		page, err = strconv.Atoi(rawPage)
 		if err != nil || page < 0 {
 			writeError(w, http.StatusBadRequest, "invalid_request", "page must be a non-negative integer", nil)
 			return
 		}
-		sources = []string{"/api/v1/comics/" + url.PathEscape(publicID) + "/" + strconv.Itoa(page) + version}
-	} else if s.config().Media.PreviewEnabled || strings.HasPrefix(originalContentType(file), "image/") {
-		sources = []string{base + "/preview" + version, base + "/thumbnail" + version}
 	}
+	// Without a picture, the page says so.
+	picture, _ := s.media.searchPicture(r.Context(), file, page)
 	engine, nonce := searchEngines[index], rand.Text()
-	var page bytes.Buffer
-	if err := searchHandoffPage.Execute(&page, map[string]any{"Engine": engine, "Nonce": nonce, "Sources": sources}); err != nil {
+	var body bytes.Buffer
+	if err := searchHandoffPage.Execute(&body, map[string]any{"Engine": engine, "Nonce": nonce, "Picture": base64.StdEncoding.EncodeToString(picture)}); err != nil {
 		slog.Error("failed to render search page", "error", err)
 		writeError(w, http.StatusInternalServerError, "internal_error", "failed to prepare the search", nil)
 		return
@@ -297,7 +276,66 @@ func (s *Server) handleSearchHandoff(w http.ResponseWriter, r *http.Request, pub
 		destination = "form-action 'none'; connect-src " + address
 	}
 	header.Set("Content-Security-Policy", fmt.Sprintf(
-		"default-src 'none'; img-src 'self'; script-src 'nonce-%[1]s'; style-src 'nonce-%[1]s'; %[2]s; base-uri 'none'; frame-ancestors 'none'",
+		"default-src 'none'; script-src 'nonce-%[1]s'; style-src 'nonce-%[1]s'; %[2]s; base-uri 'none'; frame-ancestors 'none'",
 		nonce, destination))
-	_, _ = page.WriteTo(w)
+	_, _ = body.WriteTo(w)
+}
+
+const (
+	searchPictureSide    = 1000
+	searchPictureQuality = 90
+)
+
+// searchPicture returns a small JPEG of a file, or of a page of a comic, for a
+// search engine. Drawing it anew drops everything else in the file, such as where
+// a photo was taken. A negative page stands for the file as a whole.
+func (m *MediaService) searchPicture(ctx context.Context, file types.FileInfo, page int) ([]byte, error) {
+	release, err := m.acquireGenerationSlot(ctx)
+	if err != nil {
+		return nil, err
+	}
+	defer release()
+
+	var source image.Image
+	if page >= 0 {
+		source, err = m.comicPageImage(file, page)
+	} else {
+		// PNG keeps what is transparent, which JPEG would make black.
+		var picture bytes.Buffer
+		if err = m.generateThumbnail(file, &picture, searchThumbnailSize(file), "png"); err == nil {
+			source, _, err = image.Decode(&picture)
+		}
+	}
+	if err != nil {
+		return nil, err
+	}
+	bounds := source.Bounds()
+	width, height := bounds.Dx(), bounds.Dy()
+	if longest := max(width, height); longest > searchPictureSide {
+		width, height = max(1, width*searchPictureSide/longest), max(1, height*searchPictureSide/longest)
+	}
+	drawn := image.NewRGBA(image.Rect(0, 0, width, height))
+	draw.Draw(drawn, drawn.Bounds(), image.White, image.Point{}, draw.Src)
+	draw.CatmullRom.Scale(drawn, drawn.Bounds(), source, bounds, draw.Over, nil)
+	var encoded bytes.Buffer
+	if err := jpeg.Encode(&encoded, drawn, &jpeg.Options{Quality: searchPictureQuality}); err != nil {
+		return nil, err
+	}
+	return encoded.Bytes(), nil
+}
+
+// searchThumbnailSize is the length of the short side, which thumbnails are made
+// by, that leaves no more of a long picture than searchPicture needs.
+func searchThumbnailSize(file types.FileInfo) int {
+	if file.Metadata == nil || file.Metadata.ImageWidth == nil || file.Metadata.ImageHeight == nil {
+		return searchPictureSide
+	}
+	short, long := *file.Metadata.ImageWidth, *file.Metadata.ImageHeight
+	if short > long {
+		short, long = long, short
+	}
+	if short <= 0 {
+		return searchPictureSide
+	}
+	return int((int64(short)*searchPictureSide + int64(long) - 1) / int64(long))
 }

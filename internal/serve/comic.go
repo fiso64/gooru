@@ -357,6 +357,29 @@ func (m *MediaService) ServeComic(w http.ResponseWriter, r *http.Request, file t
 	_, _ = io.Copy(w, io.LimitReader(reader, maxComicPageBytes))
 }
 
+// comicPageImage returns ErrNotFound for a page that the comic does not have.
+func (m *MediaService) comicPageImage(file types.FileInfo, index int) (image.Image, error) {
+	archive, release, err := m.acquireComicArchive(file)
+	if err != nil {
+		return nil, err
+	}
+	defer release()
+	return archive.pageImage(index)
+}
+
+func (a *comicArchive) pageImage(index int) (image.Image, error) {
+	reader, _, err := a.openPage(index)
+	if err != nil {
+		return nil, err
+	}
+	defer reader.Close()
+	img, _, err := image.Decode(io.LimitReader(reader, maxComicPageBytes))
+	if err != nil {
+		return nil, fmt.Errorf("%w: decode comic page: %v", ErrUnsupportedMedia, err)
+	}
+	return img, nil
+}
+
 func (m *MediaService) thumbnailCBZFirstPage(src string, dst io.Writer, size int, format string) error {
 	archive, err := m.openComicArchive(src)
 	if err != nil {
@@ -376,14 +399,9 @@ func thumbnailCBZFirstPage(src string, dst io.Writer, size int, format string) e
 }
 
 func thumbnailComicArchiveFirstPage(archive *comicArchive, dst io.Writer, size int, format string) error {
-	reader, _, err := archive.openPage(0)
+	img, err := archive.pageImage(0)
 	if err != nil {
 		return err
-	}
-	defer reader.Close()
-	img, _, err := image.Decode(io.LimitReader(reader, maxComicPageBytes))
-	if err != nil {
-		return fmt.Errorf("%w: decode first comic page: %v", ErrUnsupportedMedia, err)
 	}
 	resized := scaleImage(img, size)
 	switch format {
