@@ -4,6 +4,10 @@
 
 ## [Unreleased]
 
+### Fixed
+
+- In the viewer for uploads, the tag input keeps the focus when you go to another file with the arrow keys.
+
 ## [0.4.0]
 
 ### Added

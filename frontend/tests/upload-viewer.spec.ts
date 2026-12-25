@@ -209,10 +209,13 @@ test('staged rows open as a whole, use viewer shortcuts, and edit the underlying
   await alphaUntagInput.press('+');
   await expect(alphaDialog.getByRole('textbox', { name: 'Tags for alpha.png' })).toBeFocused();
 
+  // The tag input keeps the focus, so that files can be tagged one after another.
   await page.keyboard.press('ArrowRight');
   await expect(page.getByRole('dialog', { name: 'beta.png' })).toBeVisible();
+  await expect(page.getByLabel('Tags for beta.png')).toBeFocused();
   await page.keyboard.press('ArrowLeft');
   await expect(page.getByRole('dialog', { name: 'alpha.png' })).toBeVisible();
+  await expect(alphaTagInput).toBeFocused();
   await page.keyboard.press('ArrowRight');
   const dialog = page.getByRole('dialog', { name: 'beta.png' });
   await expect(dialog).toBeVisible();
@@ -339,6 +342,65 @@ test('uploaded viewer uses the normal toolbar and removal shortcut', async ({ pa
   await expect.poll(() => fileRemovals).toEqual([{ method: 'DELETE', body: { mode: 'untrack' } }]);
   await expect(dialog).toHaveCount(0);
   await expect(page.getByRole('button', { name: 'Preview duplicate.png' })).toHaveCount(0);
+});
+
+test('the tag input keeps the focus between imported files, also while they load', async ({ page }) => {
+  await mockUploadApp(page, { completeAsDuplicate: true });
+  const names = ['first.png', 'second.png'];
+  const jobs: string[] = [];
+  await page.route('**/api/v1/operations?**', async (route) => {
+    const items = new URL(route.request().url()).searchParams.getAll('id').map((id) => {
+      if (!jobs.includes(id)) jobs.push(id);
+      const name = names[jobs.indexOf(id)];
+      return {
+        id, kind: 'upload_import', status: 'completed', progress: 1, progress_total: 1, progress_completed: 1,
+        progress_completed_prefix: 1, progress_failed: 0, affected_count: 0,
+        created_at: '2026-09-14T00:00:00Z', finished_at: '2026-09-14T00:00:01Z',
+        result: { affected_count: 0, files: [{ id: `imported-${name}`, name, size: png.length, target_id: 'default', status: 'duplicate_existing' }] }
+      };
+    });
+    await route.fulfill({ contentType: 'application/json', body: JSON.stringify({ items, active_count: 0, total_count: items.length }) });
+  });
+  let secondFileGate = Promise.resolve();
+  await page.route('**/api/v1/files/imported-*', async (route) => {
+    const id = new URL(route.request().url()).pathname.split('/').at(-1)!;
+    if (id === 'imported-second.png') await secondFileGate;
+    await route.fulfill({ contentType: 'application/json', body: JSON.stringify({
+      id, content_id: id, name: id, safe_display_path: id, size: png.length,
+      added_at: '2026-09-14T00:00:00Z', modified_time: '2026-09-14T00:00:00Z',
+      media_type: 'image/png', media_kind: 'photo', viewer_support: 'supported', can_delete: true, metadata: {}, tags: [],
+      media_urls: { thumbnail: pngDataURL, preview: pngDataURL, content: pngDataURL, download: pngDataURL }
+    }) });
+  });
+
+  const chooser = page.locator('input[type="file"]');
+  for (const name of names) {
+    await chooser.setInputFiles({ name, mimeType: 'image/png', buffer: png });
+    await page.getByRole('button', { name: 'Upload 1 file' }).click();
+    await expect(page.getByRole('button', { name: `Preview ${name}` })).toBeVisible();
+  }
+  await expect(page.getByText('duplicate existing', { exact: true })).toHaveCount(2);
+
+  await page.getByRole('button', { name: 'Preview first.png' }).click({ position: { x: 8, y: 8 } });
+  const firstTags = page.getByRole('textbox', { name: 'Tags for imported-first.png' });
+  await expect(firstTags).toBeVisible();
+  await page.keyboard.press('t');
+  await expect(firstTags).toBeFocused();
+
+  let releaseSecondFile = () => {};
+  secondFileGate = new Promise<void>((resolve) => { releaseSecondFile = resolve; });
+  await page.keyboard.press('ArrowRight');
+  await expect(page.getByRole('textbox', { name: 'Tags for second.png' })).toBeFocused();
+  await page.keyboard.type('art');
+  releaseSecondFile();
+  const secondTags = page.getByRole('textbox', { name: 'Tags for imported-second.png' });
+  await expect(secondTags).toBeFocused();
+  await page.keyboard.type('ist');
+  await expect(secondTags).toHaveValue('artist');
+
+  await secondTags.fill('');
+  await page.keyboard.press('ArrowLeft');
+  await expect(firstTags).toBeFocused();
 });
 
 test('duplicate viewer removes pre-existing remote tags with a delta mutation', async ({ page }) => {

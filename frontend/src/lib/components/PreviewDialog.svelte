@@ -1,16 +1,15 @@
 <script lang="ts">
-  import { onMount, tick, untrack } from 'svelte';
+  import { onMount, untrack } from 'svelte';
   import ActionDialog from './ActionDialog.svelte';
   import ExternalLinksMenu from './ExternalLinksMenu.svelte';
   import Icon from './Icon.svelte';
   import ReplaceFileDialog from './ReplaceFileDialog.svelte';
   import TextEditor from './TextEditor.svelte';
+  import ViewerShell from './ViewerShell.svelte';
   import ViewerSidebar from './ViewerSidebar.svelte';
   import ViewerStage from './ViewerStage.svelte';
-  import ViewerSurroundings from './ViewerSurroundings.svelte';
   import { ApiClient } from '$lib/api/client';
   import { hasRuntimeCapability, runtimeCapability, runtimeConfig } from '$lib/stores/runtimeConfig';
-  import { continuesPicture, immersiveView, lookIn } from '$lib/stores/immersiveView';
   import { readViewerSessionPreferences, updateViewerSessionPreferences } from '$lib/state/viewerSessionPreferences';
   import { canFindSimilar } from '$lib/utils/media';
   import { similarTo } from '$lib/search/tokens';
@@ -18,10 +17,9 @@
   import { maxEditableBytes } from '$lib/utils/editableText';
   import { comicPageAt, isComicFile, moveComicPage } from '$lib/utils/comic';
   import { errorMessage, formatBytes, mediaDimensions, mediaDuration } from '$lib/utils/format';
-  import { claimFocus } from '$lib/utils/focus';
   import { matchesShortcut, matchesShortcutModifiers, isEditableShortcutTarget } from '$lib/utils/keyboard';
   import { hasBlockingModal } from '$lib/utils/modal';
-  import { isEmptyViewerTagShortcut } from '$lib/utils/viewerTagKeyRouting';
+  import { focusViewerTagInput, handleViewerTagKey, isEmptyViewerTagShortcut } from '$lib/utils/viewerTagKeyRouting';
   import { isTextMedia, canUseOriginalInViewer, viewerImageSource } from '$lib/utils/media';
   import { clearViewerPreloadCache, preloadViewerMediaSource, preparedViewerFrame, retainViewerPreloads, type ViewerPreloadOptions, type ViewerPreloadTarget } from '$lib/utils/viewerPreload';
   import type { ComicManifest, FileItem } from '$lib/api/types';
@@ -82,13 +80,7 @@
     muted: false
   });
 
-  let dialogElement = $state<HTMLDivElement | undefined>();
   let fullscreen = $state(false);
-  const look = $derived(lookIn($immersiveView, fullscreen));
-  const immersive = $derived(look !== 'off');
-  const extendable = $derived(continuesPicture(look));
-  let extensionShown = $state(false);
-  let pictureVersion = $state(0);
   let downloadLink = $state<HTMLAnchorElement | undefined>();
   let openOriginalLink = $state<HTMLAnchorElement | undefined>();
   let preferOriginal = $state(initialViewerPreferences.preferOriginal);
@@ -143,12 +135,7 @@
   });
 
   onMount(() => {
-    const previous = document.activeElement instanceof HTMLElement ? document.activeElement : undefined;
-    if ($runtimeConfig.fullscreenMediaByDefault) {
-      const stage = dialogElement?.querySelector<HTMLElement>('.viewer-stage');
-      if (stage) void stage.requestFullscreen().catch(() => undefined);
-    }
-    return claimFocus(dialogElement, previous);
+    if ($runtimeConfig.fullscreenMediaByDefault) stage?.enterFullscreen();
   });
 
   $effect(() => {
@@ -324,7 +311,7 @@
 
   function focusTagInput(mode: 'add' | 'remove' = 'add') {
     tagMode = mode;
-    document.getElementById(`tags-${file.id}`)?.focus();
+    focusViewerTagInput();
   }
 
   function startEditing() {
@@ -358,14 +345,6 @@
     action?.();
   }
 
-  function toggleViewerFullscreen() {
-    // Reuse ViewerStage's existing fullscreen button so the rail action follows the same
-    // enter/exit behavior and fullscreen-by-default close guard as the F shortcut/control.
-    dialogElement
-      ?.querySelector<HTMLButtonElement>('.viewer-stage .viewer-mode-button[aria-label="Toggle fullscreen"]')
-      ?.click();
-  }
-
   function toggleOriginalMedia() {
     if (!previewAvailable || !originalAvailable) return;
     preferOriginal = !preferOriginal;
@@ -374,31 +353,10 @@
 
   function handleViewerKeydown(event: KeyboardEvent) {
     if (event.defaultPrevented || hasBlockingModal() || !(matchesShortcutModifiers(event) || matchesShortcutModifiers(event, { shift: true }))) return;
-    const viewerTagShortcut = isEmptyViewerTagShortcut(event, file.id);
-    if (
-      (matchesShortcut(event, 'ArrowLeft') || matchesShortcut(event, 'ArrowRight'))
-      && viewerTagShortcut
-      && event.target instanceof HTMLInputElement
-    ) {
-      event.preventDefault();
-      event.stopPropagation();
-      event.target.blur();
-      // Navigation can await a server-side window lookup. Focus the new file's
-      // tag input only after the selected file has actually changed.
-      const navigation = event.key === 'ArrowLeft' ? stagePrev() : stageNext();
-      void Promise.resolve(navigation).then(() => tick()).then(() => focusTagInput()).catch(() => undefined);
-      return;
-    }
-
-    if (isEditableShortcutTarget(event.target) && !viewerTagShortcut) return;
+    if (handleViewerTagKey(event, file.id, { focusTagInput, onPrev: stagePrev, onNext: stageNext })) return;
+    if (isEditableShortcutTarget(event.target) && !isEmptyViewerTagShortcut(event, file.id)) return;
     if (!matchesShortcutModifiers(event) && !matchesShortcut(event, 'Delete', { shift: true })) return;
     const key = event.key.toLowerCase();
-    if (key === 't' || key === 'u') {
-      event.preventDefault();
-      event.stopPropagation();
-      focusTagInput(key === 'u' ? 'remove' : 'add');
-      return;
-    }
     if (key === 'q' && previewAvailable && originalAvailable) {
       event.preventDefault();
       event.stopPropagation();
@@ -487,13 +445,6 @@
     else return leaving(onNext);
   }
 
-  function handleBackdropKeydown(event: KeyboardEvent) {
-    if (event.target !== event.currentTarget || !matchesShortcut(event, 'Escape')) return;
-    event.preventDefault();
-    event.stopPropagation();
-    leaving(onClose);
-  }
-
   function modifiedLabel(value: string) {
     const date = new Date(value);
     if (Number.isNaN(date.getTime())) return value;
@@ -503,85 +454,70 @@
 
 <svelte:window onkeydown={handleViewerKeydown} />
 
-<div
-  bind:this={dialogElement}
-  class="lightbox"
-  class:immersive
-  class:extendable
-  class:extended={extendable && extensionShown}
-  role="dialog"
-  aria-modal="true"
-  aria-labelledby="preview-title"
-  tabindex="-1"
-  onclick={(event) => { if (event.target === event.currentTarget) leaving(onClose); }}
-  onkeydown={handleBackdropKeydown}
+<ViewerShell
+  titleID="preview-title"
+  {file}
+  backgroundSource={(comicEntered && backdropPage) || placeholderSource(file)}
+  {fullscreen}
+  picture={() => stage?.shownPicture()}
+  onClose={() => leaving(onClose)}
 >
-  {#snippet surroundings(inStage: boolean)}
-    <ViewerSurroundings {file} source={(comicEntered && backdropPage) || placeholderSource(file)} {look} {inStage} {fullscreen} picture={() => stage?.shownPicture()} {pictureVersion} bind:extended={extensionShown} />
+  {#snippet children(stageProps)}
+    <ViewerSidebar
+      titleID="preview-title"
+      eyebrow={file.media_kind}
+      fileID={file.id}
+      fileName={file.name}
+      metadata={sidebarMetadata}
+      tagValues={file.tags}
+      tagCandidates={tags}
+      {tagDraft}
+      {tagBusy}
+      {tagError}
+      {tagMode}
+      onClose={() => leaving(onClose)}
+      onTagInput={(value) => onTagInput(file.id, value)}
+      onCommitTag={(value) => onMutateTags(file, tagMode, value)}
+      onRemoveTag={(tag) => onRemoveTag(file, tag)}
+      onModeToggle={() => focusTagInput(tagMode === 'add' ? 'remove' : 'add')}
+      onTagSearch={(tag) => leaving(() => onTagSearch(tag))}
+    />
+
+    <ViewerStage
+      bind:this={stage}
+      {file}
+      {imageSource}
+      placeholderSource={comicEntered ? '' : placeholderSource(file)}
+      initialFitMode={$runtimeConfig.viewerFitMode}
+      boundActualSizeToFit={$runtimeConfig.viewerActualSizeFitCap}
+      initialScaling={$runtimeConfig.viewerScaling}
+      onPrev={stagePrev}
+      onNext={stageNext}
+      onPrimaryAction={comicAvailable ? () => void toggleComic() : undefined}
+      keyboardNavigation={comicEntered}
+      navigationUnit={comicEntered ? 'page' : 'file'}
+      closeOnFullscreenExit={$runtimeConfig.fullscreenMediaByDefault}
+      onFullscreenExit={() => leaving(onClose)}
+      {comicAvailable}
+      {comicEntered}
+      {comicLoading}
+      comicPage={comicPageIndex}
+      comicPages={comicManifest?.pages.length ?? 0}
+      {comicError}
+      {navigationError}
+      onToggleComic={() => void toggleComic()}
+      onComicPageSelect={(index) => {
+        navigationDirection = index < comicPageIndex ? -1 : 1;
+        comicPageIndex = index;
+      }}
+      onPresented={primeAfterPresentation}
+      editor={editing ? textEditor : undefined}
+      bind:isFullscreen={fullscreen}
+      {...stageProps}
+    />
   {/snippet}
-  {#snippet backdrop()}{@render surroundings(true)}{/snippet}
-  {#if $immersiveView.look !== 'off'}{@render surroundings(false)}{/if}
 
-  <ViewerSidebar
-    titleID="preview-title"
-    eyebrow={file.media_kind}
-    fileID={file.id}
-    fileName={file.name}
-    metadata={sidebarMetadata}
-    tagValues={file.tags}
-    tagCandidates={tags}
-    {tagDraft}
-    {tagBusy}
-    {tagError}
-    {tagMode}
-    onClose={() => leaving(onClose)}
-    onTagInput={(value) => onTagInput(file.id, value)}
-    onCommitTag={(value) => onMutateTags(file, tagMode, value)}
-    onRemoveTag={(tag) => onRemoveTag(file, tag)}
-    onModeToggle={() => focusTagInput(tagMode === 'add' ? 'remove' : 'add')}
-    onTagSearch={(tag) => leaving(() => onTagSearch(tag))}
-  />
-
-  <ViewerStage
-    bind:this={stage}
-    {file}
-    {imageSource}
-    placeholderSource={comicEntered ? '' : placeholderSource(file)}
-    initialFitMode={$runtimeConfig.viewerFitMode}
-    boundActualSizeToFit={$runtimeConfig.viewerActualSizeFitCap}
-    initialScaling={$runtimeConfig.viewerScaling}
-    onPrev={stagePrev}
-    onNext={stageNext}
-    onPrimaryAction={comicAvailable ? () => void toggleComic() : undefined}
-    keyboardNavigation={comicEntered}
-    navigationUnit={comicEntered ? 'page' : 'file'}
-    closeOnFullscreenExit={$runtimeConfig.fullscreenMediaByDefault}
-    onFullscreenExit={() => leaving(onClose)}
-    {comicAvailable}
-    {comicEntered}
-    {comicLoading}
-    comicPage={comicPageIndex}
-    comicPages={comicManifest?.pages.length ?? 0}
-    {comicError}
-    {navigationError}
-    onToggleComic={() => void toggleComic()}
-    onComicPageSelect={(index) => {
-      navigationDirection = index < comicPageIndex ? -1 : 1;
-      comicPageIndex = index;
-    }}
-    onPresented={primeAfterPresentation}
-    editor={editing ? textEditor : undefined}
-    backdrop={immersive ? backdrop : undefined}
-    bind:isFullscreen={fullscreen}
-    onPictureChange={extendable ? () => (pictureVersion += 1) : undefined}
-  />
-
-  <aside class="lightbox-rail">
-    <button class="g-btn g-btn-ghost" type="button" title="Fullscreen (F)" aria-label="Toggle fullscreen" onclick={toggleViewerFullscreen}>
-      <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-        <path d="M8 3H3v5M16 3h5v5M8 21H3v-5M16 21h5v-5" />
-      </svg>
-    </button>
+  {#snippet rail()}
     {#if previewAvailable && originalAvailable}
       <button
         class="g-btn g-btn-ghost"
@@ -616,8 +552,8 @@
       <button class="g-btn g-btn-ghost" type="button" title="Delete file from disk (Shift+Delete)" aria-label={`Delete ${file.name} from disk`} onclick={() => onDelete(file)}><Icon name="trash" size={16} /></button>
     {/if}
     <button class="g-btn g-btn-ghost" type="button" title="Remove from library without deleting the file (Delete)" aria-label={`Untrack ${file.name} from library`} onclick={() => onUntrack(file)}><Icon name="close" size={16} /></button>
-  </aside>
-</div>
+  {/snippet}
+</ViewerShell>
 
 {#if file.can_delete}
   <ReplaceFileDialog bind:this={replaceDialog} {file} onReplaced={onContentReplaced} />

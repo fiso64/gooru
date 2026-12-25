@@ -293,6 +293,10 @@
     return quarterTurn ? { width: height, height: width } : { width, height };
   }
 
+  export function enterFullscreen() {
+    void stageElement?.requestFullscreen().catch(() => undefined);
+  }
+
   /** The picture on the screen: null without any, undefined while the last one stands in for the next. */
   export function shownPicture(): ShownPicture | null | undefined {
     const held = freezeVisible && !frameLeaving;

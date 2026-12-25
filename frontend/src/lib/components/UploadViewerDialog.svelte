@@ -1,22 +1,22 @@
 <script lang="ts">
-  import { untrack } from 'svelte';
+  import { tick, untrack } from 'svelte';
   import Icon from './Icon.svelte';
   import PreviewDialog from './PreviewDialog.svelte';
+  import ViewerShell from './ViewerShell.svelte';
   import ViewerSidebar from './ViewerSidebar.svelte';
   import ViewerStage from './ViewerStage.svelte';
-  import ViewerSurroundings from './ViewerSurroundings.svelte';
   import { ApiClient } from '$lib/api/client';
   import type { FileItem } from '$lib/api/types';
   import { urlImportContentURL } from '$lib/api/urlImports';
   import { heldURLImportID } from '$lib/state/uploadItems';
   import { authState } from '$lib/stores/auth';
   import { runtimeConfig } from '$lib/stores/runtimeConfig';
-  import { continuesPicture, immersiveView, lookIn } from '$lib/stores/immersiveView';
   import type { UploadItem } from '$lib/state/uploadItems';
   import { uploadItemHasLocalViewer, uploadViewerNeighborIndex, type UploadViewerScope } from '$lib/state/uploadViewer';
   import { errorMessage, formatBytes, parseTags } from '$lib/utils/format';
   import { matchesShortcutModifiers, isEditableShortcutTarget } from '$lib/utils/keyboard';
   import { viewerImageSource, type ViewerStageMedia } from '$lib/utils/media';
+  import { focusViewerTagInput, handleViewerTagKey, isEmptyViewerTagShortcut } from '$lib/utils/viewerTagKeyRouting';
   import type { TagCandidate } from '$lib/utils/tagSuggestions';
 
   let {
@@ -47,13 +47,7 @@
     onTagSearch: (tag: string) => void;
   }>();
 
-  let dialogElement = $state<HTMLDivElement | undefined>();
   let fullscreen = $state(false);
-  const look = $derived(lookIn($immersiveView, fullscreen));
-  const immersive = $derived(look !== 'off');
-  const extendable = $derived(continuesPicture(look));
-  let extensionShown = $state(false);
-  let pictureVersion = $state(0);
   let stage = $state<ViewerStage | undefined>();
   let localURL = $state('');
   let remoteFile = $state<FileItem | undefined>();
@@ -67,6 +61,7 @@
   let observedIndex = $state(-1);
 
   const activeItem = $derived(uploadItems[activeIndex]);
+  const tagEditorID = $derived(`upload-${activeIndex}`);
   const localMedia = $derived.by<ViewerStageMedia | undefined>(() => {
     const item = activeItem;
     if (!item || !localURL || !uploadItemHasLocalViewer(item)) return undefined;
@@ -81,7 +76,7 @@
             ? 'text'
             : 'photo';
     return {
-      id: `upload-local-${activeIndex}`,
+      id: tagEditorID,
       name: item.name,
       viewer_support: 'supported',
       media_kind: mediaKind,
@@ -92,9 +87,9 @@
   });
   const currentTags = $derived(tagOverride ?? activeItem?.tags ?? remoteFile?.tags ?? []);
   const remoteViewerFile = $derived(remoteFile ? { ...remoteFile, tags: currentTags } : undefined);
+  const imported = $derived(Boolean(remoteViewerFile));
   const imageSource = $derived(localMedia ? viewerImageSource(localMedia, false) : '');
   const kindLabel = $derived(localMedia?.media_kind ?? 'media');
-  const tagEditorID = $derived(`upload-${activeIndex}`);
   const sidebarMetadata = $derived.by(() => {
     const item = activeItem;
     if (!item) return [];
@@ -165,6 +160,13 @@
     return () => controller.abort();
   });
 
+  // Once an imported file has loaded, its viewer replaces the local one, also while
+  // someone is typing a tag.
+  $effect.pre(() => {
+    if (!imported || document.activeElement?.id !== `tags-${untrack(() => tagEditorID)}`) return;
+    void tick().then(focusViewerTagInput);
+  });
+
   function move(delta: -1 | 1) {
     const nextIndex = uploadViewerNeighborIndex(uploadItems, activeIndex, scope, delta);
     if (nextIndex != null && nextIndex !== activeIndex) onIndex(nextIndex);
@@ -194,13 +196,7 @@
 
   function focusTagInput(mode: 'add' | 'remove' = 'add') {
     tagMode = mode;
-    document.getElementById(`tags-${tagEditorID}`)?.focus();
-  }
-
-  function toggleViewerFullscreen() {
-    dialogElement
-      ?.querySelector<HTMLButtonElement>('.viewer-stage .viewer-mode-button[aria-label="Toggle fullscreen"]')
-      ?.click();
+    focusViewerTagInput();
   }
 
   function removeStagedItem() {
@@ -208,13 +204,6 @@
     const index = activeIndex;
     onClose();
     onRemove(index);
-  }
-
-  function handleBackdropKeydown(event: KeyboardEvent) {
-    if (event.target !== event.currentTarget || event.key !== 'Escape' || !matchesShortcutModifiers(event)) return;
-    event.preventDefault();
-    event.stopPropagation();
-    onClose();
   }
 
   function handleWindowKeydown(event: KeyboardEvent) {
@@ -241,44 +230,14 @@
       return;
     }
 
-    const tagInputID = `tags-${tagEditorID}`;
-    if (
-      (event.key === 'ArrowLeft' || event.key === 'ArrowRight')
-      && event.target instanceof HTMLInputElement
-      && event.target.id === tagInputID
-      && event.target.value === ''
-    ) {
-      event.preventDefault();
-      event.stopPropagation();
-      event.target.blur();
-      move(event.key === 'ArrowLeft' ? -1 : 1);
-      return;
-    }
-    if (
-      (event.key === '+' || event.key === '-')
-      && event.target instanceof HTMLInputElement
-      && event.target.id === tagInputID
-      && event.target.value === ''
-    ) {
-      event.preventDefault();
-      event.stopPropagation();
-      tagMode = event.key === '-' ? 'remove' : 'add';
-      return;
-    }
+    if (handleViewerTagKey(event, tagEditorID, { focusTagInput, onPrev: () => move(-1), onNext: () => move(1) })) return;
     if (document.fullscreenElement && event.key === 'Escape') return;
     if (event.key === 'Escape') {
       event.preventDefault();
       onClose();
       return;
     }
-    if (isEditableShortcutTarget(event.target)) return;
-    const key = event.key.toLowerCase();
-    if (key === 't' || key === 'u') {
-      event.preventDefault();
-      event.stopPropagation();
-      focusTagInput(key === 'u' ? 'remove' : 'add');
-      return;
-    }
+    if (isEditableShortcutTarget(event.target) && !isEmptyViewerTagShortcut(event, tagEditorID)) return;
     if (event.key === 'Delete' && activeItem?.status === 'staged') {
       event.preventDefault();
       event.stopPropagation();
@@ -317,97 +276,77 @@
     }}
   />
 {:else if activeItem}
-  <div
-    bind:this={dialogElement}
-    class="lightbox upload-viewer-backdrop"
-    class:immersive
-    class:extendable
-    class:extended={extendable && extensionShown}
-    role="dialog"
-    aria-modal="true"
-    aria-labelledby="upload-viewer-title"
-    tabindex="-1"
-    onclick={(event) => { if (event.target === event.currentTarget) onClose(); }}
-    onkeydown={handleBackdropKeydown}
+  <ViewerShell
+    titleID="upload-viewer-title"
+    file={localMedia}
+    backgroundSource={localMedia?.media_kind === 'photo' || localMedia?.media_kind === 'gif' ? imageSource : ''}
+    {fullscreen}
+    picture={() => stage?.shownPicture()}
+    {onClose}
   >
-    {#snippet surroundings(inStage: boolean)}
-      <ViewerSurroundings file={localMedia} source={localMedia?.media_kind === 'photo' || localMedia?.media_kind === 'gif' ? imageSource : ''} {look} {inStage} {fullscreen} picture={() => stage?.shownPicture()} {pictureVersion} bind:extended={extensionShown} />
+    {#snippet children(stageProps)}
+      <ViewerSidebar
+        titleID="upload-viewer-title"
+        eyebrow={`${scope === 'staged' ? 'Staged' : 'Queue'} · ${kindLabel}`}
+        fileID={tagEditorID}
+        fileName={activeItem.name}
+        metadata={sidebarMetadata}
+        tagValues={currentTags}
+        tagCandidates={tags}
+        {tagDraft}
+        tagBusy={false}
+        tagError={activeItem.tagSyncError ?? ''}
+        {tagMode}
+        closeLabel="Close upload preview"
+        removeTagFrom={activeItem.name}
+        {onClose}
+        onTagInput={(value) => (tagDraft = value)}
+        onCommitTag={commitTag}
+        onRemoveTag={removeTag}
+        onModeToggle={() => focusTagInput(tagMode === 'add' ? 'remove' : 'add')}
+      />
+
+      <section class="lightbox-stage upload-viewer-stage-wrap">
+        {#if localMedia}
+          <ViewerStage
+            bind:this={stage}
+            file={localMedia}
+            {imageSource}
+            initialFitMode={$runtimeConfig.viewerFitMode}
+            boundActualSizeToFit={$runtimeConfig.viewerActualSizeFitCap}
+            initialScaling={$runtimeConfig.viewerScaling}
+            onPrev={() => move(-1)}
+            onNext={() => move(1)}
+            keyboardNavigation
+            onFullscreenExit={onClose}
+            bind:isFullscreen={fullscreen}
+            {...stageProps}
+          />
+        {:else if remoteLoading}
+          <div class="upload-viewer-message" role="status">Loading imported media…</div>
+        {:else}
+          <div class="upload-viewer-message" role="alert">
+            {remoteError || 'This local file format can be viewed after it is imported.'}
+          </div>
+        {/if}
+        {#if remoteError && localMedia}
+          <div class="upload-viewer-remote-warning" role="status">Imported copy unavailable: {remoteError}. Showing the local staged copy.</div>
+        {/if}
+      </section>
     {/snippet}
-    {#snippet backdrop()}{@render surroundings(true)}{/snippet}
-    {#if $immersiveView.look !== 'off'}{@render surroundings(false)}{/if}
 
-    <ViewerSidebar
-      titleID="upload-viewer-title"
-      eyebrow={`${scope === 'staged' ? 'Staged' : 'Queue'} · ${kindLabel}`}
-      fileID={tagEditorID}
-      fileName={activeItem.name}
-      metadata={sidebarMetadata}
-      tagValues={currentTags}
-      tagCandidates={tags}
-      {tagDraft}
-      tagBusy={false}
-      tagError={activeItem.tagSyncError ?? ''}
-      {tagMode}
-      closeLabel="Close upload preview"
-      removeTagFrom={activeItem.name}
-      {onClose}
-      onTagInput={(value) => (tagDraft = value)}
-      onCommitTag={commitTag}
-      onRemoveTag={removeTag}
-      onModeToggle={() => focusTagInput(tagMode === 'add' ? 'remove' : 'add')}
-    />
-
-    <section class="lightbox-stage upload-viewer-stage-wrap">
-      {#if localMedia}
-        <ViewerStage
-          bind:this={stage}
-          file={localMedia}
-          {imageSource}
-          initialFitMode={$runtimeConfig.viewerFitMode}
-          boundActualSizeToFit={$runtimeConfig.viewerActualSizeFitCap}
-          initialScaling={$runtimeConfig.viewerScaling}
-          onPrev={() => move(-1)}
-          onNext={() => move(1)}
-          keyboardNavigation
-          onFullscreenExit={onClose}
-          backdrop={immersive ? backdrop : undefined}
-          bind:isFullscreen={fullscreen}
-          onPictureChange={extendable ? () => (pictureVersion += 1) : undefined}
-        />
-      {:else if remoteLoading}
-        <div class="upload-viewer-message" role="status">Loading imported media…</div>
-      {:else}
-        <div class="upload-viewer-message" role="alert">
-          {remoteError || 'This local file format can be viewed after it is imported.'}
-        </div>
-      {/if}
-      {#if remoteError && localMedia}
-        <div class="upload-viewer-remote-warning" role="status">Imported copy unavailable: {remoteError}. Showing the local staged copy.</div>
-      {/if}
-    </section>
-
-    <aside class="lightbox-rail upload-viewer-rail">
-      <button class="g-btn g-btn-ghost" type="button" title="Fullscreen (F)" aria-label="Toggle fullscreen" onclick={toggleViewerFullscreen}>
-        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-          <path d="M8 3H3v5M16 3h5v5M8 21H3v-5M16 21h5v-5" />
-        </svg>
-      </button>
+    {#snippet rail()}
       <div class="rail-spacer"></div>
       {#if activeItem.status === 'staged'}
         <button class="g-btn g-btn-ghost" type="button" title="Remove from staging (Delete)" aria-label={`Remove ${activeItem.name} from staging`} onclick={removeStagedItem}>
           <Icon name="close" size={16} />
         </button>
       {/if}
-    </aside>
-  </div>
+    {/snippet}
+  </ViewerShell>
 {/if}
 
 <style>
-  .upload-viewer-backdrop {
-    position: fixed;
-    z-index: 80;
-  }
-
   .upload-viewer-stage-wrap {
     min-width: 0;
     min-height: 0;
@@ -439,9 +378,5 @@
     font-family: var(--font-mono);
     font-size: 10px;
     overflow-wrap: anywhere;
-  }
-
-  .upload-viewer-rail {
-    min-width: 0;
   }
 </style>
