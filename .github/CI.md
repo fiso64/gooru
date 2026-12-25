@@ -9,6 +9,12 @@ and executes the same automatically discovered frontend regression suite for
 external PRs without granting repository write credentials or using self-hosted
 runners.
 
+`Go as packaged` repeats the tests of the server and the commands in the Nix
+development shell with the `govips` tag, because the packages use libvips and
+the plain tests do not. The shell also provides ffmpeg: without it, the tests
+that look for leaks in protected mode are skipped. The community workflow does
+not do this.
+
 ## Browser test discovery and test tiers
 
 New ordinary browser specs go in `frontend/tests/*.spec.ts` and are **automatically
@@ -66,8 +72,8 @@ required, and the release/version validation remains comprehensive. Packaging
 workflows can always be run explicitly when an application change needs
 distribution-specific coverage.
 
-**Branch protection:** Treat the always-triggered `CI / Go` and
-`CI / Frontend` jobs as PR gates. Path-filtered or event-specific packaging
+**Branch protection:** Treat the always-triggered `CI / Go`,
+`CI / Go as packaged` and `CI / Frontend` jobs as PR gates. Path-filtered or event-specific packaging
 workflows can legitimately be absent on unrelated PRs; do not add their job
 names as unconditionally required checks without an always-running aggregate
 gate.

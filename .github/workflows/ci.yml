@@ -46,6 +46,24 @@ jobs:
       - name: Build
         run: go build ./...
 
+  go-packaged:
+    name: Go as packaged
+    if: github.event_name == 'push' || github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: [self-hosted, gooru]
+    env:
+      GOTOOLCHAIN: local
+    steps:
+      - uses: actions/checkout@v4
+      - name: Test with libvips
+        run: |
+          # The packages use libvips, which is other code than the Go job tests.
+          # The shell also has ffmpeg, without which the leak tests are skipped.
+          count=()
+          if [[ "${{ github.event_name }}" != "pull_request" ]]; then
+            count=(-count=1)
+          fi
+          nix develop --command go test "${count[@]}" -tags govips ./internal/serve/... ./cmd/...
+
   frontend:
     name: Frontend
     if: github.event_name == 'push' || github.event.pull_request.head.repo.full_name == github.repository

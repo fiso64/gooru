@@ -98,6 +98,12 @@ GOEXPERIMENT=simd go build -tags govips -o gooru ./cmd/gooru
 
 Requires libvips development files at build time and the shared library at runtime.
 
+The packages are built with this tag. To run the tests the same way, with everything they need from Nix:
+
+```bash
+nix develop --command go test -tags govips ./internal/serve/... ./cmd/...
+```
+
 ## Releases
 
 `develop` is the integration branch. `main` only ever holds released versions, because NixOS users track it; do not push to it by hand. Add notes under **Unreleased** in `CHANGELOG.md` as changes land.

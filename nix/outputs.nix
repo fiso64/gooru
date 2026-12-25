@@ -60,6 +60,17 @@ in {
       };
     });
 
+  # What the tests need to run on the image code of the packages.
+  devShells = forAllSystems (system:
+    let
+      pkgs = nixpkgs.legacyPackages.${system};
+    in {
+      default = pkgs.mkShell {
+        packages = [ pkgs.go_1_27 pkgs.pkg-config pkgs.vips pkgs.ffmpeg-headless ];
+        env.GOEXPERIMENT = "simd";
+      };
+    });
+
   nixosModules.default = import ./module.nix { inherit self; };
 
   checks = import ./checks.nix {
