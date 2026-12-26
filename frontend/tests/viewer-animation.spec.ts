@@ -155,9 +155,10 @@ test('navigation never collapses the displayed image while swapping decoded sour
 test('rapid navigation bounds expensive image predecodes', async ({ page }) => {
   await page.addInitScript(() => {
     const originalDecode = HTMLImageElement.prototype.decode;
-    const state = window as typeof window & { __viewerDecodeActive?: number; __viewerDecodeMax?: number };
+    const state = window as typeof window & { __viewerDecodeActive?: number; __viewerDecodeMax?: number; __viewerDecoded?: string[] };
     state.__viewerDecodeActive = 0;
     state.__viewerDecodeMax = 0;
+    state.__viewerDecoded = [];
     HTMLImageElement.prototype.decode = function () {
       if (!this.src.includes('/preview')) return originalDecode ? originalDecode.call(this) : Promise.resolve();
       state.__viewerDecodeActive = (state.__viewerDecodeActive ?? 0) + 1;
@@ -165,6 +166,7 @@ test('rapid navigation bounds expensive image predecodes', async ({ page }) => {
       return new Promise<void>((resolve) => {
         setTimeout(() => {
           state.__viewerDecodeActive = Math.max(0, (state.__viewerDecodeActive ?? 1) - 1);
+          state.__viewerDecoded?.push(this.src);
           resolve();
         }, 150);
       });
@@ -173,10 +175,11 @@ test('rapid navigation bounds expensive image predecodes', async ({ page }) => {
 
   await mockApp(page);
   await page.getByRole('button', { name: 'Preview wide.jpg' }).click();
-  await page.waitForTimeout(250);
+  // Opening the viewer prepares the next two files, one after the other. A decode that is
+  // left over from that must not count towards the burst.
+  await expect.poll(() => page.evaluate(() => (window as typeof window & { __viewerDecoded?: string[] }).__viewerDecoded?.some((source) => source.includes('/third/')))).toBe(true);
   await page.evaluate(() => {
-    const state = window as typeof window & { __viewerDecodeActive?: number; __viewerDecodeMax?: number };
-    state.__viewerDecodeActive = 0;
+    const state = window as typeof window & { __viewerDecodeMax?: number };
     state.__viewerDecodeMax = 0;
   });
 
