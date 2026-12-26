@@ -32,4 +32,21 @@ describe('nextGridIndex', () => {
     ];
     expect(nextGridIndex(chips, 1, 'ArrowDown')).toBe(3);
   });
+
+  it('never skips a row when a farther one is better aligned', () => {
+    const tiles: GridRect[] = [
+      { left: 0, top: 0, width: 200, height: 100 },
+      { left: 210, top: 0, width: 390, height: 100 },
+      { left: 0, top: 110, width: 600, height: 100 },
+      { left: 0, top: 220, width: 200, height: 100 },
+      { left: 210, top: 220, width: 390, height: 100 }
+    ];
+    expect(nextGridIndex(tiles, 0, 'ArrowDown')).toBe(2);
+    expect(nextGridIndex(tiles, 3, 'ArrowUp')).toBe(2);
+  });
+
+  it('reaches a short last row from beyond its end', () => {
+    const tiles: GridRect[] = [...regularGrid, { left: 0, top: 180, width: 100, height: 80 }];
+    expect(nextGridIndex(tiles, 5, 'ArrowDown')).toBe(6);
+  });
 });

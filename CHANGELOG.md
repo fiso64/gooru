@@ -11,6 +11,7 @@
 
 ### Fixed
 
+- In the tile grid, the up and down keys no longer skip a row, and the keyboard cursor is visible on white pictures.
 - Saved searches follow when a tag is renamed.
 - Reverse image search no longer sends a garbled picture from browsers that block reading canvases.
 - In the viewer for uploads, the tag input keeps the focus when you go to another file with the arrow keys.

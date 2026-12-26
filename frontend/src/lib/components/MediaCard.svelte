@@ -191,7 +191,8 @@
 
 <style>
   :global(.thumb-open:focus-visible) { outline: none; }
-  :global(.thumb-open:focus-visible::after) { content: ''; position: absolute; z-index: 6; inset: 6px; border: 2px dashed #fff; border-radius: 2px; box-shadow: 0 0 0 2px #000, inset 0 0 0 1px #000; pointer-events: none; }
+  /* White dashes over a solid black frame: the gaps must be black, not see-through, to show on white pictures. */
+  :global(.thumb-open:focus-visible::after) { content: ''; position: absolute; z-index: 6; inset: 4px; border: 4px solid #000; border-radius: 2px; outline: 2px dashed #fff; outline-offset: -3px; pointer-events: none; }
   :global(.thumb-open > img.preview-covered) { opacity: 0; }
   .hover-preview-media { position: absolute; z-index: 1; inset: 0; width: 100%; height: 100%; object-fit: cover; opacity: 0; pointer-events: none; }
   .hover-preview-media.is-ready { opacity: 1; }

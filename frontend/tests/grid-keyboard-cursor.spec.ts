@@ -105,13 +105,15 @@ test('ArrowDown enters the media grid with a high-contrast cursor and cursor act
       content: style.content,
       borderStyle: style.borderStyle,
       borderColor: style.borderColor,
-      boxShadow: style.boxShadow
+      outlineStyle: style.outlineStyle,
+      outlineColor: style.outlineColor
     };
   });
   expect(cursor.content).not.toBe('none');
-  expect(cursor.borderStyle).toBe('dashed');
-  expect(cursor.borderColor).toBe('rgb(255, 255, 255)');
-  expect(cursor.boxShadow).toContain('rgb(0, 0, 0)');
+  expect(cursor.borderStyle).toBe('solid');
+  expect(cursor.borderColor).toBe('rgb(0, 0, 0)');
+  expect(cursor.outlineStyle).toBe('dashed');
+  expect(cursor.outlineColor).toBe('rgb(255, 255, 255)');
 
   await page.keyboard.press('Space');
   await expect(page.getByText('1 selected', { exact: true })).toBeVisible();
